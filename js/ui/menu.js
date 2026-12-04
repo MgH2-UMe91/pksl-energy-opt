@@ -1,29 +1,19 @@
-/* 右上の「⋯」メニュー:設定のバックアップ・表示の切り替え(ライト → ダーク → システムに同じ)・このアプリについて */
+/* 右上の「⋯」メニュー:設定のバックアップ・表示の切り替え(システム・ライト・ダークの3つのアイコン)・このアプリについて */
 (function () {
   "use strict";
   const PKO = window.PKO, $ = id => document.getElementById(id);
   const THEME_KEY = "pkopt_theme";
-  const ORDER = ["system", "light", "dark"];   // 押すたびに 今の次へ(システム → ライト → ダーク → システム …)
-  const LABEL = { light: "ライト", dark: "ダーク", system: "システムに同じ" };
-
   function loadTheme() {
     try { const t = localStorage.getItem(THEME_KEY); return t === "light" || t === "dark" ? t : "system"; } catch (e) { return "system"; }
   }
   function applyTheme(t) {
     const r = document.documentElement;
     if (t === "light" || t === "dark") r.setAttribute("data-theme", t); else r.removeAttribute("data-theme");
-    const b = $("btnTheme");
-    if (b) b.textContent = `表示:${LABEL[t]}(タップで切り替え)`;
+    document.querySelectorAll("[data-theme-set]").forEach(b => b.setAttribute("aria-pressed", b.dataset.themeSet === t ? "true" : "false"));
   }
   function saveTheme(t) {
     try { if (t === "system") localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, t); } catch (e) { /* 覚えられなくても切り替えはできる */ }
   }
-  PKO.cycleTheme = function () {
-    const next = ORDER[(ORDER.indexOf(loadTheme()) + 1) % ORDER.length];
-    saveTheme(next); applyTheme(next);
-    return next;
-  };
-
   PKO.setTheme = function (t) { t = t === "light" || t === "dark" ? t : "system"; saveTheme(t); applyTheme(t); };
 
   // BOXの書き出し(BOX画面の「エクスポート」):カードの中に3つのボタン
@@ -85,7 +75,7 @@
       const b = ev.target.closest("button");
       if (!b) return;
       if (b.id === "menuSettings") { open(false); $("settingsMsg").textContent = ""; $("settingsMsg").className = "msg"; $("settingsDlg").showModal(); }
-      else if (b.id === "btnTheme") PKO.cycleTheme();   // 何度も押せるよう、メニューは閉じない
+      else if (b.dataset.themeSet) PKO.setTheme(b.dataset.themeSet);   // 押した瞬間に切り替わる。メニューは閉じない
       else if (b.id === "menuAbout") { open(false); $("aboutDlg").showModal(); }
     });
     document.addEventListener("click", ev => { if (isOpen() && !ev.target.closest("#appMenu")) open(false); });
