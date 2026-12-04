@@ -17,6 +17,8 @@
   const subEnOf = {}; for (const [en, ja] of Object.entries(N.ja.subskill)) subEnOf[kata(ja)] = en;
   const SUB_SHORT = { "おてスピM": "Helping Speed M", "おてスピS": "Helping Speed S", "おてぼ": "Helping Bonus", "食材確率M": "Ingredient Finder M", "食材確率S": "Ingredient Finder S", "スキル確率M": "Skill Trigger M", "スキル確率S": "Skill Trigger S", "最大所持数アップS": "Inventory Up S", "最大所持数アップM": "Inventory Up M", "最大所持数アップL": "Inventory Up L", "きのみの数S": "Berry Finding S" };
   const LV_KEYS = ["lv10", "lv25", "lv50", "lv70", "lv80"];
+  // サブスキルの名前を知っているか(にとよんの日本語名・元ツールの略称。確認が必要な個体の判定に使う)
+  PKO.isKnownSubSkill = raw => !!subEnOf[kata(raw)] || !!SUB_SHORT[raw] || PKS.SUB_SKILLS.includes(raw);
   const skillEnOf = ja => { const k = kata(ja); for (const [en, j] of Object.entries(N.ja.skills)) if (kata(j) === k) return en; return null; };
 
   // 性格:名前があればそれ、なければ上がる・下がる補正から選ぶ(「その他」は計算に関係しないEXPにする)

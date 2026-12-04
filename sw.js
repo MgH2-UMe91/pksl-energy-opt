@@ -5,7 +5,7 @@
  *  ・それ以外(tests/ など)は保存しない
  * 版を上げるときは VERSION を変える(古い保存は消える。読み取りの部品は OCR_VERSION を変えたときだけ消す) */
 "use strict";
-const VERSION = "pkopt-shell-2026-12-04e";
+const VERSION = "pkopt-shell-2026-12-04g";
 const OCR_VERSION = "pkopt-ocr-2026-12-02e";
 // vendor/yumekui/ は BOX の表示 v2 の部品(ポケスリUIカタログ v1 の写し。約220KB)。テストが JSON として読むので、配列の中にコメントを書かない
 const SHELL = [

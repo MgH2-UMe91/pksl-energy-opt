@@ -295,6 +295,25 @@ async function testConvert(box) {
   check("計算:ミュウは選んだスキルで計算する(元ツールの「エナジーチャージS」も同じ。未選択はにとよんと同じ「ゆびをふる」)", pk[0].nito.skill === "Tasty Chance S" && pk[1].nito.skill === "Charge Strength S (Random)" && pk[2].nito.skill === "Charge Strength S (Random)" && pk[3].nito.skill === "Metronome", pk.map(x => x.nito.skill).join(" / "));
   const pm = prepSk("ゆびをふる");
   check("計算:未選択のミュウは「ゆびをふる」を選んだのと同じ値", pm.nito.skill === "Metronome" && pk[3].kind === pm.kind && pk[3].val === pm.val && pk[3].skillRate === pm.skillRate, JSON.stringify([pk[3].kind, pk[3].val, pm.kind, pm.val]));
+  // 確認が必要な個体(BOXで赤い枠)
+  const ci = (e) => PKO.checkIssues(e, db.find(p => p.name === e.p)).map(x => x.key + (x.id ? "#" + x.id : ""));
+  const okSubs = ["スキル確率アップM", "おてつだいスピードS", "スキルレベルアップM", "", ""];
+  const base5 = o => PKO.sanitizeEntry(Object.assign({ p: "ミュウ", lv: 60, sl: 6, pat: "aaa", nu: "other", nd: "other", nature: "きまぐれ", subs: [], subsRaw: okSubs, src: "csv", mi: ["とくせんエッグ", "げきからハーブ", "おいしいしっぽ"] }, o));
+  check("要確認:ミュウのメインスキルが未選択なら「sk」、選べば消える", deepEq(ci(base5({})), ["sk"]) && deepEq(ci(base5({ sk: "ゆびをふる" })), []), JSON.stringify(ci(base5({}))));
+  check("要確認:幻のポケモンで、開いている枠の食材が空(ダークライLv50の3枠目は見ない)・「このままでよい」で消える",
+    deepEq(ci(base5({ p: "ダークライ", lv: 50, mi: ["マメミート", "モーモーミルク", ""] })), []) &&
+    deepEq(ci(base5({ p: "ダークライ", lv: 60, mi: ["マメミート", "", ""] })), ["ing#empty:1,2"]) &&
+    deepEq(ci(base5({ p: "ダークライ", lv: 60, mi: ["マメミート", "", ""], chkOk: ["empty:1,2"] })), []) &&
+    deepEq(ci(base5({ p: "ダークライ", lv: 60, mi: ["マメミート", "モーモーミルク", ""], chkOk: ["empty:1,2"] })), ["ing#empty:2"]),
+    JSON.stringify(ci(base5({ p: "ダークライ", lv: 60, mi: ["マメミート", "", ""] }))));
+  const csvBad = [csvM.split("\r\n")[0],
+    `,${negi.name},30,3,${negi.ingredientA},ほげほげ,${negi.ingredientA},,,0,ほげ,,,,,,0,`].join("\r\n");
+  const bad = PKO.importText([], csvBad, db).box[0];
+  check("要確認:取り込みで食材が合わなかった枠(ingMiss)・性格が空・サブスキルの名前が分からない", bad && deepEq(bad.ingMiss, ["", "ほげほげ", ""]) && deepEq(ci(bad), ["ing#miss", "nature", "sub"]), JSON.stringify(bad && [bad.ingMiss, ci(bad)]));
+  check("要確認:サブスキルは、開いていない枠の空と、スキルレベルアップなど計算に使わないものは見ない。開いている枠の空は見る",
+    deepEq(ci(base5({ sk: "ゆびをふる" })), []) && deepEq(ci(base5({ sk: "ゆびをふる", subsRaw: ["", "おてつだいスピードS", "睡眠EXPボーナス", "", ""] })), ["sub"]));
+  check("要確認:パパさんJSON(性格名なし)は性格を見ない・ふつうの個体は何もない", deepEq(ci(PKO.sanitizeEntry({ p: negi.name, lv: 30, sl: 3, pat: "aaa", nu: "other", nd: "other", subs: [], src: "json" })), []) && deepEq(ci(base5({ p: negi.name, lv: 30, pat: "aba" })), []), JSON.stringify(ci(base5({ p: negi.name, lv: 30, pat: "aba" }))));
+  check("要確認の印(ingMiss・chkOk)はこのアプリのJSONで残り、パパさん用JSONには出ない", deepEq(PKO.jsonToEntries(PKO.exportAppJson([bad])).entries[0].ingMiss, bad.ingMiss) && !("ingMiss" in PKO.toPapaEntry(bad)) && !("chkOk" in PKO.toPapaEntry(base5({ chkOk: ["empty:2"] }))));
   check("パパさん用JSONにも mi が入る", deepEq(PKO.toPapaEntry(m0).mi, m0.mi));
   check("スクショの読み取り:「おいしいシッポ」「ふといながねぎ」でも食材の並びが合う", PKO.patFromIngredients([negi.ingredientA, "ふといながねぎ", negi.ingredientA], negi).ok);
 }

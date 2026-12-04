@@ -91,6 +91,8 @@
       pat: mi ? "aaa" : "a" + slot(it.ing[1], 1) + slot(it.ing[2], 2), mi: mi || undefined,
       // ミュウの選んだメインスキル(sk)は詳細画面の選択欄(decorateDetail)で直接変える。ミュウ以外に変えたら消す
       sk: PKO.isVersatilePoke(poke) && base ? base.sk : undefined,
+      // 取り込みで合わなかった食材の印は、食材を選び直したら消す
+      ingMiss: base && eng === base.p && JSON.stringify(toYk(base, 0).ing) === JSON.stringify(it.ing) ? base.ingMiss : undefined,
       subs: it.sub.map(s => PKO.subToShort(s)), subsRaw: it.sub.map(s => s || ""),
       nature, nu: nn.nu, nd: nn.nd, shiny: !!it.shiny, fav: it.fav || [],
       src: base ? base.src : "manual", updatedAt: Date.now()
@@ -143,9 +145,15 @@
     if (empty && !S().box.length) empty.textContent = "まだ登録がありません。上の「追加」(スクショから)・「インポート」か、右下の「+」(手で追加)から登録してください。";
     const cand = new Set(PKO.selectCandidates(S().box, limitOf()).map(x => x.id));
     $("boxV2").classList.toggle("is-selecting", selecting);
+    const only = !!S().checkOnly;
+    $("boxV2").classList.toggle("pko-only-check", only);
     document.querySelectorAll("#boxV2 .yk-box-cell").forEach(cell => {
       const e = known.get(appIdOf.get(Number(cell.dataset.id)));
       if (!e) return;
+      // 確認が必要な個体は赤い枠(候補の緑の枠より優先)。「要確認」で絞り込んだときは、ほかの個体を隠す
+      const issues = PKO.checkIssues(e, pokeOf(e.p));
+      cell.classList.toggle("pko-check", issues.length > 0);
+      if (issues.length) cell.title = "要確認:" + issues.map(x => x.text).join(" / "); else cell.removeAttribute("title");
       cell.classList.toggle("pko-cand", cand.has(e.id));
       cell.classList.toggle("is-picked", selecting && cand.has(e.id));   // 選択モードでは、チェックの付いた箱が候補
     });
@@ -226,15 +234,31 @@
     if (mid === "more") PKO.openBoxEdit(cur);
   }
 
-  /* ---------- 詳細画面:ミュウの選んだメインスキル ----------
-   * カタログの詳細画面にはメインスキルを選ぶ欄がないので、部品は変えずに、開いている間だけ「スキルLv」の行へ選択欄を足す。
-   * 選んだ値はアプリの個体の sk に直接入れる(カタログの個体には持たせない。fromYk は base の sk を引き継ぐ) */
+  /* ---------- 詳細画面:確認が必要な項目と、ミュウの選んだメインスキル ----------
+   * カタログの詳細画面の部品は変えずに、開いている間だけ、ここで足す。
+   *  ・上に「確認してください」の箱(PKO.checkIssues の一覧)を出し、該当する欄(食材・サブスキル・性格・スキルLv)を赤くする。直せば消える
+   *  ・ミュウは「スキルLv」の行へ、選んだメインスキルの選択欄を足す。値はアプリの個体の sk に直接入れる(カタログの個体には持たせない。fromYk は base の sk を引き継ぐ) */
   let detailId = null, detailObs = null;
+  const ROW_LABEL = { ing: "食材", sub: "サブスキル", nature: "性格", sk: "スキルLv" };
+  function changeEntry(appId, fn) {
+    const t = S().box.find(x => x.id === appId);
+    if (!t) return;
+    fn(t);
+    t.updatedAt = Date.now();
+    PKO.saveBox();
+    decorateDetail();
+  }
   function decorateDetail() {
-    const name = document.querySelector(".yk-detail-sheet .yk-detail-skill-name");
-    if (!name || detailId == null) return;
+    const art = document.querySelector(".yk-detail-sheet .yk-detail");
+    if (!art || detailId == null) return;
     const appId = appIdOf.get(detailId);
     const e = S().box.find(x => x.id === appId);
+    mewSkillField(art, e, appId);
+    issuesBox(art, e, appId);
+  }
+  function mewSkillField(art, e, appId) {
+    const name = art.querySelector(".yk-detail-skill-name");
+    if (!name) return;
     const wrap = name.parentElement;
     let box = wrap.querySelector(".pko-mew-skill");
     if (!e || !PKO.isVersatilePoke(pokeOf(e.p))) { if (box) box.remove(); return; }
@@ -247,14 +271,36 @@
       <small>選んだスキルで計算します(スクショからは読めません)</small>`;
     const sel = box.querySelector("select");
     sel.value = cur;
-    sel.addEventListener("change", () => {
-      const t = S().box.find(x => x.id === appId);
-      if (!t) return;
-      if (sel.value) t.sk = sel.value; else delete t.sk;
-      t.updatedAt = Date.now();
-      PKO.saveBox();
-    });
+    sel.addEventListener("change", () => changeEntry(appId, t => { if (sel.value) t.sk = sel.value; else delete t.sk; }));
     wrap.append(box);
+  }
+  function issuesBox(art, e, appId) {
+    const issues = e ? PKO.checkIssues(e, pokeOf(e.p)) : [];
+    const keys = new Set(issues.map(x => x.key));
+    art.querySelectorAll(".yk-detail-row").forEach(r => {
+      const label = r.querySelector(".yk-detail-label");
+      const k = Object.keys(ROW_LABEL).find(k => label && label.textContent === ROW_LABEL[k]);
+      r.classList.toggle("pko-row-check", !!k && keys.has(k));
+    });
+    const sig = appId + "|" + JSON.stringify(issues);
+    let box = art.querySelector(".pko-issues");
+    if (box && box.dataset.sig === sig) return;
+    if (box) box.remove();
+    if (!issues.length) return;
+    box = document.createElement("div");
+    box.className = "pko-issues"; box.dataset.sig = sig; box.dataset.noSwipe = "";
+    box.innerHTML = `<b>確認してください</b><ul>${issues.map((x, i) => `<li>${PKS.esc(x.text)}${x.id ? ` <button type="button" class="pko-issue-ok" data-i="${i}">このままでよい</button>` : ""}</li>`).join("")}</ul>`;
+    box.addEventListener("click", ev => {
+      const b = ev.target.closest(".pko-issue-ok");
+      if (!b) return;
+      const x = issues[Number(b.dataset.i)];
+      changeEntry(appId, t => {
+        if (x.id === "miss") delete t.ingMiss;
+        else t.chkOk = [...(t.chkOk || []).filter(v => !v.startsWith(x.id.split(":")[0] + ":")), x.id];
+      });
+    });
+    const head = art.querySelector(".yk-detail-head");
+    if (head) head.after(box); else art.prepend(box);
   }
   function hookDetail() {
     if (YK.BoxDetail.pkoHooked) return;
@@ -334,6 +380,7 @@
     const ui = PKO.load("ui", {}) || {};
     if ("boxView" in ui) { delete ui.boxView; PKO.save("ui", ui); }
     PKO.on("box", refresh);
+    PKO.on("boxMarks", decorate);   // 「要確認」で絞る・戻す
     PKO.on("cond", decorate);
     const showTab = PKO.showTab;
     PKO.showTab = function (name) { showTab(name); if (name === "box") show(); };

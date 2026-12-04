@@ -12,6 +12,15 @@
     const box = S().box;
     const cand = candidateIds();
     $("boxCount").textContent = `${box.length} / ${PKO.BOX_MAX}匹 ・ 候補 ${cand.size}匹(上限 ${S().cond.candLimit})`;
+    // 確認が必要な個体の数。押すと、その個体だけに絞る(もう一度押すと戻す)。0匹になったら絞り込みも外す
+    const db = S().db, n = box.filter(e => PKO.checkIssues(e, db.find(p => p.name === e.p)).length).length;
+    if (!n && S().checkOnly) { S().checkOnly = false; PKO.emit("boxMarks"); }
+    const b = $("boxCheckBtn");
+    b.classList.toggle("hidden", !n);
+    b.classList.toggle("is-on", !!S().checkOnly);
+    b.setAttribute("aria-pressed", S().checkOnly ? "true" : "false");
+    b.textContent = S().checkOnly ? `要確認 ${n}匹だけ表示中 ✕` : `要確認 ${n}匹`;
+    b.setAttribute("aria-label", S().checkOnly ? `要確認の${n}匹だけ表示中。押すと全部の表示に戻す` : `要確認 ${n}匹。押すと、その個体だけ表示する`);
   }
 
   // ---- 追加・編集 ----
@@ -67,6 +76,7 @@
         // 幻のポケモンの3枠の食材(mi)は、ポケモンを変えたら消す(ここでは選べないので、BOXの詳細画面で選び直す)
         mi: f.p.value === e.p ? e.mi : undefined,
         sk: f.p.value === e.p ? e.sk : undefined,   // ミュウの選んだメインスキルも同じ
+        ingMiss: f.p.value === e.p && f.pat.value === e.pat ? e.ingMiss : undefined,   // 取り込みで合わなかった食材の印は、食材の並びを変えたら消す
         pat: f.pat.value, nature: f.nature.value || null, nu: f.nu.value, nd: f.nd.value, subs, subsRaw,
         src: isNew ? "manual" : e.src, updatedAt: Date.now()
       });
@@ -121,6 +131,26 @@
     catch (e) { m.textContent = "ファイルにできませんでした。下の文字を全部選んでコピーしてください"; m.className = "msg ng"; }
   }
 
+  // CSVをコピー:クリップボードに入れる。できない環境では、下の文字を選んでコピーしてもらう
+  async function copyCsv() {
+    const box = S().box, m = $("exportMsg"), ta = $("exportText");
+    if (!box.length) { m.textContent = "書き出すデータがありません(BOXが空です)"; m.className = "msg ng"; ta.classList.add("hidden"); return; }
+    const text = PKO.exportCsv(box, S().db);
+    try {
+      if (!navigator.clipboard || !navigator.clipboard.writeText) throw new Error("no clipboard");
+      await navigator.clipboard.writeText(text);
+      ta.classList.add("hidden");
+      m.textContent = `コピーしました(${box.length}匹のCSV)`; m.className = "msg ok";
+    } catch (e) {
+      // クリップボードの機能が使えない環境:下の文字を選んで、昔の方法(execCommand)でもう一度試す
+      ta.value = text; ta.classList.remove("hidden");
+      let ok = false;
+      try { ta.focus(); ta.select(); ta.setSelectionRange(0, text.length); ok = document.execCommand && document.execCommand("copy"); } catch (e2) { ok = false; }
+      if (ok) { ta.classList.add("hidden"); m.textContent = `コピーしました(${box.length}匹のCSV)`; m.className = "msg ok"; return; }
+      m.textContent = "コピーできませんでした。下の文字を全部選んでコピーしてください"; m.className = "msg ng";
+    }
+  }
+  PKO.copyCsv = copyCsv;
   PKO.openBoxEdit = openEdit;   // BOX の表示 v2 からも使う
   PKO.doExport = doExport;      // 書き出しのカードのボタンから使う
 
@@ -141,6 +171,7 @@
       S().box = []; PKO.saveBox();
       $("clearDlg").close();
     });
+    $("boxCheckBtn").addEventListener("click", () => { S().checkOnly = !S().checkOnly; render(); PKO.emit("boxMarks"); });
     PKO.on("box", render);
     PKO.on("cond", render);
     render();

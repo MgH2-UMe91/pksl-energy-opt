@@ -70,7 +70,7 @@
       <button type="button" class="iconbtn is-danger" data-open="clearDlg" aria-label="BOXを全部消す" title="BOXを全部消す"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/></svg><span>削除</span></button>
     </div>
     <div class="panel boxpanel">
-      <h2>BOX <span class="note" id="boxCount"></span></h2>
+      <h2>BOX <span class="note" id="boxCount"></span> <button type="button" class="pko-checkbtn hidden" id="boxCheckBtn" aria-pressed="false"></button></h2>
       <div class="msg" id="boxV2Msg"></div>
       <div id="boxV2"></div>
     </div>
@@ -143,10 +143,17 @@
 
 <dialog id="exportDlg" class="card-dlg" aria-labelledby="exportDlgTitle">
   <div class="dlg-head"><h2 id="exportDlgTitle">BOXの書き出し</h2><form method="dialog"><button class="btn small">閉じる</button></form></div>
-  <div class="exportbtns">
-    <button type="button" class="btn" data-export="app">このアプリのJSON</button>
-    <button type="button" class="btn" data-export="papa">パパさんツール用JSON(SP上位200匹)</button>
-    <button type="button" class="btn" data-export="csv">CSV</button>
+  <div class="exportbtns exportmain">
+    <button type="button" class="btn primary" id="btnExportCopy">CSVをコピー</button>
+    <button type="button" class="btn" id="btnExportFiles" aria-expanded="false" aria-controls="exportFiles">ファイルを保存</button>
+  </div>
+  <div class="exportfiles hidden" id="exportFiles" role="group" aria-label="保存するファイルの形式">
+    <p class="note">保存する形式を選んでください</p>
+    <div class="exportbtns">
+      <button type="button" class="btn" data-export="app">このアプリのJSON(全部の項目)</button>
+      <button type="button" class="btn" data-export="papa">パパさんツール用JSON(SP上位200匹)</button>
+      <button type="button" class="btn" data-export="csv">CSV(にとよんツール・IV Importer)</button>
+    </div>
   </div>
   <div class="msg" id="exportMsg"></div>
   <textarea id="exportText" class="hidden" readonly style="min-height:160px;"></textarea>

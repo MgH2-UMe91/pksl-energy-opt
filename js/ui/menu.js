@@ -28,9 +28,16 @@
   PKO.setTheme = function (t) { t = t === "light" || t === "dark" ? t : "system"; saveTheme(t); applyTheme(t); };
 
   // BOXの書き出し(BOX画面の「エクスポート」):カードの中に3つのボタン
+  // 書き出しのカード:最初は「CSVをコピー」「ファイルを保存」の2つ。「ファイルを保存」を押すと、同じカードの中に3つの形式を出す
+  function showFiles(on) {
+    $("exportFiles").classList.toggle("hidden", !on);
+    $("btnExportFiles").setAttribute("aria-expanded", on ? "true" : "false");
+    $("btnExportFiles").classList.toggle("is-on", on);
+  }
   function openExport() {
     $("exportMsg").textContent = ""; $("exportMsg").className = "msg";
     $("exportText").value = ""; $("exportText").classList.add("hidden");
+    showFiles(false);
     $("exportDlg").showModal();
   }
 
@@ -84,6 +91,8 @@
     });
     document.addEventListener("click", ev => { if (isOpen() && !ev.target.closest("#appMenu")) open(false); });
     $("btnBoxExport").addEventListener("click", openExport);
+    $("btnExportCopy").addEventListener("click", () => { showFiles(false); PKO.copyCsv(); });
+    $("btnExportFiles").addEventListener("click", () => { const on = $("exportFiles").classList.contains("hidden"); showFiles(on); $("exportMsg").textContent = ""; $("exportMsg").className = "msg"; $("exportText").classList.add("hidden"); });
     $("btnSettingsSave").addEventListener("click", saveSettings);
     $("settingsFile").addEventListener("change", ev => {
       const f = ev.target.files && ev.target.files[0];

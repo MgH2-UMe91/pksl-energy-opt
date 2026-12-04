@@ -20,6 +20,10 @@
     // BOX の表示 v2 で付けられる色違い・お気に入りの色(計算には使わない)
     if (raw.shiny === true) s.shiny = true;
     if (Array.isArray(raw.fav)) { const f = raw.fav.filter(c => typeof c === "string" && /^[a-z]{2,12}$/.test(c)).slice(0, 10); if (f.length) s.fav = f; }
+    // 取り込みで、データにない食材だったため1つ目の食材にした枠(3枠。元の食材名。直したら消す)
+    if (Array.isArray(raw.ingMiss) && raw.ingMiss.some(Boolean)) s.ingMiss = [0, 1, 2].map(i => String(raw.ingMiss[i] ?? "").trim().slice(0, 20));
+    // 確認して「このままでよい」とした項目(PKO.checkIssues の id)
+    if (Array.isArray(raw.chkOk)) { const k = raw.chkOk.filter(x => typeof x === "string" && /^[a-z]+(:[\d,]*)?$/.test(x)).slice(0, 5); if (k.length) s.chkOk = k; }
     s.src = SRC.includes(raw.src) ? raw.src : "json";
     const t = Number(raw.updatedAt);
     s.updatedAt = Number.isFinite(t) && t > 0 ? t : Date.now();
@@ -128,6 +132,40 @@
   // メインスキルを個体ごとに選ぶ種族(ミュウ)か
   PKO.isVersatilePoke = poke => !!poke && (poke.nitoSkill === "Versatile" || !!poke.mewSkills);
 
+  // ---- 確認が必要な個体(BOXの一覧で赤い枠、詳細画面で欄を赤くする) ----
+  // 返り値 [{ key, text, id? }]。id があるものは、直せないことがあるので「このままでよい」で消せる。key は詳細画面の欄:sk(メインスキル)・ing(食材)・nature(性格)・sub(サブスキル)。何もなければ []
+  const ING_OPEN = [1, 30, 60];             // 食材の枠が開くレベル
+  const SUB_OPEN = [10, 25, 50, 75, 100];   // サブスキルが開くレベル(ゲームの値。開いていない枠は読み取りで空になることがある)
+  PKO.checkIssues = function (e, poke) {
+    const out = [];
+    if (!e || !poke) return out;
+    const lv = Number(e.lv) || 0;
+    if (PKO.isVersatilePoke(poke) && !PKO.versatileOf(e.sk)) out.push({ key: "sk", text: "メインスキルが未選択です(「ゆびをふる」で計算しています)" });
+    if (poke.mewIngredients) {
+      const empty = [0, 1, 2].filter(k => lv >= ING_OPEN[k] && !(e.mi && e.mi[k]));
+      // ひらめきの種で開くまで空の枠もある(ゲームの仕様)ので、「このままでよい」で消せる(id を chkOk に入れる。空の枠が変われば、また出る)
+      const id = "empty:" + empty.join(",");
+      if (empty.length && !(e.chkOk || []).includes(id)) out.push({ key: "ing", id, text: `Lv.${empty.map(k => ING_OPEN[k]).join("・Lv.")}の食材が空です(ひらめきの種で開く前なら、このままでよい)` });
+    }
+    if (e.ingMiss && e.ingMiss.some(Boolean)) {
+      const k = [0, 1, 2].filter(i => e.ingMiss[i]);
+      out.push({ key: "ing", id: "miss", text: `取り込んだ食材(${k.map(i => `Lv.${ING_OPEN[i]}「${e.ingMiss[i]}」`).join("・")})がデータになく、1つ目の食材にしました` });
+    }
+    // 性格:名前がなく、補正も「なし」のまま(CSV・スクショで読めなかった・手で入れていない)。パパさんJSONは性格名を持たないので見ない
+    if (!e.nature && e.nu === "other" && e.nd === "other" && e.src !== "json") out.push({ key: "nature", text: "性格が入っていません" });
+    // サブスキル:開いている枠が空、または名前が分からない(読み取りの誤りなど)。スキルレベルアップ・睡眠EXPボーナスなど、計算に使わないものは確認しない
+    if (Array.isArray(e.subsRaw)) {
+      const bad = [];
+      e.subsRaw.forEach((r, i) => {
+        if (lv < SUB_OPEN[i]) return;
+        if (!r) bad.push(`Lv${SUB_OPEN[i]}が空`);
+        else if (PKO.isKnownSubSkill && !PKO.isKnownSubSkill(r)) bad.push(`Lv${SUB_OPEN[i]}「${r}」が分からない`);
+      });
+      if (bad.length) out.push({ key: "sub", text: `サブスキル:${bad.join("、")}` });
+    }
+    return out;
+  };
+
   // 1匹の3枠の食材名(データの書き方)。幻のポケモンは mi、ほかは pat から
   PKO.entryIngs = function (e, poke) {
     poke = poke || {};
@@ -153,21 +191,22 @@
       const poke = name ? findPokemonByName(db, name) : null;
       if (!poke) { if (name) unknownNames.push(name); return; }
       const same = (a, b) => !!b && PKO.ingKey(a) === PKO.ingKey(b);
-      const pickSlot = (ing, allowC) => {
+      const miss = ["", "", ""];
+      const pickSlot = (ing, allowC, k) => {
         if (!ing) return "a";
         if (same(ing, poke.ingredientA)) return "a";
         if (same(ing, poke.ingredientB)) return "b";
         if (allowC && same(ing, poke.ingredientC)) return "c";
-        ingMiss++; return "a";
+        ingMiss++; miss[k] = ing; return "a";
       };
       // 幻のポケモン(ミュウ・ダークライなど):1〜3枠目の食材を選ぶ(mi)。データは js/nito-db.js の mewIngredients
       let mi = null;
       if (poke.mewIngredients) {
         const names = ["食材1", "食材2", "食材3"].map(g);
         mi = PKO.normalizeMi(poke, names);
-        if (mi) names.forEach((n, k) => { if (n && !mi[k]) ingMiss++; });
+        if (mi) names.forEach((n, k) => { if (n && !mi[k]) { ingMiss++; miss[k] = n; } });
       }
-      const pat = mi ? "aaa" : "a" + pickSlot(g("食材2"), false) + pickSlot(g("食材3"), true);
+      const pat = mi ? "aaa" : "a" + pickSlot(g("食材2"), false, 1) + pickSlot(g("食材3"), true, 2);
       const nat = g("せいかく");
       if (nat && !PKO.NATURE_EFFECT[nat]) unknownNature.add(nat);
       const { nu, nd } = PKO.natureToNuNd(nat);
@@ -180,6 +219,7 @@
       const raw = { p: poke.name, lv: g("レベル"), sl: g("スキルレベル") || 6, pat, nu, nd, subs, label: g("ニックネーム"),
         sp: spText === "" ? null : Number(spText), nature: PKO.NATURE_EFFECT[nat] ? nat : null, subsRaw, src: "csv", updatedAt: now - ri };
       if (mi) raw.mi = mi;
+      if (miss.some(Boolean)) raw.ingMiss = miss;
       // ミュウ:メインスキル列に、選んだスキル(12種)があれば入れる。「オールマイティー」や空欄は未選択のまま
       if (PKO.isVersatilePoke(poke)) { const sk = PKO.versatileOf(g("メインスキル")); if (sk) raw.sk = sk; }
       const e = PKO.sanitizeEntry(raw);
