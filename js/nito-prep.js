@@ -273,5 +273,4 @@
     if (!p || !p.nito) return 0;
     try { return new N.PokemonStrength(PKO.nitoIv(p, entry), param).calculate().totalStrength || 0; } catch (e) { return 0; }
   };
-  PKO.NITO_CALC = true;
 })(typeof globalThis !== "undefined" ? globalThis : this);

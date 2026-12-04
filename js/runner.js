@@ -23,5 +23,4 @@
     if (worker) { worker.terminate(); worker = null; return true; }
     return false;
   };
-  PKO.isRunning = () => !!worker;
 })(typeof globalThis !== "undefined" ? globalThis : this);

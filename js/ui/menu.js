@@ -24,7 +24,6 @@
     return next;
   };
 
-  PKO.getTheme = loadTheme;
   PKO.setTheme = function (t) { t = t === "light" || t === "dark" ? t : "system"; saveTheme(t); applyTheme(t); };
 
   // BOXの書き出し(BOX画面の「エクスポート」):カードの中に3つのボタン

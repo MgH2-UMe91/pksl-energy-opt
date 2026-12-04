@@ -7,7 +7,6 @@
 
   PKO.APP_NAME = "pksl-energy-opt";
   PKO.ENGINE_VERSION = "v6.10";
-  PKO.SOURCE_URL = "https://simulator.tofumentalpapa.com/optimizer.html";
   PKO.BOX_MAX = 300;
   PKO.PAPA_MAX = 200;           // 元ツールの保存上限(PKS.SAVED_MAX)
   PKO.STOCK_MAX = 800;          // 元ツールの週末備蓄の上限
