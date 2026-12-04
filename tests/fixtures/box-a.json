@@ -1,0 +1,21 @@
+{
+  "app": "pokesleep-ingredient-simulator",
+  "version": 1,
+  "note": "照合テスト用の架空のBOX(実在のユーザーデータではない)",
+  "pokemon": [
+    { "id": "test0001", "label": "T01 デデンネ", "p": "デデンネ", "lv": 55, "pat": "aab", "nu": "skillUp", "nd": "other", "subs": ["スキル確率M", "おてスピS", "おてぼ", "その他", "その他"], "sl": 5 },
+    { "id": "test0002", "label": "T02 ウッウ", "p": "ウッウ", "lv": 50, "pat": "abb", "nu": "foodUp", "nd": "speedDown", "subs": ["食材確率M", "スキル確率S", "おてスピM", "その他", "その他"], "sl": 4 },
+    { "id": "test0003", "label": "T03 ラグラージ", "p": "ラグラージ", "lv": 60, "pat": "aab", "nu": "speedUp", "nd": "foodDown", "subs": ["おてスピM", "きのみの数S", "スキル確率S", "おてぼ", "その他"], "sl": 5 },
+    { "id": "test0004", "label": "T04 カイリュー", "p": "カイリュー", "lv": 58, "pat": "abc", "nu": "foodUp", "nd": "other", "subs": ["食材確率M", "おてスピM", "食材確率S", "おてぼ", "その他"], "sl": 3 },
+    { "id": "test0005", "label": "T05 バンギラス", "p": "バンギラス", "lv": 52, "pat": "aab", "nu": "other", "nd": "other", "subs": ["食材確率S", "最大所持数アップM", "おてスピS", "その他", "その他"], "sl": 3 },
+    { "id": "test0006", "label": "T06 ヘルガー", "p": "ヘルガー", "lv": 50, "pat": "aaa", "nu": "speedUp", "nd": "skillDown", "subs": ["きのみの数S", "おてスピM", "おてぼ", "その他", "その他"], "sl": 4 },
+    { "id": "test0007", "label": "T07 ピカチュウ", "p": "ピカチュウ", "lv": 45, "pat": "aab", "nu": "speedUp", "nd": "other", "subs": ["きのみの数S", "おてスピS", "スキル確率S", "その他", "その他"], "sl": 4 },
+    { "id": "test0008", "label": "T08 サーナイト", "p": "サーナイト", "lv": 40, "pat": "aaa", "nu": "skillUp", "nd": "foodDown", "subs": ["スキル確率M", "おてスピS", "その他", "その他", "その他"], "sl": 5 },
+    { "id": "test0009", "label": "T09 マニューラ", "p": "マニューラ", "lv": 48, "pat": "abb", "nu": "other", "nd": "other", "subs": ["スキル確率S", "おてスピM", "その他", "その他", "その他"], "sl": 4 },
+    { "id": "test0010", "label": "T10 ガルーラ", "p": "ガルーラ", "lv": 44, "pat": "aab", "nu": "foodUp", "nd": "speedDown", "subs": ["食材確率S", "おてスピS", "おてぼ", "その他", "その他"], "sl": 3 },
+    { "id": "test0011", "label": "T11 ジバコイル", "p": "ジバコイル", "lv": 50, "pat": "aab", "nu": "skillUp", "nd": "other", "subs": ["スキル確率M", "おてスピM", "その他", "その他", "その他"], "sl": 5 },
+    { "id": "test0012", "label": "T12 ボーマンダ", "p": "ボーマンダ", "lv": 47, "pat": "abb", "nu": "speedUp", "nd": "other", "subs": ["きのみの数S", "スキル確率S", "おてスピS", "その他", "その他"], "sl": 3 },
+    { "id": "test0013", "label": "T13 フライゴン", "p": "フライゴン", "lv": 53, "pat": "abc", "nu": "foodUp", "nd": "skillDown", "subs": ["食材確率M", "おてスピS", "食材確率S", "おてぼ", "その他"], "sl": 3 },
+    { "id": "test0014", "label": "T14 プクリン", "p": "プクリン", "lv": 42, "pat": "aaa", "nu": "skillUp", "nd": "other", "subs": ["スキル確率S", "その他", "おてスピS", "その他", "その他"], "sl": 4 }
+  ]
+}

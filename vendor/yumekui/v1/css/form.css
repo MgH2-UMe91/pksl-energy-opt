@@ -1,0 +1,115 @@
+/* 入力の部品(js/form.js) */
+
+/* セレクト: 下線つきの文字ボタン */
+.yk-select {
+  display: inline-flex; align-items: center; gap: 2px; max-width: 100%;
+  min-height: 30px; padding: 2px 2px 2px 4px; border: 0; border-bottom: 1px solid var(--yk-line-strong);
+  border-radius: 0; background: transparent; font-size: 0.9rem; text-align: left;
+}
+.yk-select:hover { border-bottom-color: var(--yk-text); }
+.yk-select:focus-visible { outline: none; border-bottom: 2px solid var(--yk-primary); }
+.yk-select-label { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.yk-select-label svg:not(.yk-icon) { width: 18px; height: 18px; flex: none; }
+.yk-select-arrow { width: 1.1rem; height: 1.1rem; color: var(--yk-muted); }
+.yk-select-menu .yk-menu-item { min-height: 36px; font-size: 0.88rem; }
+.yk-select-menu .yk-menu-item svg:not(.yk-icon) { width: 22px; height: 22px; flex: none; }
+.yk-select-menu.is-grid .yk-menu-item { justify-content: center; padding: 6px 10px; }
+
+/* スライダー */
+.yk-slider { display: flex; align-items: center; gap: 2px; min-width: 0; }
+.yk-range {
+  --yk-fill: 50%;
+  flex: 1 1 auto; min-width: 60px; height: 28px; margin: 0 6px; background: transparent;
+  -webkit-appearance: none; appearance: none; cursor: pointer; touch-action: pan-y;
+}
+.yk-range:focus { outline: none; }
+.yk-range::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 2px;
+  background: linear-gradient(to right, var(--yk-primary) var(--yk-fill), color-mix(in srgb, var(--yk-primary) 30%, transparent) var(--yk-fill));
+}
+.yk-range::-moz-range-track { height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--yk-primary) 30%, transparent); }
+.yk-range::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--yk-primary); }
+.yk-range::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 18px; height: 18px; margin-top: -7px; border: 0; border-radius: 50%;
+  background: var(--yk-primary); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); transition: box-shadow 0.15s;
+}
+.yk-range::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: var(--yk-primary); }
+.yk-range:focus-visible::-webkit-slider-thumb, .yk-range:active::-webkit-slider-thumb { box-shadow: 0 0 0 8px var(--yk-primary-soft); }
+.yk-arrow { color: var(--yk-muted); }
+
+/* 数字の入力 */
+.yk-num-field {
+  display: inline-flex; align-items: baseline; gap: 2px;
+  border-bottom: 1px solid var(--yk-line-strong); padding: 0 2px;
+}
+.yk-num-field:hover { border-bottom-color: var(--yk-text); }
+.yk-num-field.is-focused, .yk-num-field:focus-within { border-bottom: 2px solid var(--yk-primary); margin-bottom: -1px; }
+.yk-num-input {
+  width: 3em; padding: 2px 0; border: 0; background: transparent; outline: none;
+  text-align: right; font-family: var(--yk-num); font-weight: 600; font-size: 1rem; cursor: pointer;
+}
+.yk-num-suffix { font-size: 0.8rem; color: var(--yk-muted); }
+.yk-num-pop { padding: 6px 4px; width: min(320px, calc(100vw - 16px)); }
+.yk-num-pop .yk-slider { padding: 4px 4px 0; }
+.yk-num-candidates { display: grid; grid-template-columns: repeat(6, 1fr); margin-top: 4px; }
+.yk-num-candidates .yk-btn { min-width: 0; padding: 4px 0; color: var(--yk-text); font-size: 0.85rem; border-radius: 0; }
+.yk-num-candidates .yk-btn.is-current { color: var(--yk-primary); font-weight: 700; }
+.yk-num-slider { display: flex; align-items: center; gap: 4px; }
+.yk-num-slider .yk-slider { flex: 1; }
+.yk-num-slider-label { font-size: 0.85rem; color: var(--yk-muted); white-space: nowrap; }
+
+/* スイッチ */
+.yk-switch { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 0.9rem; user-select: none; }
+.yk-switch.is-label-first { flex-direction: row-reverse; }
+.yk-switch-input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.yk-switch-track { position: relative; width: 34px; height: 14px; margin: 12px 6px; border-radius: 7px; background: var(--yk-line-strong); transition: background-color 0.15s; flex: none; }
+.yk-switch-thumb {
+  position: absolute; top: -3px; left: -3px; width: 20px; height: 20px; border-radius: 50%;
+  background: #fafafa; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); transition: transform 0.15s, background-color 0.15s;
+}
+.yk-switch-input:checked + .yk-switch-track { background: color-mix(in srgb, var(--yk-primary) 50%, transparent); }
+.yk-switch-input:checked + .yk-switch-track .yk-switch-thumb { transform: translateX(20px); background: var(--yk-primary); }
+.yk-switch-input:focus-visible + .yk-switch-track .yk-switch-thumb { box-shadow: 0 0 0 8px var(--yk-primary-soft); }
+.yk-switch.is-small { font-size: 0.8rem; }
+.yk-switch.is-small .yk-switch-track { width: 26px; height: 10px; margin: 8px 4px; }
+.yk-switch.is-small .yk-switch-thumb { width: 16px; height: 16px; }
+.yk-switch.is-small .yk-switch-input:checked + .yk-switch-track .yk-switch-thumb { transform: translateX(16px); }
+
+/* チェック */
+.yk-check { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; cursor: pointer; font-size: 0.95rem; user-select: none; }
+.yk-check-input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.yk-check-box {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; margin: 0 4px; border: 2px solid var(--yk-muted); border-radius: 3px; color: transparent; flex: none;
+}
+.yk-check-box .yk-icon { width: 16px; height: 16px; stroke-width: 3; }
+.yk-check-input:checked + .yk-check-box { background: var(--yk-primary); border-color: var(--yk-primary); color: var(--yk-on-primary); }
+.yk-check-input:focus-visible + .yk-check-box { box-shadow: 0 0 0 6px var(--yk-primary-soft); }
+
+/* 切り替えボタンの組 */
+.yk-seg { display: inline-flex; border: 1px solid var(--yk-line-strong); border-radius: 1rem; overflow: hidden; }
+.yk-seg-btn { min-height: 32px; padding: 4px 14px; border: 0; border-left: 1px solid var(--yk-line-strong); background: transparent; color: var(--yk-muted); font-size: 0.85rem; line-height: 1; }
+.yk-seg-btn:first-child { border-left: 0; }
+.yk-seg-btn[aria-checked="true"] { background: var(--yk-press); color: var(--yk-text); }
+.yk-seg-btn:focus-visible { outline: 2px solid var(--yk-primary); outline-offset: -2px; }
+
+/* 1つだけのトグルボタン */
+.yk-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 4px; padding: 4px 10px; border: 1px solid var(--yk-line-strong); border-radius: 1rem; background: transparent; color: var(--yk-muted); font-size: 0.85rem; }
+.yk-toggle[aria-pressed="true"] { background: var(--yk-primary-soft); border-color: var(--yk-primary); color: var(--yk-primary); }
+/* 色違いの切り替え(灰色の丸 → 黄色の丸) */
+.yk-toggle.is-shiny { width: 24px; height: 24px; padding: 4px; border: 0; border-radius: 50%; background: #cccccc; color: #ffffff; }
+.yk-toggle.is-shiny .yk-icon { width: 15px; height: 15px; }
+.yk-toggle.is-shiny[aria-pressed="true"] { background: #ffcc00; color: #ffffff; }
+
+/* 文字の入力(下線) */
+.yk-text {
+  width: 100%; padding: 4px 2px; border: 0; border-bottom: 1px solid var(--yk-line-strong); border-radius: 0;
+  background: transparent; outline: none; font-size: 1rem;
+}
+.yk-text:hover { border-bottom-color: var(--yk-text); }
+.yk-text:focus { border-bottom: 2px solid var(--yk-primary); margin-bottom: -1px; }
+/* 枠つきの検索欄 */
+.yk-search { position: relative; display: flex; align-items: center; }
+.yk-search input { width: 100%; height: 40px; padding: 0 40px 0 12px; border: 1px solid var(--yk-line-strong); border-radius: 4px; background: transparent; outline: none; font-size: 1rem; }
+.yk-search input:focus { border: 2px solid var(--yk-primary); padding-left: 11px; }
+.yk-search .yk-icon { position: absolute; right: 10px; color: var(--yk-muted); pointer-events: none; }

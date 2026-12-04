@@ -1,0 +1,69 @@
+/* ポケモンまわりの小さな部品(js/pokemon.js) */
+
+/* 色の四角アイコン */
+.yk-poke-icon { display: inline-block; flex: none; overflow: hidden; border: 1px solid var(--yk-icon-line); line-height: 0; vertical-align: middle; }
+.yk-poke-icon > svg { display: block; }
+
+/* タイプのボタン(色は nitoyon/pokesleep-tool の TypeButton.tsx に合わせた) */
+.yk-type-btn {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 5rem; min-height: 30px; margin: 0.2rem; padding: 0; border: 0; border-radius: 0.5rem;
+  background: var(--tc, #939393); color: #fff; font-size: 0.9rem; letter-spacing: 0.04em;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+}
+.yk-type-btn.is-small { width: 4.6rem; min-height: 24px; font-size: 0.8rem; }
+span.yk-type-btn { box-shadow: none; }
+.yk-type-btn[data-type="normal"] { --tc: #939393; } .yk-type-btn[data-type="fire"] { --tc: #e8554d; }
+.yk-type-btn[data-type="water"] { --tc: #579bf3; } .yk-type-btn[data-type="electric"] { --tc: #f1c525; }
+.yk-type-btn[data-type="grass"] { --tc: #57a747; } .yk-type-btn[data-type="ice"] { --tc: #68c5df; }
+.yk-type-btn[data-type="fighting"] { --tc: #e8a33b; } .yk-type-btn[data-type="poison"] { --tc: #ab7aca; }
+.yk-type-btn[data-type="ground"] { --tc: #c8a841; } .yk-type-btn[data-type="flying"] { --tc: #add5ea; }
+.yk-type-btn[data-type="psychic"] { --tc: #ed6c94; } .yk-type-btn[data-type="bug"] { --tc: #a5ab39; }
+.yk-type-btn[data-type="rock"] { --tc: #b2b194; } .yk-type-btn[data-type="ghost"] { --tc: #8d658e; }
+.yk-type-btn[data-type="dragon"] { --tc: #7482e9; } .yk-type-btn[data-type="dark"] { --tc: #706261; }
+.yk-type-btn[data-type="steel"] { --tc: #94b1c2; } .yk-type-btn[data-type="fairy"] { --tc: #e48fe3; }
+
+/* 食材 */
+.yk-ing-counts { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.yk-ing-count { display: inline-flex; align-items: center; gap: 2px; }
+.yk-ing-count > svg { width: 20px; height: 20px; }
+.yk-ing-count > b { font-family: var(--yk-num); font-weight: 600; font-size: 0.85rem; }
+.yk-ing-count.is-locked { opacity: 0.35; }
+.yk-ing-btn {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; margin: 4px; padding: 6px; border: 1px solid var(--yk-line); border-radius: 10px; background: var(--yk-paper);
+}
+.yk-ing-btn > svg:not(.yk-icon) { width: 100%; height: 100%; }
+.yk-ing-btn[aria-pressed="true"] { border-color: var(--yk-green); background: color-mix(in srgb, var(--yk-green) 12%, var(--yk-paper)); }
+
+/* サブスキルの札 */
+.yk-sub {
+  position: relative; display: inline-flex; align-items: center; gap: 6px;
+  min-height: 28px; padding: 2px 8px; border: 1px solid #999; border-radius: 0.4rem;
+  background: #d0d0d0; color: var(--yk-sub-text); font-size: 0.8rem; text-align: left; line-height: 1.2;
+}
+.yk-sub.is-gold { background: var(--yk-sub-gold); border-color: var(--yk-sub-gold-line); }
+.yk-sub.is-blue { background: var(--yk-sub-blue); border-color: var(--yk-sub-blue-line); }
+.yk-sub.is-white { background: var(--yk-sub-white); border-color: var(--yk-sub-white-line); }
+.yk-sub.is-empty { background: transparent; border-style: dashed; color: var(--yk-faint); }
+.yk-sub.is-locked { opacity: 0.45; }
+.yk-sub-lv { min-width: 1.7em; color: var(--yk-muted); font-size: 0.7rem; }
+.yk-sub[aria-pressed="true"] { outline: 2px solid var(--yk-green); outline-offset: 1px; }
+
+/* お気に入りの星 */
+.yk-star { display: inline-block; overflow: visible; vertical-align: middle; }
+.yk-stars { display: inline-flex; align-items: center; height: 22px; }
+.yk-stars > .yk-star + .yk-star { margin-left: -9px; }
+.yk-stars > .yk-star { filter: drop-shadow(1px 1px 0 rgba(0, 0, 0, 0.12)); }
+
+/* ポケモンを選ぶダイアログ */
+.yk-poke-select .yk-dialog-body { padding-top: 8px; }
+.yk-poke-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); gap: 2px; margin-top: 10px; }
+.yk-poke-cell {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 6px 2px; border: 1px solid transparent; border-radius: 0.5rem; background: transparent;
+  font-size: 0.72rem; color: var(--yk-muted); overflow-wrap: anywhere; line-height: 1.25;
+}
+@media (hover: hover) { .yk-poke-cell:hover { background: var(--yk-hover); } }
+.yk-poke-cell.is-current { background: var(--yk-cell-sel-bg); border-color: var(--yk-cell-sel-line); }
+.yk-empty { margin: 3rem auto; text-align: center; color: var(--yk-faint); font-size: 0.9rem; }

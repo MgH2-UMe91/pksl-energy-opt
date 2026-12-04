@@ -1,0 +1,21 @@
+# 編成ナビ:GitHub に出さないもの(案 2026-12-04。リポジトリはまだ作っていない)
+# engine/(パパさんのツールを元にした部分)は、作者の了解を得て公開するので外さない
+
+# 本人と提供者のスクショ・正解表(ユーザーのポケモンのニックネームを含む)。絶対に出さない
+tests/ocr-samples/
+
+# Firebase の自分用の設定と、配置の作業物(.firebaserc のプロジェクト名・.firebase の配置記録・上げる用のフォルダ)
+deploy/
+
+# 作業用のメモ・報告の下書き・見本の画像を前提にした開発用ページ
+tools/nito/papa-report.txt
+tools/ocr-sheet.html
+tools/screens-probe.html
+
+# エディタ・OS・Claude Code の作業物
+.claude/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+node_modules/

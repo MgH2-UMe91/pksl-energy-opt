@@ -1,0 +1,117 @@
+/* ポケスリUIカタログの土台: 色の約束(ライト・ダーク)・文字・リセット。ほかの CSS より先に読み込む */
+
+:root {
+  color-scheme: light;
+  /* 面 */
+  --yk-bg: #fafafa;
+  --yk-paper: #ffffff;
+  --yk-paper-2: #f3f5f0;          /* 並べ替えの設定帯など、少し沈んだ面 */
+  --yk-text: #1f1f1f;
+  --yk-muted: #666666;
+  --yk-faint: #999999;
+  --yk-line: #dddddd;
+  --yk-line-strong: #bbbbbb;
+  --yk-hover: rgba(0, 0, 0, 0.05);
+  --yk-press: rgba(0, 0, 0, 0.10);
+  --yk-backdrop: rgba(0, 0, 0, 0.35);
+  --yk-shadow: 0 4px 16px rgba(0, 0, 0, 0.18), 0 1px 3px rgba(0, 0, 0, 0.12);
+  /* 主な色(MUI の primary に合わせた青) */
+  --yk-primary: #1976d2;
+  --yk-primary-soft: rgba(25, 118, 210, 0.10);
+  --yk-on-primary: #ffffff;
+  --yk-error: #d32f2f;
+  /* アプリの帯 */
+  --yk-appbar: #6b5900;            /* 上のタイトル帯(オリーブ) */
+  --yk-on-appbar: #ffffff;
+  --yk-footer: #ff7766;            /* BOX の下の帯(サーモン) */
+  --yk-pill: #ffffff;              /* 下の帯の丸いボタン */
+  --yk-pill-text: #000000;
+  --yk-pill-shadow: 0 2px 2px 1px rgba(136, 102, 102, 0.4);
+  --yk-green: #24da6d;             /* 下の帯の記号・チェック */
+  /* BOX */
+  --yk-lv: #4caf50;
+  --yk-cell-sel-bg: rgba(211, 233, 247, 0.8);
+  --yk-cell-sel-line: #5e7da0;
+  --yk-icon-line: #999999;
+  /* サブスキルの色 */
+  --yk-sub-gold: #fbe778; --yk-sub-gold-line: #c19255;
+  --yk-sub-blue: #d3e9f7; --yk-sub-blue-line: #5e7da0;
+  --yk-sub-white: #f3f3f3; --yk-sub-white-line: #999999;
+  --yk-sub-text: #333333;
+  /* 文字 */
+  --yk-font: "M PLUS 1p", "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic UI", "Meiryo", system-ui, sans-serif;
+  --yk-num: "Montserrat", "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  --yk-radius: 8px;
+}
+
+/* ダーク(端末の設定に合わせる・明示した場合の両方で同じ値) */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --yk-bg: #121212; --yk-paper: #1e1e1e; --yk-paper-2: #262a24;
+    --yk-text: #eeeeee; --yk-muted: #b0b0b0; --yk-faint: #808080;
+    --yk-line: #3a3a3a; --yk-line-strong: #555555;
+    --yk-hover: rgba(255, 255, 255, 0.06); --yk-press: rgba(255, 255, 255, 0.12);
+    --yk-backdrop: rgba(0, 0, 0, 0.6);
+    --yk-shadow: 0 4px 18px rgba(0, 0, 0, 0.6), 0 1px 3px rgba(0, 0, 0, 0.5);
+    --yk-primary: #90caf9; --yk-primary-soft: rgba(144, 202, 249, 0.14); --yk-on-primary: #0d1b2a; --yk-error: #f28b82;
+    --yk-appbar: #4a3e00; --yk-on-appbar: #f5f0d8;
+    --yk-footer: #a8463a; --yk-pill: #2c2c2c; --yk-pill-text: #eeeeee; --yk-pill-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+    --yk-green: #3ee883;
+    --yk-lv: #6fd36f;
+    --yk-cell-sel-bg: rgba(48, 84, 120, 0.55); --yk-cell-sel-line: #7fa6d3;
+    --yk-icon-line: #666666;
+    --yk-sub-gold: #6b5a14; --yk-sub-gold-line: #c9a227;
+    --yk-sub-blue: #23405c; --yk-sub-blue-line: #7fa6d3;
+    --yk-sub-white: #3a3a3a; --yk-sub-white-line: #777777;
+    --yk-sub-text: #eeeeee;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --yk-bg: #121212; --yk-paper: #1e1e1e; --yk-paper-2: #262a24;
+  --yk-text: #eeeeee; --yk-muted: #b0b0b0; --yk-faint: #808080;
+  --yk-line: #3a3a3a; --yk-line-strong: #555555;
+  --yk-hover: rgba(255, 255, 255, 0.06); --yk-press: rgba(255, 255, 255, 0.12);
+  --yk-backdrop: rgba(0, 0, 0, 0.6);
+  --yk-shadow: 0 4px 18px rgba(0, 0, 0, 0.6), 0 1px 3px rgba(0, 0, 0, 0.5);
+  --yk-primary: #90caf9; --yk-primary-soft: rgba(144, 202, 249, 0.14); --yk-on-primary: #0d1b2a; --yk-error: #f28b82;
+  --yk-appbar: #4a3e00; --yk-on-appbar: #f5f0d8;
+  --yk-footer: #a8463a; --yk-pill: #2c2c2c; --yk-pill-text: #eeeeee; --yk-pill-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+  --yk-green: #3ee883;
+  --yk-lv: #6fd36f;
+  --yk-cell-sel-bg: rgba(48, 84, 120, 0.55); --yk-cell-sel-line: #7fa6d3;
+  --yk-icon-line: #666666;
+  --yk-sub-gold: #6b5a14; --yk-sub-gold-line: #c9a227;
+  --yk-sub-blue: #23405c; --yk-sub-blue-line: #7fa6d3;
+  --yk-sub-white: #3a3a3a; --yk-sub-white-line: #777777;
+  --yk-sub-text: #eeeeee;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--yk-bg);
+  color: var(--yk-text);
+  font-family: var(--yk-font);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-tap-highlight-color: transparent;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+html.yk-locked, html.yk-locked body { overflow: hidden; }
+
+.yk-icon { width: 1.25em; height: 1.25em; flex: none; display: inline-block; vertical-align: middle; }
+.yk-num { font-family: var(--yk-num); font-weight: 600; }
+.yk-visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* 上のタイトル帯 */
+.yk-appbar {
+  display: flex; align-items: center; gap: 8px;
+  min-height: 56px; padding: 0 8px 0 16px;
+  background: var(--yk-appbar); color: var(--yk-on-appbar);
+  font-size: 1.15rem; font-weight: 500;
+}
+.yk-appbar > .yk-appbar-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

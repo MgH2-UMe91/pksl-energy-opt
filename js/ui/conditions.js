@@ -1,0 +1,190 @@
+/* 条件画面(元ツールの「① 条件」「③ 最適化」の設定+起床時刻+候補の上限) */
+(function () {
+  "use strict";
+  const PKO = window.PKO, S = () => PKO.state, $ = id => document.getElementById(id), esc = s => PKS.esc(s);
+  const opt = (v, l, sel) => `<option value="${esc(v)}"${String(v) === String(sel) ? " selected" : ""}>${esc(l)}</option>`;
+
+  function numField(k, label, attrs, note) {
+    return `<label class="field"><span>${label}</span><input type="number" data-k="${k}" value="${esc(S().cond[k] ?? "")}" ${attrs || ""} inputmode="decimal">${note ? `<span class="note">${note}</span>` : ""}</label>`;
+  }
+  function selField(k, label, options) {
+    return `<label class="field"><span>${label}</span><select data-k="${k}">${options.map(([v, l]) => opt(v, l, S().cond[k])).join("")}</select></label>`;
+  }
+
+  // 食材の画面の読み取り(js/ui/scan.js の #scanBagHost)を、備蓄の欄の中に置く。描き直す前にいったん外へ出して、消えないようにする
+  function parkBag() { const b = $("scanBagHost"); if (b) $("condHost").before(b); }
+  function placeBag() { const b = $("scanBagHost"), slot = $("bagSlot"); if (b && slot) slot.appendChild(b); }
+
+  function render() {
+    parkBag();
+    const c = S().cond;
+    // EXの選択欄の初期値は元ツールと同じ TYPE_NAMES[0..2]
+    if (!c.main) c.main = TYPE_NAMES[0];
+    if (!c.sub1) c.sub1 = TYPE_NAMES[1];
+    if (!c.sub2) c.sub2 = TYPE_NAMES[2];
+    const types = TYPE_NAMES.map(t => [t, t]);
+    const isEx = c.mode === "wakakusa" || c.mode === "cyan";
+    const ev = c.events;
+    $("condHost").innerHTML = `
+    <div class="panel">
+      <h2>フィールド</h2>
+      ${selField("mode", "フィールド", PKO.MODES)}
+      <div class="${c.mode === "normal" ? "" : "hidden"}"><span class="note">好物のきのみ(3種)</span><div class="favs">${TYPE_NAMES.map(t => `<label class="check"><input type="checkbox" data-fav value="${esc(t)}"${c.favs.includes(t) ? " checked" : ""}>${esc(t)}</label>`).join("")}</div></div>
+      <div class="${isEx ? "" : "hidden"}">
+        <div class="grid2">
+          ${selField("main", "好きなきのみ:メイン", types)}
+          ${selField("exBuff", "EXのボーナス", [["berry", "きのみエナジー(2倍→2.4倍)"], ["ing", "食材獲得数+1"], ["skill", "スキル確率×1.25"]])}
+          ${selField("sub1", "サブ1", types)}
+          ${selField("sub2", "サブ2", types)}
+        </div>
+      </div>
+      <div class="grid2">
+        ${numField("field", "フィールドボーナス(%)", 'min="0" step="1"')}
+        ${numField("pot", "なべの容量(個)", 'min="0" step="1"')}
+        ${numField("e0", "月曜朝のげんき", 'min="0" max="150" step="1"')}
+        ${selField("genre", "今週の料理ジャンル", [["", "指定なし(全ジャンル)"]].concat(PKO.GENRES))}
+        ${numField("ccBase", "料理の大成功の基本の確率(%)", 'min="0" max="100" step="1"', "ふだんは10%。日曜はこれに+20%で計算します")}
+      </div>
+      <label class="check"><input type="checkbox" data-bool="camp"${c.camp ? " checked" : ""}>いいキャンプチケットを使う</label>
+      <label class="check"><input type="checkbox" data-bool="sleepTap"${c.sleepTap ? " checked" : ""}>睡眠中も毎分タップ</label>
+    </div>
+
+    <div class="panel">
+      <h2>週末備蓄・持ち越し</h2>
+      ${selField("stockInput", "備蓄の入れ方", [["auto", "自動(総数だけ入れて、組み合わせはツールが提案)"], ["manual", "手動(食材ごとに個数を入れる)"]])}
+      <div class="btnrow"><button type="button" class="btn small" id="bagOcrGo">📷 食材の画面のスクショから個数を読む</button></div>
+      <p class="note">読み取った個数は、下の確認の画面で直してから「手動」の個数に入れられます。</p>
+      <div id="bagSlot"></div>
+      <div class="${c.stockInput === "manual" ? "hidden" : ""}">
+        ${numField("stock", "週末備蓄の総数(個)", 'min="0" step="1"')}
+        ${selField("stockMode", "備蓄の使い方", [["all", "すべての食材を対象(すきま食材にも使う)"], ["recipe", "作る料理のレシピ食材だけを対象"]])}
+      </div>
+      <div class="${c.stockInput === "manual" ? "" : "hidden"}">
+        <div class="grid2">${ING_NAMES.map(n => `<label class="field"><span>${esc(n)}</span><input type="number" min="0" step="1" data-stock="${esc(n)}" value="${esc(S().stock[n] ?? "")}" inputmode="numeric"></label>`).join("")}</div>
+        <p class="note" id="stockTotal"></p>
+      </div>
+      <div class="grid2">
+        ${numField("carryBoost", "持ち越し:料理エナジーのブースト", 'min="0" step="1"')}
+        ${numField("carryPot", "持ち越し:なべ拡張(個)", 'min="0" step="1"')}
+        ${numField("carryCC", "持ち越し:大成功率アップ(%)", 'min="0" max="100" step="1"')}
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>イベント</h2>
+      <label class="check"><input type="checkbox" data-evon${ev.on ? " checked" : ""}>イベントの効果を入れる</label>
+      <div id="evList">${ev.list.map((e, i) => evRow(e, i)).join("") || '<p class="note">効果はまだありません。</p>'}</div>
+      <div class="btnrow"><button class="btn small" type="button" id="evAdd">+ 効果を追加</button></div>
+    </div>
+
+    <div class="panel">
+      <h2>時刻</h2>
+      <label class="field"><span>起床時刻</span><select data-wake="mode">${opt("same", "毎日同じ", c.wake.mode)}${opt("perDay", "曜日ごと", c.wake.mode)}</select></label>
+      <div class="${c.wake.mode === "same" ? "" : "hidden"}"><label class="field"><span>毎日</span><input type="time" data-wake="same" value="${esc(c.wake.same)}"></label></div>
+      <div class="grid2 ${c.wake.mode === "perDay" ? "" : "hidden"}">${PKO.DAY_NAMES.map((d, i) => `<label class="field"><span>${d}曜</span><input type="time" data-wake="${i}" value="${esc(c.wake.days[i])}"></label>`).join("")}</div>
+      <div class="grid2">
+        ${PKO.MEAL_NAMES.map((n, k) => `<label class="field"><span>${n}ごはんを作る時刻</span><input type="time" data-time="${k}" value="${esc(c.meals[k])}"></label>`).join("")}
+        <label class="field"><span>就寝時刻</span><input type="time" data-time="bed" value="${esc(c.bed)}"></label>
+      </div>
+      <p class="note" id="timeInfo"></p>
+    </div>
+
+    <div class="panel">
+      <h2>探索</h2>
+      ${selField("effort", "探索の細かさ", [["fast", "速い(目安)"], ["normal", "標準"], ["deep", "じっくり(時間がかかります)"]])}
+      ${selField("scope", "探索の範囲", [["both", "両方試して、よいほうを採用(おすすめ)"], ["core", "主要な役から始める → そのあと全候補で入れ替え"], ["all", "全候補から探す"]])}
+      ${numField("candLimit", "候補の上限(匹)", 'min="5" max="300" step="1"', "BOXの「候補」でチェックを付けた個体 → レベルの高い順に、この数まで候補にします。")}
+    </div>`;
+    updateStockTotal();
+    updateTimeInfo();
+    placeBag();
+  }
+
+  // 計算に使う時刻のまとめ(起床からの時間)
+  function updateTimeInfo() {
+    const el = $("timeInfo");
+    if (!el) return;
+    const c = S().cond, t = PKO.timingOf(c);
+    if (!t.ok) { el.textContent = "⚠ " + t.error + "(直すまで最適化できません)"; el.style.color = "var(--ng)"; return; }
+    const at = h => PKO.clockStr(t.wakeMin + h * 60).replace(/^0/, "");
+    const hh = h => (Math.round(h * 100) / 100).toString();
+    el.style.color = "";
+    el.innerHTML = `料理は 朝 ${at(t.mealT[0])}(起床+${hh(t.mealT[0])}時間)・昼 ${at(t.mealT[1])}(+${hh(t.mealT[1])})・夜 ${at(t.mealT[2])}(+${hh(t.mealT[2])})、起きている時間は${hh(t.awake)}時間です。` +
+      `編成の入れ替えは、起床 ${at(0)}・${at(t.blockStart[1])}(起床と就寝の中間)・就寝 ${at(t.awake)} の3回です。` +
+      (c.wake.mode === "perDay" ? `<br>曜日ごとの起床のときは、計算では${PKO.DAY_NAMES[t.d]}曜の起床時刻を使い、結果の表示は曜日ごとの起床に合わせます。` : "");
+  }
+
+  function evRow(e, i) {
+    const K = PKO.EV_KINDS[e.kind] || PKO.EV_KINDS.dishMult;
+    const kinds = Object.entries(PKO.EV_KINDS).map(([k, v]) => opt(k, v.label, e.kind)).join("");
+    const targets = [["all", "全員"]].concat(["きのみ", "食材", "スキル"].map(k => ["spec:" + k, "とくいなもの:" + k]), TYPE_NAMES.map(t => ["type:" + t, "タイプ:" + t]));
+    return `<div class="panel" style="padding:8px;" data-ev="${i}">
+      <select data-evf="kind">${kinds}</select>
+      ${K.target ? `<select data-evf="target">${targets.map(([v, l]) => opt(v, l, e.target)).join("")}</select>` : ""}
+      ${K.ing ? `<select data-evf="ing">${ING_NAMES.map(n => opt(n, n, e.ing)).join("")}</select>` : ""}
+      <div class="btnrow"><input type="number" step="${K.step}" data-evf="value" value="${Number.isFinite(e.value) ? e.value : ""}" style="flex:1;" inputmode="decimal"><button type="button" class="btn small danger" data-evdel>削除</button></div>
+    </div>`;
+  }
+  function newEffect(kind) {
+    const K = PKO.EV_KINDS[kind];
+    const ingDef = kind === "ingBoost" ? "ひとくちナッツ" : "とくせんリンゴ";
+    return { kind, target: K.tdef || "all", value: K.def, ing: K.ing ? (ING_NAMES.includes(ingDef) ? ingDef : ING_NAMES[0]) : "" };
+  }
+
+  function updateStockTotal() {
+    const el = $("stockTotal");
+    if (!el) return;
+    const s = ING_NAMES.reduce((a, n) => a + Math.max(0, Math.floor(Number(S().stock[n]) || 0)), 0);
+    el.textContent = `合計 ${s} / ${PKO.STOCK_MAX} 個` + (s > PKO.STOCK_MAX ? "(上限を超えています)" : "");
+    el.style.color = s > PKO.STOCK_MAX ? "var(--ng)" : "";
+  }
+
+  function onChange(ev) {
+    const t = ev.target, c = S().cond;
+    let rerender = false;
+    if (t.dataset.k) {
+      const k = t.dataset.k;
+      c[k] = t.type === "number" ? (t.value === "" ? "" : Number(t.value)) : t.value;
+      if (k === "candLimit") c[k] = Math.min(PKO.BOX_MAX, Math.max(5, Math.round(Number(t.value) || 200)));
+      rerender = ["mode", "stockInput"].includes(k);
+    } else if (t.dataset.fav !== undefined) {
+      c.favs = [...document.querySelectorAll("#condHost [data-fav]:checked")].map(x => x.value);
+    } else if (t.dataset.bool) {
+      c[t.dataset.bool] = t.checked;
+    } else if (t.dataset.evon !== undefined) {
+      c.events.on = t.checked;
+    } else if (t.dataset.evf) {
+      const i = Number(t.closest("[data-ev]").dataset.ev), f = t.dataset.evf;
+      if (f === "kind") { c.events.list[i] = newEffect(t.value); rerender = true; }
+      else c.events.list[i][f] = f === "value" ? Number(t.value) : t.value;
+    } else if (t.dataset.wake) {
+      const w = t.dataset.wake;
+      if (w === "mode") { c.wake.mode = t.value; rerender = true; }
+      else if (w === "same") c.wake.same = t.value;
+      else c.wake.days[Number(w)] = t.value;
+      updateTimeInfo();
+    } else if (t.dataset.time) {
+      if (PKO.clockMin(t.value) == null) return;
+      if (t.dataset.time === "bed") c.bed = t.value; else c.meals[Number(t.dataset.time)] = t.value;
+      updateTimeInfo();
+    } else if (t.dataset.stock) {
+      S().stock[t.dataset.stock] = t.value === "" ? "" : Math.max(0, Math.floor(Number(t.value) || 0));
+      PKO.saveStock(); updateStockTotal(); return;
+    } else return;
+    PKO.saveCond();
+    if (rerender) render();
+  }
+  function onClick(ev) {
+    const c = S().cond;
+    if (ev.target.id === "bagOcrGo") { const f = $("bagFile"); if (f) f.click(); return; }
+    if (ev.target.id === "evAdd") { c.events.list.push(newEffect("dishMult")); PKO.saveCond(); render(); }
+    else if (ev.target.closest("[data-evdel]")) { c.events.list.splice(Number(ev.target.closest("[data-ev]").dataset.ev), 1); PKO.saveCond(); render(); }
+  }
+
+  PKO.initConditions = function () {
+    $("condHost").addEventListener("change", onChange);
+    $("condHost").addEventListener("click", onClick);
+    PKO.on("condRerender", render);
+    render();
+  };
+})();

@@ -1,0 +1,46 @@
+ポケスリUIカタログ(yumekui-ui)が使っている第三者の著作物
+
+■ nitoyon/pokesleep-tool から写したもの(MIT License)
+  https://github.com/nitoyon/pokesleep-tool
+  - v1/data/pokeicons.js と v1/js/pokemon-icon.js: 色の四角アイコンのデータ(src/ui/IvCalc/PokemonIconData.ts を写したもの。IV Importer 経由)
+  - v1/data/skills.js: 種族ごとのメインスキル名(src/data/pokemon.json と src/i18n/ja/skills.json。IV Importer 経由)
+  - v1/data/pokemon.js のモンメン・エルフーン(src/data/pokemon.json。IV Importer 経由)
+  - v1/js/pokemon.js の YK.Favorite: お気に入りの10色の色の値(src/ui/IvCalc/Box/FavoriteStar.tsx)
+  - v1/css/pokemon.css の .yk-type-btn: タイプの色の値(src/ui/IvCalc/TypeButton.tsx)
+  - v1/css/base.css・v1/css/box.css などの寸法や色の一部(BOX の箱・下の帯・詳細シートなど。src/ui/IvCalc/Box/ 以下の各ファイル)
+  - v1/js/overlay.js の YK.Sheet の高さの決め方(src/ui/IvCalc/Box/BoxItemDrawer.tsx を素の JavaScript で書き直したもの)
+  React で書かれた元のコードはそのまま写しておらず、見た目と動きを素の JavaScript で作り直しています。
+
+■ IV Importer(同じ作者の自作アプリ)から写したもの
+  - v1/data/icons.js: 食材アイコン(ゲームの画像を使わず図形で描いたもの)
+  - v1/data/dict.js: 性格・サブスキル・食材・タイプの一覧
+  - v1/data/pokemon.js: 種族・食材・タイプ。中身の出どころは次のとおり
+      種族・食材・タイプ: nerolis-lab(https://github.com/nerolis-lab/nerolis-lab) Apache License 2.0
+      日本語の種族名: PokeAPI(https://github.com/PokeAPI/pokeapi) BSD 3-Clause License
+    ライセンス全文はそれぞれのリポジトリを参照してください。
+
+ポケモンの名称などの権利は各権利者に帰属します。
+
+----------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2023-2026 nitoyon
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

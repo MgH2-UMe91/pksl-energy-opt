@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>extract-core</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 16px; line-height: 1.6; background: #fff; color: #222; }
+  pre { background: #f4f4f4; padding: 8px; overflow-x: auto; font-size: 12px; }
+  .ng { color: #c00; font-weight: bold; } .ok { color: #070; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>extract-core(engine/optimizer.js → engine/optimizer-core.js)</h1>
+<p><button id="run">抜き出して保存</button> <span id="msg"></span></p>
+<pre id="out"></pre>
+<script src="extract-core.js"></script>
+<script>
+async function run() {
+  const msg = document.getElementById("msg"), out = document.getElementById("out");
+  msg.textContent = "実行中…"; msg.className = "";
+  try {
+    const src = await (await fetch("../engine/optimizer.js", { cache: "no-store" })).text();
+    let version = "";
+    try { version = (await (await fetch("../engine/SOURCE.json", { cache: "no-store" })).json()).optimizerVersion || ""; } catch (e) {}
+    const r = ExtractCore.extractCore(src, { version, generatedAt: new Date().toISOString() });
+    if (!r.ok) { msg.textContent = "止めました"; msg.className = "ng"; out.textContent = r.errors.join("\n"); return; }
+    const put = (p, body) => fetch(p, { method: "PUT", body });
+    const a = await put("/engine/optimizer-core.js", r.code);
+    const b = await put("/tools/extract-report.json", JSON.stringify(r.report, null, 2));
+    if (!a.ok || !b.ok) throw new Error("保存に失敗(tools/serve.py で開いていますか)");
+    // できたファイルが読み込めるか(構文エラーがないか)確かめる
+    new Function(r.code);
+    msg.textContent = "保存しました(" + r.report.lines + " 行)"; msg.className = "ok";
+    out.textContent = JSON.stringify(r.report, null, 2);
+  } catch (e) { msg.textContent = "エラー:" + e.message; msg.className = "ng"; }
+}
+document.getElementById("run").onclick = run;
+</script>
+</body>
+</html>

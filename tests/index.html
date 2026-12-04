@@ -1,0 +1,527 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pksl-energy-opt テスト</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 16px; line-height: 1.5; background: #fff; color: #222; }
+  .ok { color: #070; } .ng { color: #c00; font-weight: bold; } .skip { color: #888; }
+  pre { background: #f4f4f4; padding: 6px; font-size: 12px; white-space: pre-wrap; }
+  #summary { font-size: 18px; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>pksl-energy-opt テスト</h1>
+<p>tools/serve.py などで、フォルダをサーバーとして開いて使います。<label><input type="checkbox" id="skipOracle"> 1週間の計算(時間がかかる)を飛ばす</label>
+<label><input type="checkbox" id="runScreens" checked> 画面の読み取り(料理一覧・食材・ホーム。30秒ほど)</label>
+<label><input type="checkbox" id="runOcr"> OCRの読み取り(数分かかる)も行う</label> <button id="again">もう一度</button></p>
+<p id="summary">実行中…</p>
+<div id="out"></div>
+
+<script src="../nito/nito-calc.js"></script>
+<script src="../engine/calc.js"></script>
+<script src="../engine/optimizer-core.js"></script>
+<script src="../js/defs.js"></script>
+<script src="../js/settings.js"></script>
+<script src="../js/store.js"></script>
+<script src="../js/candidates.js"></script>
+<script src="../js/convert.js"></script>
+<script src="../js/nito-db.js"></script>
+<script src="../js/nito-prep.js"></script>
+<script src="../js/team-rule.js"></script>
+<script src="../js/runner.js"></script>
+<script src="../js/ui/recipes.js"></script>
+<script src="../js/ui/result.js"></script>
+<script src="../tools/extract-core.js"></script>
+<script src="../ocr/data/pokemon.js"></script>
+<script src="../ocr/data/dict.js"></script>
+<script src="../ocr/data/skills.js"></script>
+<script src="../ocr/data/ingcolor.js"></script>
+<script src="../ocr/data/berryfeat.js"></script>
+<script src="../ocr/data/evolution.js"></script>
+<script src="../ocr/data/pokeicons.js"></script>
+<script src="../ocr/match.js"></script>
+<script src="../ocr/reader.js"></script>
+<script src="../ocr/ocr-entry.js"></script>
+<script src="../ocr/screens.js"></script>
+<script src="../js/actual.js"></script>
+<script src="ocr-eval.js"></script>
+<script src="screens-eval.js"></script>
+<script src="stage3.js"></script>
+<script>
+"use strict";
+PKO.WORKER_URL = "../js/worker.js";
+const out = document.getElementById("out");
+let pass = 0, fail = 0;
+function log(cls, text, detail) {
+  const div = document.createElement("div");
+  div.className = cls;
+  div.textContent = (cls === "ok" ? "✔ " : cls === "ng" ? "✘ " : "– ") + text;
+  out.appendChild(div);
+  if (detail) { const pre = document.createElement("pre"); pre.textContent = detail; out.appendChild(pre); }
+}
+function check(name, cond, detail) { if (cond) { pass++; log("ok", name); } else { fail++; log("ng", name, detail); } return cond; }
+function section(t) { const h = document.createElement("h2"); h.textContent = t; h.style.fontSize = "16px"; out.appendChild(h); }
+const deepEq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+const getJson = p => fetch(p, { cache: "no-store" }).then(r => { if (!r.ok) throw new Error(p + " " + r.status); return r.json(); });
+const getText = p => fetch(p, { cache: "no-store" }).then(r => r.text());
+
+// engine/optimizer.js から、トップレベルの定数を1つ取り出して値にする
+function constFromSource(src, name) {
+  const toks = ExtractCore.tokenize(src);
+  const st = ExtractCore.splitTopLevel(src, toks).find(s => s.names.includes(name));
+  if (!st) throw new Error(name + " が見つかりません");
+  return new Function(src.slice(st.s, st.e) + "\nreturn " + name + ";")();
+}
+
+async function testDefs(src) {
+  section("1. 元ツールの画面側の定数と同じか(js/defs.js)");
+  check("NATURE_EFFECT", deepEq(constFromSource(src, "NATURE_EFFECT"), PKO.NATURE_EFFECT));
+  check("SUB_NAME_MAP", deepEq(constFromSource(src, "SUB_NAME_MAP"), PKO.SUB_NAME_MAP));
+  check("FIELD_FAVS", deepEq(constFromSource(src, "FIELD_FAVS"), PKO.FIELD_FAVS));
+  const ev = constFromSource(src, "EV_KINDS"), strip = o => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, { target: v.target, def: v.def, step: v.step, tdef: v.tdef, ing: v.ing }]));
+  check("EV_KINDS(種類・既定値)", deepEq(strip(ev), strip(PKO.EV_KINDS)));
+  check("MEAL_T と時間帯の区切り", deepEq(MEAL_T, PKO.MEAL_T) && deepEq(SIM_BLOCKS.map((b, i) => SIM_BLOCKS.slice(0, i).reduce((a, x) => a + x.len, 0)), PKO.BLOCK_START));
+  const cl = constFromSource(src.replace(/^/, ""), "STOCK_MAX");
+  check("STOCK_MAX", cl === PKO.STOCK_MAX);
+}
+
+async function testSettings(patterns, expected) {
+  section("2. 条件 → set が元ツールの getSettings と同じか");
+  patterns.forEach((p, i) => {
+    const set = PKO.buildSettings(p.cond, p.recipeLv, p.stock, { TYPE_NAMES, ING_NAMES });
+    const exp = expected.results[i].settings;
+    const diff = Object.keys(exp).filter(k => !deepEq(set[k], exp[k])).map(k => `${k}: こちら ${JSON.stringify(set[k])} / 元 ${JSON.stringify(exp[k])}`);
+    check(p.name, !diff.length, diff.join("\n"));
+  });
+}
+
+function runWorker(input) {
+  return new Promise((res, rej) => PKO.runOptimizer(input, { onDone: res, onError: m => rej(new Error(m)) }));
+}
+
+// 3. 1匹ごとの数値が、にとよんツール自身の計算(PokemonStrength.calculate)と同じか
+function testNitoMatch() {
+  section("3. にとよんツールとの照合(1匹ごと:にとよんの PokemonStrength の結果と同じ値か)");
+  const N = NITO;
+  check("性格の対応:さみしがり → Lonely、補正だけ(おてスピ↑・スキル↓)→ 同じ補正の性格、補正なし → まじめ",
+    PKO.nitoNature({ nature: "さみしがり" }).name === "Lonely" && (n => n.isSpeedOfHelpUp && n.isMainSkillChanceDown)(PKO.nitoNature({ nu: "speedUp", nd: "skillDown" })) && PKO.nitoNature({ nu: "other", nd: "other" }).name === "Serious");
+  const sl = PKO.nitoSubSkills({ subs: ["おてスピM", "その他", "スキル確率S", "その他", "その他"], subsRaw: ["", "げんき回復ボーナス", "", "スキルレベルアップM", ""] });
+  check("サブスキルの対応:略称と正式名(げんき回復ボーナス・スキルレベルアップMも)", JSON.stringify(sl.toProps ? Object.values(sl.toProps()).map(x => x && x.name) : []) === JSON.stringify(["Helping Speed M", "Energy Recovery Bonus", "Skill Trigger S", "Skill Level Up M", null]));
+  const CONF = [
+    { lv: 30, nat: "てれや", subs: [], pat: "aab" },
+    { lv: 50, nat: "さみしがり", subs: ["おてスピM", "スキル確率S", "食材確率M"], pat: "abb" },
+    { lv: 60, nat: "ひかえめ", subs: ["スキル確率M", "おてスピS", "最大所持数アップL", "きのみの数S"], pat: "abc" },
+    { lv: 65, nat: "おだやか", subs: ["スキル確率M", "スキル確率S", "食材確率S", "最大所持数アップM", "おてぼ"], pat: "aaa" },
+    { lv: 75, nat: "しんちょう", subs: ["スキル確率S", "おてスピM", "食材確率M", "最大所持数アップS", "スキル確率M"], pat: "abc" },
+    { lv: 40, nat: null, nu: "speedUp", nd: "foodDown", subs: ["きのみの数S", "おてぼ"], pat: "aba" }
+  ];
+  const keys = ["おてつだい間隔", "最大所持数", "食材確率", "スキル確率(天井込み)", "きのみの数", "きのみ1個のエナジー"];
+  const bad = Object.fromEntries(keys.map(k => [k, []]));
+  let n = 0;
+  for (const p of pokemonDB) {
+    if (!p.nito || p.mewIngredients || p.nito.startsWith("Toxtricity")) continue;
+    for (const c of CONF) for (const camp of [false, true]) {
+      const pat = (c.pat.includes("c") && !p.ingredientC) ? c.pat.replace("c", "a") : c.pat;
+      const nn = c.nat ? PKO.natureToNuNd(c.nat) : { nu: c.nu, nd: c.nd };
+      const saved = PKO.sanitizeEntry({ p: p.name, lv: c.lv, sl: 3, pat, nu: nn.nu, nd: nn.nd, nature: c.nat, subs: c.subs.concat(Array(5).fill("その他")).slice(0, 5) });
+      const fb = camp ? 35 : 0;
+      const set = PKO.buildSettings({ field: fb }, {}, {}, { TYPE_NAMES, ING_NAMES });
+      campTicket = camp;
+      const C = prepCandidate(saved, set);
+      const r = new N.PokemonStrength(PKO.nitoIv(p, saved), N.createStrengthParameter({ fieldBonus: fb, isGoodCampTicketSet: camp })).calculate();
+      const who = `${p.name} Lv${c.lv} ${c.nat || "補正のみ"}${camp ? " キャンプ" : ""}`;
+      n++;
+      const mine = C.base0 * (1 - Math.min(0.35, C.ownSpeed + C.otebo));
+      if (Math.abs(mine - r.baseFreq) / r.baseFreq > 2e-4) bad["おてつだい間隔"].push(`${who}: ${mine} / ${r.baseFreq}`);
+      if (C.nito.maxInv !== r.carryLimit) bad["最大所持数"].push(`${who}: ${C.nito.maxInv} / ${r.carryLimit}`);
+      if (Math.abs(C.fr - r.ingRate) > 1e-12) bad["食材確率"].push(`${who}: ${C.fr} / ${r.ingRate}`);
+      if (Math.abs(C.skillRate - r.overallSkillRate) > 1e-12) bad["スキル確率(天井込み)"].push(`${who}: ${C.skillRate} / ${r.overallSkillRate}`);
+      if (C.bp !== r.berryCountPerNormalHelp) bad["きのみの数"].push(`${who}: ${C.bp} / ${r.berryCountPerNormalHelp}`);
+      if (C.perBerry !== r.berry1Strength) bad["きのみ1個のエナジー"].push(`${who}: ${C.perBerry} / ${r.berry1Strength}`);
+    }
+  }
+  campTicket = false;
+  for (const k of keys) check(`${k}:${n}件(全ポケモン×性格・サブスキル6通り×キャンプあり・なし)で一致${k === "おてつだい間隔" ? "(にとよんの小数4桁の切り捨ての分 0.02% まで)" : ""}`, !bad[k].length, bad[k].slice(0, 8).join("\n"));
+  // スキルの値:にとよんの MainSkill と同じ値が engine に渡っているか(代表のポケモン)
+  const one = name => { const p = pokemonDB.find(x => x.name === name); const s = PKO.sanitizeEntry({ p: p.name, lv: 60, sl: 5, pat: "aab", nu: "other", nd: "other", subs: [] }); return prepCandidate(s, PKO.buildSettings({ field: 0 }, {}, {}, { TYPE_NAMES, ING_NAMES })); };
+  const chk = [["ピカチュウ", c => c.kind === "eCeil" && c.val === N.getSkillValue("Charge Strength S", 5)], ["サーナイト", c => c.kind === "all" && c.val === N.getSkillValue("Energy for Everyone S", 5)],
+    ["デデンネ", c => c.kind === "cc" && c.val === N.getSkillValue("Tasty Chance S", 5) / 100], ["ダークライ", c => c.kind === "badDreams" && c.val === Math.ceil(N.getSkillValue("Charge Strength M (Bad Dreams)", 5))],
+    ["ラッキー", c => c.kind === "all" && c.val === N.getSkillValue("Energy for Everyone S", 5)], ["ミミッキュ", c => c.kind === "bb" && c.bbOwn === N.getSkillValue("Berry Burst (Disguise)", 5) && c.bbGreat > 1 && c.bbGreat < 1 + N.disguiseSuccessRate + 1e-9]];
+  for (const [nm, f] of chk) { const c = one(nm); check(`スキルの値:${nm}(${c && c.skillType})Lv5`, !!c && f(c), c && JSON.stringify({ kind: c.kind, val: c.val, bbOwn: c.bbOwn, bbGreat: c.bbGreat })); }
+}
+
+// 3d. 編成のルール:伝説・幻は1チームに1匹まで(ラティアス+ラティオスだけ2匹まで)
+async function testTeamRule(box, patterns) {
+  section("3d. 編成のルール(伝説・幻は1チームに1匹まで。ラティアス+ラティオスは2匹まで)");
+  const rare = pokemonDB.filter(p => p.rarity && p.rarity !== "normal").map(p => `${p.name}:${p.rarity}`).sort();
+  check(`伝説・幻の一覧(にとよんの getPokemonRarity):${rare.join("、")}`, deepEq(rare, ["エンテイ:legendary", "クレセリア:legendary", "スイクン:legendary", "ダークライ:mythical", "ミュウ:mythical", "ミュウツー:legendary", "ライコウ:legendary", "ラティアス:legendary", "ラティオス:legendary"].sort()));
+  const C = ["ラティアス", "ラティオス", "ライコウ", "ダークライ", "ピカチュウ"].map(n => ({ pokemon: pokemonDB.find(p => p.name === n) }));
+  check("ルールの判定:伝説1匹 ok・ラティアス+ラティオス ok・ラティアス+ライコウ ×・ラティアス+ラティオス+ダークライ ×(2匹超え)",
+    PKO.teamRuleExcess([2, 4], C) === 0 && PKO.teamRuleExcess([0, 1, 4], C) === 0 && PKO.teamRuleExcess([0, 2, 4], C) === 1 && PKO.teamRuleExcess([0, 1, 3], C) === 2);
+  if (document.getElementById("skipOracle").checked) { log("skip", "1週間の計算は飛ばしました"); return; }
+  const mk = (name, i, extra) => PKO.sanitizeEntry(Object.assign({ p: name, lv: 65, sl: 6, pat: "aab", nu: "speedUp", nd: "other", subs: ["おてスピM", "スキル確率M", "おてスピS", "スキル確率S", "おてぼ"], sp: 9000 - i, label: "伝" + (i + 1) + " " + name, src: "json" }, extra || {}));
+  const legends = ["ラティアス", "ラティオス", "ライコウ", "エンテイ", "スイクン", "クレセリア", "ミュウツー", "ダークライ"].map((n, i) => mk(n, i, n === "ダークライ" ? { mi: ["マメミート", "ワカクサコーン", "めざましコーヒー"] } : null));
+  const imp = PKO.importText([], JSON.stringify(box), pokemonDB);
+  const rareCount = (r, blk) => r.sched[blk].filter(i => { const p = pokemonDB.find(q => q.name === r.pokes[i].name); return p && p.rarity !== "normal"; });
+  const cond = Object.assign({}, patterns[0].cond, { effort: "fast" });
+  try {
+    // ① BOX(14匹)+伝説・幻8匹(レベル・SPとも高い)→ 21の時間帯すべてでルールを守る
+    const r1 = await runWorker({ candidates: legends.concat(imp.box), cond, recipeLv: patterns[0].recipeLv, stock: {} });
+    const bad = r1.sched.map((_, b) => b).filter(b => { const x = rareCount(r1, b).map(i => r1.pokes[i].name).sort().join("+"); return rareCount(r1, b).length > 1 && x !== "ラティアス+ラティオス"; });
+    const used = new Set(r1.sched.flat().filter(i => pokemonDB.find(q => q.name === r1.pokes[i].name).rarity !== "normal").map(i => r1.pokes[i].name));
+    check(`伝説・幻8匹+BOX14匹:21の時間帯すべてでルールを守る(使われた伝説・幻:${[...used].join("、") || "なし"})`, !bad.length && r1.sched.length === 21, bad.map(b => `時間帯${b}: ${r1.sched[b].map(i => r1.pokes[i].label).join("、")}`).join(String.fromCharCode(10)));
+    // ② 候補がラティアス・ラティオス・ライコウ+ふつう3匹 → ルールを守れるのは「ラティアス+ラティオス+3匹」だけ
+    const three = imp.box.slice(0, 3);
+    const r2 = await runWorker({ candidates: [legends[0], legends[1], legends[2]].concat(three), cond, recipeLv: patterns[0].recipeLv, stock: {} });
+    const ok2 = r2.sched.every(t => { const names = t.map(i => r2.pokes[i].name); return names.includes("ラティアス") && names.includes("ラティオス") && !names.includes("ライコウ"); });
+    check("ラティアス・ラティオス・ライコウ+ふつう3匹:どの時間帯もラティアス+ラティオスを入れ、ライコウは入れない", ok2 && !r2.warnings.some(w => w.includes("伝説・幻のポケモンが1チームに")), r2.sched.map(t => t.map(i => r2.pokes[i].name).join("、")).slice(0, 3).join(String.fromCharCode(10)));
+    // ③ 伝説を2匹とも「チェックを付けた(in)」にしても、1つのチームには1匹まで
+    const pinned = [Object.assign({}, legends[2], { pin: "in" }), Object.assign({}, legends[3], { pin: "in" })].concat(imp.box);
+    const r3 = await runWorker({ candidates: pinned, cond, recipeLv: patterns[0].recipeLv, stock: {} });
+    check("候補にチェックした伝説2匹(ライコウ・エンテイ):どの時間帯も1匹まで", r3.sched.every(t => t.filter(i => ["ライコウ", "エンテイ"].includes(r3.pokes[i].name)).length <= 1), r3.sched.map(t => t.map(i => r3.pokes[i].name).join("、")).slice(0, 3).join(String.fromCharCode(10)));
+  } catch (err) { check("実行", false, err.message); }
+}
+
+// 3c. 1週間の計算が最後まで動くか(元ツールとの完全一致は、1匹の計算を変えたので成り立たない。差の大きさを記録する)
+async function testWeekRun(box, patterns, expected) {
+  section("3c. 1週間の計算(Worker。参考:元ツール v6.10 の値との差)");
+  if (document.getElementById("skipOracle").checked) { log("skip", "飛ばしました"); return; }
+  const imp = PKO.importText([], JSON.stringify(box), pokemonDB);
+  for (let i = 0; i < patterns.length; i++) {
+    const p = patterns[i], e = expected.results[i];
+    const t0 = performance.now();
+    let r;
+    try { r = await runWorker({ candidates: imp.box, cond: p.cond, recipeLv: p.recipeLv, stock: p.stock }); }
+    catch (err) { check(p.name + ":実行", false, err.message); continue; }
+    const sec = ((performance.now() - t0) / 1000).toFixed(1), d = (r.total / e.total - 1) * 100;
+    check(`${p.name}:週間エナジー ${Math.round(r.total).toLocaleString()}(元ツール ${e.total.toLocaleString()}、差 ${d >= 0 ? "+" : ""}${d.toFixed(1)}%)・${sec}秒`, Number.isFinite(r.total) && r.total > 0 && Math.abs(d) < 25 && r.meals.length === 21 && r.sched.length === 21 && r.meals.every(x => Number.isFinite(x.mu) && x.mu >= 1));
+  }
+}
+
+async function testCc() {
+  section("4. 料理チャンスの積み上げ(こちらの再計算)と expectedGreatSuccess の一致");
+  const rnd = makeRng(12345);
+  const cases = [new Float64Array(21), Float64Array.from({ length: 21 }, () => rnd() * 0.12), Float64Array.from({ length: 21 }, () => rnd() * 0.4), Float64Array.from({ length: 21 }, (_, m) => m % 3 === 0 ? 0.0731 : 0.0143)];
+  cases.forEach((acc, ci) => {
+    const a = expectedGreatSuccess(acc), b = PKO.ccExpect(acc, ENERGY.greatSuccess, ENERGY.cookingChance.capPercent);
+    const maxd = Math.max(...Array.from({ length: 21 }, (_, m) => Math.max(Math.abs(a.mu[m] - b.mu[m]), Math.abs(a.p[m] - b.p[m]))));
+    const okStack = Array.from(b.stack).every(v => v >= -1e-12 && v <= ENERGY.cookingChance.capPercent / 100 + 1e-12);
+    check(`ケース${ci + 1}:期待倍率・大成功確率の差 ${maxd.toExponential(1)}`, maxd < 1e-12 && okStack);
+  });
+  // 積み上げがないときは期待値0、1食に+20%なら、その食事の積み上げ期待値は20%
+  const one = new Float64Array(21); one[4] = 0.2;
+  const c = PKO.ccExpect(one, ENERGY.greatSuccess, ENERGY.cookingChance.capPercent);
+  check("1食に+20% → その食事の積み上げ期待値が20%", Math.abs(c.stack[4] - 0.2) < 1e-12 && c.stack[3] === 0);
+}
+
+async function testConvert(box) {
+  section("5. 取り込み → 書き出しで元に戻るか");
+  const db = pokemonDB;
+  // パパさんJSON
+  const a = PKO.importText([], JSON.stringify(box), db);
+  check(`パパさんJSONを取り込み(${a.added}匹)・SPは不明`, a.added === box.pokemon.length && a.box.every(x => x.sp === null && x.src === "json"));
+  const papaOut = JSON.parse(PKO.exportPapaJson(a.box));
+  const strip = x => { const o = PKO.toPapaEntry(x); delete o.id; return o; };
+  const want = box.pokemon.map(x => { const o = PKS.sanitizeSaved(x); delete o.id; return o; });
+  check("パパさんJSONに書き出すと元と同じ(追加項目なし)", deepEq(papaOut.pokemon.map(strip).sort((x, y) => x.label.localeCompare(y.label)), want.sort((x, y) => x.label.localeCompare(y.label))) && papaOut.pokemon.every(x => !("sp" in x) && !("pin" in x)));
+  // 自アプリJSON(全項目)
+  a.box[0].sp = 7794; a.box[0].pin = "in"; a.box[0].nature = "ひかえめ"; a.box[1].pin = "out";
+  const appText = PKO.exportAppJson(a.box);
+  const b = PKO.importText([], appText, db);
+  check("このアプリのJSONは全項目が戻る", deepEq(b.box, a.box), JSON.stringify(b.box[0]) + "\n" + JSON.stringify(a.box[0]));
+  // CSV(IVimporter 形式)
+  const csv = [
+    "ニックネーム,ポケモン,レベル,スキルレベル,食材1,食材2,食材3,メインスキル,せいかく,まっしろミント,Lv10,Lv25,Lv50,Lv70,Lv80,一緒に眠った時間,色違い,お気に入り,SP",
+    `しぐれ,デデンネ,55,5,${db.find(p => p.name === "デデンネ").ingredientA},${db.find(p => p.name === "デデンネ").ingredientB},${db.find(p => p.name === "デデンネ").ingredientB},料理チャンスS,ひかえめ,,スキル確率アップM,おてつだいスピードS,スキルレベルアップS,,,,,,"7,794"`,
+    `,カイリュー,30,3,${db.find(p => p.name === "カイリュー").ingredientA},${db.find(p => p.name === "カイリュー").ingredientA},${db.find(p => p.name === "カイリュー").ingredientC},げんきチャージS,まじめ,,食材確率アップS,,,,,,,,`
+  ].join("\r\n");
+  const c = PKO.importText([], csv, db);
+  const s0 = c.box[0], s1 = c.box[1];
+  check("CSV:性格→nu/nd、正式名→略称、SPのカンマ", s0 && s0.nu === "foodUp" && s0.nd === "speedDown" && s0.nature === "ひかえめ" && s0.subs.join("|") === "スキル確率M|おてスピS|その他|その他|その他" && s0.subsRaw[2] === "スキルレベルアップS" && s0.sp === 7794 && s0.pat === "abb", JSON.stringify(s0));
+  check("CSV:ニックネームなし → 「種族名 Lv」、食材の並び aac", s1 && s1.label === "カイリュー Lv30" && s1.pat === "aac" && s1.sp === null, JSON.stringify(s1));
+  const csv2 = PKO.exportCsv(c.box, db);
+  const d = PKO.importText([], csv2, db);
+  const norm = list => list.map(x => { const o = Object.assign({}, x); delete o.id; delete o.updatedAt; return o; });
+  check("CSV:書き出し → 取り込みで同じ", deepEq(norm(d.box), norm(c.box)), JSON.stringify(norm(d.box)) + "\n" + JSON.stringify(norm(c.box)));
+  check("同じ内容はスキップ(元ツールの sameContent)", PKO.importText(c.box, csv, db).added === 0);
+}
+
+function testCandidates() {
+  section("6. 候補選び(選択モード・新しい個体・自動で選び直す)");
+  let t = 1000;
+  const mk = (id, sp, lv, pin) => ({ id, sp, lv, pin: pin || null, label: id, updatedAt: t++ });
+  // 前の版の「必ず入れる(in)」「外す(out)」はそのまま。決めていない個体はレベル順(同じレベルはSP降順、SP不明は後ろ、それも同じなら新しい順)
+  const box = [mk("a", 5000, 50), mk("b", null, 60), mk("c", 9000, 40), mk("d", null, 70), mk("e", 5000, 30), mk("f", 100, 10, "in"), mk("g", 99999, 99, "out"), mk("h", null, 60), mk("i", 8000, 60)];
+  const ids = PKO.selectCandidates(box, 200).map(x => x.id).join("");
+  check("前の版の印を引き継ぐ:+(in)は候補、−(out)は候補にしない。決めていない個体はレベル順: " + ids, ids === "f" + "d" + "ihb" + "a" + "c" + "e");
+  const big = Array.from({ length: 260 }, (_, i) => mk("x" + i, i, i % 50 + 1));
+  const f0 = PKO.fillNewCandidates(big, 200);
+  const lvMin = Math.min(...big.filter(x => x.pin === "in").map(x => x.lv));
+  check("初めて開いたとき(選択の保存なし):レベルの高い順に200匹を候補に、残りは候補にしない", f0.added === 200 && f0.left === 60 && big.filter(x => x.pin === "in").length === 200 && !big.some(x => x.pin === "out" && x.lv > lvMin));
+  // 選択モードのタップ(上限3)
+  const b2 = Array.from({ length: 5 }, (_, i) => mk("y" + i, null, 50 - i));
+  PKO.fillNewCandidates(b2, 3);
+  let r = PKO.toggleCandidate(b2, "y1", 3);
+  check("候補の箱をタップ → 外れる(ほかの箱は自動では入らない)", !r.on && b2[1].pin === "out" && PKO.selectCandidates(b2, 3).map(x => x.id).join("") === "y0y2");
+  r = PKO.toggleCandidate(b2, "y4", 3);
+  check("候補でない箱をタップ → 入る", r.on && b2[4].pin === "in" && PKO.selectCandidates(b2, 3).length === 3);
+  r = PKO.toggleCandidate(b2, "y3", 3);
+  check("上限に達しているときにタップ → 入れない(画面ではポップアップで知らせる)", r.refused && b2[3].pin === "out");
+  check("全解除:表示中の全員を外す", PKO.setCandidates(b2, b2.map(x => x.id), false, 3).changed === 3 && PKO.selectCandidates(b2, 3).length === 0);
+  const on = PKO.setCandidates(b2, b2.map(x => x.id), true, 3);
+  check("全選択:レベルの高い順に上限まで入れ、入れられなかった数を返す", PKO.selectCandidates(b2, 3).map(x => x.id).join("") === "y0y1y2" && on.refused === 2);
+  // あとから足した個体
+  const b3 = b2.concat([mk("new1", null, 60)]);
+  const f1 = PKO.fillNewCandidates(b3, 3);
+  check("候補が上限ちょうどのときに足した個体は、候補に入れない(画面では一言知らせる)", f1.left === 1 && b3[5].pin === "out");
+  const b4 = b2.map(x => Object.assign({}, x)); PKO.toggleCandidate(b4, "y0", 3);
+  b4.push(mk("new2", null, 1));
+  const f2 = PKO.fillNewCandidates(b4, 3);
+  check("候補が上限未満のときに足した個体は、レベルに関係なく候補に入れる", f2.added === 1 && b4[5].pin === "in");
+  const b6 = Array.from({ length: 6 }, (_, i) => mk("z" + i, null, 60 - i, "in"));
+  const f3 = PKO.fillNewCandidates(b6, 4);
+  check("上限を下げたら、超えた分をレベルの低い個体から候補から外す(チェックと中身を合わせる)", f3.trimmed === 2 && b6.filter(x => x.pin === "in").map(x => x.id).join("") === "z0z1z2z3");
+  // 自動で選び直す
+  const b5 = b2.map(x => Object.assign({}, x, { pin: "out" }));
+  PKO.autoSelectCandidates(b5, 3);
+  check("自動で選び直す(レベル順):手で選んだ分は消え、レベルの高い順に上限まで", PKO.selectCandidates(b5, 3).map(x => x.id).join("") === "y0y1y2" && b5.filter(x => x.pin === "out").length === 2);
+  const score = { y0: 1, y1: 5, y2: 2, y3: 9, y4: 3 };
+  PKO.autoSelectCandidates(b5, 3, (a, b) => score[b.id] - score[a.id]);
+  check("自動で選び直す(エナジー順):見込みエナジーの高い順に上限まで", PKO.selectCandidates(b5, 3).map(x => x.id).sort().join("") === "y1y3y4");
+  // エナジー順の見込み(にとよんの1匹の計算):同じポケモンならレベルが高いほど大きい・きのみとくいの好物は大きくなる
+  const pika = lv => PKO.sanitizeEntry({ p: "ピカチュウ", lv, sl: 3, pat: "aab", nu: "other", nd: "other", subs: [] });
+  const param0 = PKO.nitoStrengthParam(PKO.defaultCond(), { uniform: 30 }), paramFav = PKO.nitoStrengthParam(Object.assign(PKO.defaultCond(), { favs: ["でんき"] }), { uniform: 30 });
+  const e30 = PKO.nitoDailyEnergy(pika(30), param0), e50 = PKO.nitoDailyEnergy(pika(50), param0), e50f = PKO.nitoDailyEnergy(pika(50), paramFav);
+  check(`エナジー順の見込み:ピカチュウ Lv30 ${Math.round(e30)} < Lv50 ${Math.round(e50)} < Lv50 でんきが好物 ${Math.round(e50f)}`, e30 > 0 && e30 < e50 && e50 < e50f);
+}
+
+function testRecipeAvg() {
+  section("7. レシピレベルの平均");
+  const R = [{ jp: "A", genre: "カレー" }, { jp: "B", genre: "カレー" }, { jp: "C", genre: "サラダ" }, { jp: "D", genre: "デザート" }];
+  const a = PKO.recipeAverages({ A: 30, B: 58, D: 75 }, R);
+  check("未入力を除いた単純平均・入力済み3/4", a.all.n === 3 && a.all.total === 4 && Math.abs(a.all.avg - (30 + 58 + 75) / 3) < 1e-9);
+  check("ジャンル別(カレー44・サラダ未入力・デザート75)", a["カレー"].avg === 44 && a["サラダ"].avg === null && a["デザート"].avg === 75);
+  check("71以上の件数を数える(計算ではLv70)", a.all.over70 === 1);
+  const set = PKO.buildSettings({}, { mode: "each", uniform: 30, levels: { A: 58, D: 75 } }, {}, { TYPE_NAMES, ING_NAMES });
+  check("Lv56以上はそのまま、71以上は70で engine に渡す", set.recipeLvMap.A === 58 && set.recipeLvMap.D === 70 && ENERGY.recipeLevelBonusPercent.length === 70);
+  // レシピごとのレベルの一覧:ジャンルの中でエナジーの高い順(同じなら元の並び)
+  const curry = RECIPES.filter(r => r.genre === RECIPES[0].genre);
+  const lvAll30 = () => 30, sorted = PKO.sortRecipesByEnergy(curry, lvAll30);
+  check(`一覧の並び:エナジーの高い順(${curry.length}品・Lv30で先頭 ${sorted[0].r.jp} ${sorted[0].e})`, sorted.length === curry.length && sorted.every((x, i) => i === 0 || sorted[i - 1].e > x.e || (sorted[i - 1].e === x.e && sorted[i - 1].i < x.i)));
+  const top = sorted[0].r, lvTop1 = r => r === top ? 1 : 30;
+  check("一覧の並び:先頭のレシピをLv1にすると順位が下がる・エナジーは料理カードの式(lv0+lv0×ボーナス)", PKO.sortRecipesByEnergy(curry, lvTop1)[0].r !== top && PKO.recipeEnergyAt(top, 1) === top.lv0 + Math.round(top.lv0 * ENERGY.recipeLevelBonusPercent[0] / 100));
+
+  section("7b. 設定のバックアップ(BOXは入れない)");
+  const st = { cond: Object.assign(PKO.defaultCond(), { ccBase: 30, bed: "23:30", candLimit: 150 }), recipeLv: { mode: "each", uniform: 40, levels: { A: 55, B: "" }, updatedAt: 1 }, stock: { "とくせんリンゴ": 12, "あまいミツ": "" }, box: [{ id: "x" }], result: { total: 1 } };
+  const json = PKO.settingsBackupJson(st, "dark"), obj = JSON.parse(json);
+  check("書き出し:条件・レシピLv・備蓄・表示だけを入れ、BOX・結果は入れない", obj.app === "hensei-navi" && obj.kind === "settings" && !("box" in obj) && !("result" in obj) && obj.theme === "dark" && obj.cond.ccBase === 30);
+  check("ファイル名:hensei-navi_settings_日付.json", PKO.settingsBackupName(new Date(2026, 11, 3)) === "hensei-navi_settings_20261203.json");
+  const back = PKO.parseSettingsBackup(String.fromCharCode(0xFEFF) + json);
+  check("読み込み:書き出したものが戻る(空欄のレベルは捨てる・備蓄の空欄は残す)", back.ok && back.data.cond.bed === "23:30" && back.data.cond.candLimit === 150 && back.data.recipeLv.mode === "each" && back.data.recipeLv.uniform === 40 && deepEq(back.data.recipeLv.levels, { A: 55 }) && deepEq(back.data.stock, st.stock) && back.data.theme === "dark");
+  const err = t => { const r = PKO.parseSettingsBackup(t); return r.ok ? "" : r.error; };
+  check("間違えたファイル:BOXのJSON・パパさんツールのJSON・CSV・ほかのJSON・JSONでないものは、分かるエラー",
+    /BOXの書き出し/.test(err(PKO.exportAppJson([]))) && /パパさんツール/.test(err(JSON.stringify({ app: "pokesleep-ingredient-simulator", version: 1, pokemon: [] }))) && /CSV/.test(err(["a,b", "1,2", ""].join(String.fromCharCode(10)))) && /編成ナビの設定のバックアップではありません/.test(err('{"a":1}')) && /読めません/.test(err("abc")) && /新しい版/.test(err(JSON.stringify(Object.assign({}, obj, { version: 2 })))));
+}
+
+function testLocate() {
+  section("8. 「今」の判定(起床7:00)");
+  const wake = { mode: "same", same: "07:00", days: [] };
+  const at = (y, mo, d, h, mi) => PKO.locateNow(new Date(y, mo - 1, d, h, mi), wake);
+  // 2026-11-30 は月曜
+  let L = at(2026, 12, 1, 8, 30);
+  check("火曜 8:30 → 火曜 朝〜昼、次は昼ごはん", L.d === 1 && L.b === 0 && L.nextMeal === 4);
+  L = at(2026, 12, 1, 15, 0);
+  check("火曜 15:00 → 昼〜夜、次は夜ごはん", L.b === 1 && L.nextMeal === 5);
+  L = at(2026, 12, 2, 2, 0);
+  check("水曜 2:00 → 火曜の睡眠中、次は水曜の朝ごはん", L.d === 1 && L.b === 2 && L.nextMeal === 6);
+  L = at(2026, 11, 30, 3, 30);
+  check("月曜 3:30 → 先週の日曜の睡眠中", L.d === 6 && L.b === 2 && L.nextMeal === null);
+  L = at(2026, 11, 30, 5, 0);
+  check("月曜 5:00(起床前・4:00以降) → 新しい週の起床前", L.d === 0 && L.preWeek && L.nextMeal === 0);
+  const L2 = PKO.locateNow(new Date(2026, 11, 5, 9, 0), { mode: "perDay", same: "07:00", days: ["07:00", "07:00", "07:00", "07:00", "07:00", "10:00", "07:00"] });
+  check("曜日ごと:土曜の起床10:00の前(9:00)は金曜の睡眠中", L2.d === 4 && L2.b === 2);
+}
+
+function testTimes() {
+  section("8b. 時刻(料理・就寝)・大成功の基本の確率・名前の突き合わせ");
+  const d = PKO.timingOf(PKO.defaultCond());
+  check("既定(起床7:00・料理8/14/20時・就寝22:30)は元ツールと同じ(1・7・13時間後、区切り 0/7.75/15.5)", d.ok && deepEq(d.mealT, PKO.MEAL_T) && deepEq(d.blockStart, PKO.BLOCK_START));
+  const old = PKO.normalizeCond({ wake: { mode: "same", same: "06:30", days: [] } });
+  check("時刻のない古い保存データ:起床6:30 → 料理 7:30/13:30/19:30・就寝 22:00", deepEq(old.meals, ["07:30", "13:30", "19:30"]) && old.bed === "22:00" && deepEq(PKO.timingOf(old).mealT, PKO.MEAL_T));
+  const c = Object.assign(PKO.defaultCond(), { meals: ["07:30", "12:00", "19:00"], bed: "23:00" });
+  const t = PKO.timingOf(c);
+  check("起床7:00・料理7:30/12:00/19:00・就寝23:00 → 0.5/5/12時間後、起きている16時間、区切り 0/8/16", t.ok && deepEq(t.mealT, [0.5, 5, 12]) && t.awake === 16 && deepEq(t.blockStart, [0, 8, 16]));
+  check("就寝が日をまたぐ(起床8:00・就寝0:30)→ 起きている16.5時間", PKO.timingOf(Object.assign(PKO.defaultCond(), { wake: { mode: "same", same: "08:00", days: [] }, meals: ["09:00", "13:00", "19:00"], bed: "00:30" })).awake === 16.5);
+  check("夜の料理が就寝より後はエラー", !PKO.timingOf(Object.assign(PKO.defaultCond(), { bed: "19:30" })).ok);
+  check("順番が逆(昼が朝より前)はエラー", !PKO.timingOf(Object.assign(PKO.defaultCond(), { meals: ["12:00", "09:00", "20:00"] })).ok);
+  const pd = Object.assign(PKO.defaultCond(), { wake: { mode: "perDay", same: "07:00", days: ["07:00", "07:00", "06:00", "07:00", "07:00", "09:00", "09:00"] } });
+  check("曜日ごとの起床:計算はいちばん多い起床(月曜7:00)、表示は曜日ごと(水曜は6:00起床なので朝ごはんは2時間後)", PKO.repWakeDay(pd.wake) === 0 && PKO.timingOf(pd, 2).mealT[0] === 2);
+  const L = PKO.locateNow(new Date(2026, 11, 1, 14, 30), c);
+  const L2 = PKO.locateNow(new Date(2026, 11, 1, 15, 30), c);
+  check("「今」の判定も時刻に合わせる(区切り15:00、14:30は朝〜昼で次は夜ごはん、15:30は昼〜夜)", L.b === 0 && L.nextMeal === 5 && L2.b === 1);
+  check("大成功の基本の確率:既定10%・30%・範囲外は丸める・空欄は10%", PKO.ccBaseOf(PKO.defaultCond()) === 0.1 && PKO.ccBaseOf({ ccBase: 30 }) === 0.3 && PKO.ccBaseOf({ ccBase: 150 }) === 1 && PKO.ccBaseOf({ ccBase: "" }) === 0.1 && PKO.ccBaseOf({ ccBase: 0 }) === 0);
+  const db = pokemonDB;
+  const nm = n => (PKO.findPokemonByName(db, n) || {}).name || null;
+  check("名前:キュウコン(アローラ) → キュウコン（アローラのすがた）", nm("キュウコン(アローラ)") === "キュウコン（アローラのすがた）" && nm("キュウコン（アローラ）") === "キュウコン（アローラのすがた）");
+  check("名前:ストリンダー(ハイ)・パンプジン(ちゅうだましゅ)・キュウコン", nm("ストリンダー(ハイ)") === "ストリンダー（ハイなすがた）" && nm("パンプジン(ちゅうだましゅ)") === "パンプジン（ちゅうだましゅ）" && nm("キュウコン") === "キュウコン");
+  check("名前:元ツールになかったラッキー・ダークライ・進化前(ヒトカゲ)も、にとよんのデータで見つかる", nm("ラッキー") === "ラッキー" && nm("ダークライ") === "ダークライ" && nm("ヒトカゲ") === "ヒトカゲ");
+  const csv = ["ニックネーム,ポケモン,レベル,食材1,食材2,食材3", "A,キュウコン(アローラ),30,,,", "B,ラッキー,20,,,", "C,ダークライ,60,マメミート,ワカクサコーン,めざましコーヒー", "D,テストモン,10,,,"].join("\n") + "\n";
+  const r = PKO.csvToEntries(csv, db);
+  const dk = r.entries.find(e => e.p === "ダークライ");
+  check("CSV:キュウコン(アローラ)・ラッキー・ダークライを取り込み、ダークライは選んだ食材(mi)も入る。データにない名前はスキップ", r.entries.length === 3 && r.entries[0].p === "キュウコン（アローラのすがた）" && dk && JSON.stringify(dk.mi) === JSON.stringify(["マメミート", "ワカクサコーン", "めざましコーヒー"]) && r.notes.some(n => n.includes("にないポケモン") && n.includes("テストモン")), JSON.stringify(r.notes) + JSON.stringify(dk));
+}
+
+async function testTimesWorker(box, patterns, expected) {
+  section("3b. 時刻と大成功の基本の確率を変えたときの計算(Worker)");
+  if (document.getElementById("skipOracle").checked) { log("skip", "飛ばしました"); return; }
+  const imp = PKO.importText([], JSON.stringify(box), pokemonDB);
+  const p = patterns[0];
+  const cond = Object.assign({}, p.cond, { effort: "fast", ccBase: 30, meals: ["07:30", "12:00", "19:00"], bed: "23:00", wake: { mode: "same", same: "07:00", days: ["07:00", "07:00", "07:00", "07:00", "07:00", "07:00", "07:00"] } });
+  let r, r10;
+  try { r = await runWorker({ candidates: imp.box, cond, recipeLv: p.recipeLv, stock: p.stock }); r10 = await runWorker({ candidates: imp.box, cond: Object.assign({}, cond, { ccBase: 10 }), recipeLv: p.recipeLv, stock: p.stock }); }
+  catch (err) { check("実行", false, err.message); return; }
+  check(`大成功の基本30%:月〜土の大成功確率は30%以上、日曜は50%以上(週間 ${Math.round(r.total).toLocaleString()} / 同じ条件で10% ${Math.round(r10.total).toLocaleString()})`, r.meals.slice(0, 18).every(x => x.p >= 0.3 - 1e-9) && r.meals.slice(18).every(x => x.p >= 0.5 - 1e-9) && r.total > r10.total * 1.02 && r10.meals[0].p < 0.3);
+  check("料理は21食とも決まる・編成も21ブロック", r.meals.length === 21 && r.sched.length === 21);
+  let msg = "";
+  try { await runWorker({ candidates: imp.box, cond: Object.assign({}, cond, { bed: "18:00" }), recipeLv: p.recipeLv, stock: p.stock }); } catch (err) { msg = err.message; }
+  check("夜の料理が就寝より後の条件は、計算せずに理由を返す", msg.includes("就寝"), msg);
+}
+
+// ---------- OCR ----------
+async function ocrSamples() {
+  const [a, b, android] = await Promise.all([getJson("ocr-samples/truth-ivimporter.json"), getJson("ocr-samples/truth-extra.json"), getJson("ocr-samples/android/truth-android.json")]);
+  // Android(Google Pixel 9a、1080x2424)の詳細画面も同じ表で比べる
+  for (const [f, t] of Object.entries(android.detail)) a["android/" + f] = t;
+  const files = Object.keys(a).concat(Object.keys(b).filter(k => k !== "note" && !a[k]));
+  return files.map(f => {
+    const t = Object.assign({}, a[f] || {}, b[f] || {});
+    if (t.nature) { const e = PKO.NATURE_EFFECT[t.nature] || []; t.effUp = e[0] || null; t.effDown = e[1] || null; }
+    return { file: f, truth: t, jpg: /\.jpe?g$/i.test(f) };
+  });
+}
+
+async function testOcrLocate(samples) {
+  section("9. OCR:目印の位置(PNG・色の薄いJPEG)");
+  const C = Reader.colors;
+  check("JPEG対策:見出しの緑 PNG(26,214,104)・薄いJPEG(100,211,116)の両方を緑と判定", C.isBandGreen([26, 214, 104]) && C.isBandGreen([100, 211, 116]));
+  check("JPEG対策:スキル枠 PNG(243,184,68)・薄いJPEG(212,147,55)の両方をオレンジと判定", C.isFrameOrange([243, 184, 68]) && C.isFrameOrange([212, 147, 55]));
+  check("JPEG対策:名札の赤 PNG(254,121,88)・薄いJPEG(237,128,97)の両方を赤と判定、オレンジ枠は赤にしない", C.isCardRed([254, 121, 88]) && C.isCardRed([237, 128, 97]) && !C.isCardRed([243, 184, 68]));
+  check("薄いJPEGの再現:依頼書の3色が、依頼書の値に変わる", deepEq(OcrEval.fadePixel(26, 214, 104), [100, 211, 116]) && deepEq(OcrEval.fadePixel(243, 184, 68), [212, 147, 55]) && deepEq(OcrEval.fadePixel(254, 121, 88), [237, 128, 97]));
+  let okPng = 0, okJpg = 0, nPng = 0, nJpg = 0;
+  const bad = [];
+  for (const s of samples) {
+    const img = await OcrEval.loadImage("ocr-samples/" + s.file);
+    const variants = s.jpg ? [["実物JPEG", img]] : [["PNG", img], ["薄いJPEG", await OcrEval.fadedJpeg(img)]];
+    for (const [kind, im] of variants) {
+      const P = Reader.getPixels(im), loc = Reader.locate(P);
+      const pills = loc ? Reader.pillRows(P, loc.card, loc.skill) : null;
+      const ok = !!loc && pills && Math.abs(pills[1] - pills[0] - P.W * 0.1255) < P.W * 0.02;
+      if (kind === "PNG") { nPng++; if (ok) okPng++; } else { nJpg++; if (ok) okJpg++; }
+      if (!ok) bad.push(`${s.file}(${kind})`);
+    }
+  }
+  check(`PNG:${okPng}/${nPng}枚で、名札・見出し・スキル枠・時間と所持数の札が見つかる`, okPng === nPng, bad.join("、"));
+  check(`JPEG(薄いJPEGと実物):${okJpg}/${nJpg}枚で見つかる`, okJpg === nJpg, bad.join("、"));
+}
+
+function testOcrDraft() {
+  section("10. OCR:下書き作り(文字認識なし)");
+  check("時間の読み:「1時間20分11秒ごと」「42分22秒ごと」「1時間4分9秒ごと」", Reader.timeFrom("1時間20分11秒ごと") === 4811 && Reader.timeFrom("42分22秒ごと") === 2542 && Reader.timeFrom("1時間4分9秒ごと") === 3849);
+  check("所持数の読み:「26個」「9個」", Reader.invFrom("26個") === 26 && Reader.invFrom("9個") === 9);
+  check("SPの読み:「6,121」「738」、カンマの位置がおかしいものは捨てる", Reader.spFrom("6,121") === 6121 && Reader.spFrom("738") === 738 && Reader.spFrom("61,21") === null);
+  const d = { shownEngine: "ジバコイル", lv: 60, nu: "skillUp", nd: "foodDown", subs: ["おてスピS", "スキル確率M", "スキル確率S", "おてスピM", "最大所持数アップS"], timeRead: 2542, invRead: 26 };
+  const e = PKO.expectedStats(d, pokemonDB);
+  check(`見込み:ジバコイル Lv60 しんちょう おてスピS(Lv70のおてスピMは未解放) → 2542秒・23個(こちら ${e.time}秒・${e.inv}個)`, e.time === 2542 && e.inv === 23);
+  const c = PKO.checkStats(d, pokemonDB);
+  check("照合:時間は一致、所持数は +3(リボン等)で ok", c.time.state === "ok" && c.inv.state === "ok");
+  const c2 = PKO.checkStats(Object.assign({}, d, { lv: 50 }), pokemonDB);
+  check("照合:レベルを読み間違えると時間が警告になる", c2.time.state === "warn");
+  const c3 = PKO.checkStats(Object.assign({}, d, { lv: 50, speciesGuessed: true }), pokemonDB);
+  check("照合:種族を推定した個体は、合わなくても警告にしない", c3.time.state === "none");
+  check("進化前もそのまま計算できる(にとよんのデータ):タマゲタケ → タマゲタケ", PKO.engineOptions("タマゲタケ", pokemonDB).list[0] === "タマゲタケ");
+  check("姿違いの名前:キュウコン(アローラ) → キュウコン（アローラのすがた）", PKO.engineOptions("キュウコン(アローラ)", pokemonDB).list[0] === "キュウコン（アローラのすがた）");
+  const p = pokemonDB.find(x => x.name === "ジバコイル");
+  check("食材の並び:オイル/ハーブ/オイル → aba", PKO.patFromIngredients([p.ingredientA, p.ingredientB, p.ingredientA], p).pat === "aba");
+  check("▲▲/▼▼ → 補正:スキル↑・食材↓", deepEq(PKO.nuNdFromEffects("k", "f"), { nu: "skillUp", nd: "foodDown" }) && deepEq(PKO.nuNdFromEffects("x", "e"), { nu: "other", nd: "other" }));
+  const en = PKO.entryFromDraft({ p: "ジバコイル", nickname: "", lv: 60, sl: 8, pat: "aba", nu: "skillUp", nd: "foodDown", subs: d.subs, subsRaw: ["おてつだいスピードS", "スキル確率アップM", "スキル確率アップS", "おてつだいスピードM", "最大所持数アップS"], nature: "しんちょう", sp: 6121 });
+  check("BOXの1匹:src=ocr、スキルLv8は7、SP・性格・正式名が残る", en.src === "ocr" && en.sl === 7 && en.sp === 6121 && en.nature === "しんちょう" && en.subsRaw[0] === "おてつだいスピードS" && en.label === "ジバコイル Lv60");
+}
+
+const OCR_FIELDS = [["species", "種族"], ["nickname", "ニックネーム"], ["level", "レベル"], ["skillLevel", "スキルLv"], ["nature", "性格"], ["nuNd", "性格の補正"], ["effects", "▲▲/▼▼"],
+  ["sub", "サブスキル"], ["ing", "食材"], ["sp", "SP"], ["time", "おてつだい時間"], ["inv", "最大所持数"]];
+async function testOcrRead(samples) {
+  section("11. OCR:項目ごとの正解数(PNG と、そこから作った色の薄いJPEG)");
+  if (!document.getElementById("runOcr").checked) { log("skip", "「OCRの読み取りも行う」にチェックを入れると行います"); return; }
+  const tally = {}, misses = [];
+  const add = (kind, r, file) => {
+    tally[kind] = tally[kind] || {};
+    for (const [k, v] of Object.entries(r)) {
+      const key = k.replace(/\d$/, "");
+      const t = tally[kind][key] = tally[kind][key] || [0, 0];
+      t[1]++; if (v) t[0]++; else misses.push(`${kind} ${file}:${k}`);
+    }
+  };
+  let i = 0;
+  for (const s of samples) {
+    const img = await OcrEval.loadImage("ocr-samples/" + s.file);
+    const variants = s.jpg ? [["実物JPEG", img]] : [["PNG", img], ["薄いJPEG", await OcrEval.fadedJpeg(img)]];
+    for (const [kind, im] of variants) {
+      try {
+        const read = await Reader.analyze(im);
+        const d = PKO.draftFromReading(read, pokemonDB);
+        add(kind, OcrEval.score(d, s.truth), s.file);
+        window.__ocrLast = { file: s.file, kind, d };
+      } catch (e) { misses.push(`${kind} ${s.file}:読み取りエラー ${e.message}`); }
+    }
+    document.getElementById("summary").textContent = `OCR ${++i}/${samples.length}`;
+  }
+  const kinds = ["PNG", "薄いJPEG", "実物JPEG"];
+  const rows = OCR_FIELDS.map(([k, l]) => `${l.padEnd(8, " ")} ` + kinds.map(kd => { const t = (tally[kd] || {})[k]; return t ? `${kd} ${t[0]}/${t[1]}` : `${kd} -`; }).join("  ")).join("\n");
+  log("ok", "項目ごとの正解数", rows);
+  window.__ocrTally = tally; window.__ocrMisses = misses;
+  if (misses.length) log("skip", `外れた項目(${misses.length})`, misses.join("\n"));
+  for (const [k, l] of OCR_FIELDS) {
+    const p = (tally.PNG || {})[k], j = (tally["薄いJPEG"] || {})[k];
+    if (p && j) check(`${l}:薄いJPEGの正解数が PNG とほぼ同じ(PNG ${p[0]}/${p[1]}・JPEG ${j[0]}/${j[1]})`, j[0] >= p[0] - 2);
+  }
+}
+
+async function main() {
+  out.innerHTML = ""; pass = 0; fail = 0;
+  document.getElementById("summary").textContent = "実行中…";
+  try {
+    const [p, e, box, patterns, expected, src] = await Promise.all([
+      getJson("../engine/pokemon_data.json"), getJson("../engine/energy_data.json"), getJson("fixtures/box-a.json"),
+      getJson("fixtures/patterns.json"), getJson("fixtures/expected-v6.10.json"), getText("../engine/optimizer.js")]);
+    ENERGY = e; buildEnergyIndexes();
+    pokemonDB = PKO.buildNitoDb(p, e); PKO.useNito(); PKO.useTeamRule();   // アプリと同じ:ポケモンのデータと1匹の計算は、にとよんツールのもの
+    await testDefs(src);
+    await testSettings(patterns, expected);
+    await testCc();
+    await testConvert(box);
+    testCandidates();
+    testRecipeAvg();
+    testLocate();
+    testTimes();
+    const samples = await ocrSamples();
+    await testOcrLocate(samples);
+    testOcrDraft();
+    await Stage3.run({ check, section, log, deepEq, getText, getJson });
+    await testOcrRead(samples);
+    testNitoMatch();
+    await testWeekRun(box, patterns, expected);
+    await testTeamRule(box, patterns);
+    await testTimesWorker(box, patterns, expected);
+  } catch (err) { fail++; log("ng", "テストの途中で止まりました:" + err.message, err.stack); }
+  const s = document.getElementById("summary");
+  s.textContent = `成功 ${pass} ・ 失敗 ${fail}`;
+  s.className = fail ? "ng" : "ok";
+  window.__testDone = { pass, fail };
+}
+document.getElementById("again").onclick = main;
+main();
+</script>
+</body>
+</html>

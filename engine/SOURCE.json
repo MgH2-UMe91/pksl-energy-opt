@@ -1,0 +1,14 @@
+{
+  "source": "https://simulator.tofumentalpapa.com/optimizer.html",
+  "author": "豆腐メンタルパパ",
+  "fetchedAt": "2026-11-30",
+  "optimizerVersion": "v6.10",
+  "requestedVersion": "v6.8",
+  "note": "optimizer.js?v=6.8 を指定して取得したが、サーバーは ?v= を無視して最新版を返す(?v=6.10 と同一内容)。取得時点のページ表記は『ver. 2026-11-30 エナジー最適化ツール v6.10』。v6.8 そのものは取得できない。",
+  "files": {
+    "calc.js": { "url": "https://simulator.tofumentalpapa.com/calc.js", "sha256": "8c144253b98854b6d634e525c7289ad98e1e1094507bd27c20e1c236b76a81b3" },
+    "optimizer.js": { "url": "https://simulator.tofumentalpapa.com/optimizer.js?v=6.8", "lastModified": "Mon, 30 Nov 2026 08:52:07 GMT", "sha256": "c4ffa0582dfbba262c8a85c6bd9d6eda7c3688f990da61fc748cabb7ae570e46" },
+    "pokemon_data.json": { "url": "https://simulator.tofumentalpapa.com/pokemon_data.json", "sha256": "9305632a365229c36e351df0baf738eac2e9821d6ff6f1a65541edc2af86b8af" },
+    "energy_data.json": { "url": "https://simulator.tofumentalpapa.com/energy_data.json", "sha256": "a3412327b6044953d3dfeb0f5a47f8bd0fd16cc0a3e7f5e5098de3532e160e99" }
+  }
+}

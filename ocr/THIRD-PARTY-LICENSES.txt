@@ -1,0 +1,41 @@
+このアプリが使っている第三者の著作物
+
+■ 色の四角アイコンのデータ(data/pokeicons.js)
+  出どころ: nitoyon/pokesleep-tool の src/ui/IvCalc/PokemonIconData.ts
+  https://github.com/nitoyon/pokesleep-tool
+  ポケモンの絵ではなく、色の帯と目印の四角だけで作られたアイコンです。MIT License で提供されています。
+
+■ 種族ごとのメインスキル名(data/skills.js)
+  出どころ: nitoyon/pokesleep-tool の src/data/pokemon.json と src/i18n/ja/skills.json
+  取得元のコミット: https://github.com/nitoyon/pokesleep-tool/tree/f900b1a0c0377f7dea81104a8b4ff5acc6205ff2
+  tools/build_skills.js で、種族名をこのアプリの名前に直して写したものです。MIT License で提供されています。
+
+■ 種族・食材・タイプと日本語の種族名(data/pokemon.js。IV Importer から写したもの)
+  種族・食材・タイプ: nerolis-lab(https://github.com/nerolis-lab/nerolis-lab)Apache License 2.0
+  日本語の種族名: PokeAPI(https://github.com/PokeAPI/pokeapi)BSD 3-Clause License
+  モンメン・エルフーンは nitoyon/pokesleep-tool の src/data/pokemon.json から足したもの(MIT License)。
+  Apache License 2.0 と BSD 3-Clause License の全文は、それぞれのリポジトリを参照してください。
+
+----------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2023-2026 nitoyon
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

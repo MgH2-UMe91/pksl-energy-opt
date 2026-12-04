@@ -1,0 +1,31 @@
+{
+  "name": "編成ナビ for ポケモンスリープ(非公式)",
+  "short_name": "編成ナビ",
+  "description": "ポケモンスリープの1週間のエナジーが最大になる、時間帯ごとの編成と料理を提案する非公式ファンツール",
+  "lang": "ja",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f6f4fb",
+  "theme_color": "#1b2a4e",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

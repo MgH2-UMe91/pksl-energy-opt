@@ -1,0 +1,39 @@
+このライセンスは、このリポジトリのうち、編成ナビの作者が自分で書いた部分だけに付きます。
+次のフォルダ・ファイルは、それぞれの作者のライセンスや条件に従います(くわしくは README.md の「フォルダとライセンス」)。
+
+- nito/                 nitoyon/pokesleep-tool(MIT License。nito/LICENSE-pokesleep-tool.txt)
+- engine/、tests/fixtures/expected-v6.10.json、tools/extract-core.*、tools/extract-report.json
+                        豆腐メンタルパパさんのエナジー最適化ツールを元にしたもの。作者の了解を得て掲載。
+                        個人利用の範囲で使ってください。販売などの商用利用はできません(MIT License ではありません)
+- ocr/vendor/           Tesseract.js ほか(Apache License 2.0)
+- ocr/data/             一部が nitoyon/pokesleep-tool(MIT)・nerolis-lab(Apache-2.0)・PokeAPI(BSD-3-Clause)由来
+                        (ocr/THIRD-PARTY-LICENSES.txt)
+- vendor/yumekui/ のうち、nitoyon/pokesleep-tool 由来の寸法・色・アイコンのデータ
+                        (vendor/yumekui/THIRD-PARTY-LICENSES.txt)
+
+This license applies only to the parts of this repository written by the author of 編成ナビ (Hensei Navi).
+Third-party files listed above are under their own licenses or terms; see README.md.
+
+----------------------------------------------------------------
+
+MIT License
+
+Copyright (c) 2026 MgH2-UMe91
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

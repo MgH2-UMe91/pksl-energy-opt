@@ -1,0 +1,77 @@
+/* ボタン各種。CSS だけで使える(JS は要らない)
+   .yk-btn            文字だけ(MUI の text ボタン)
+   .yk-btn.is-contained / .is-outlined
+   .yk-icon-btn       丸い記号ボタン
+   .yk-fab            右下の丸い追加ボタン
+   .yk-pill           下の帯の白い丸ボタン(絞り込み・並べ替え)
+   .yk-chip           小さな札(選べる。aria-pressed="true" で選択中) */
+
+.yk-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-width: 64px; min-height: 36px; padding: 6px 8px;
+  border: 0; border-radius: 6px; background: transparent;
+  color: var(--yk-primary); font-size: 0.9rem; font-weight: 500; letter-spacing: 0.02em;
+  transition: background-color 0.15s;
+}
+@media (hover: hover) { .yk-btn:hover { background: var(--yk-primary-soft); } }
+.yk-btn:active { background: color-mix(in srgb, var(--yk-primary) 20%, transparent); }
+.yk-btn:disabled { color: var(--yk-faint); background: transparent; cursor: default; }
+.yk-btn.is-contained { background: var(--yk-primary); color: var(--yk-on-primary); padding: 6px 16px; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+@media (hover: hover) { .yk-btn.is-contained:hover { background: color-mix(in srgb, var(--yk-primary) 88%, #000); } }
+.yk-btn.is-contained:disabled { background: var(--yk-line); color: var(--yk-faint); box-shadow: none; }
+.yk-btn.is-outlined { border: 1px solid color-mix(in srgb, var(--yk-primary) 50%, transparent); padding: 5px 15px; }
+.yk-btn.is-danger { color: var(--yk-error); }
+.yk-btn.is-danger.is-contained { background: var(--yk-error); color: #fff; }
+.yk-btn:focus-visible, .yk-icon-btn:focus-visible, .yk-fab:focus-visible, .yk-pill:focus-visible, .yk-chip:focus-visible {
+  outline: 2px solid var(--yk-primary); outline-offset: 2px;
+}
+
+.yk-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 40px; padding: 0; border: 0; border-radius: 50%;
+  background: transparent; color: var(--yk-muted);
+  transition: background-color 0.15s;
+}
+@media (hover: hover) { .yk-icon-btn:hover { background: var(--yk-hover); } }
+.yk-icon-btn:active { background: var(--yk-press); }
+.yk-icon-btn:disabled { opacity: 0.35; cursor: default; background: transparent; }
+.yk-icon-btn.is-small { width: 28px; height: 28px; }
+.yk-icon-btn.is-small .yk-icon { width: 0.9rem; height: 0.9rem; }
+
+.yk-fab {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 48px; height: 48px; border: 0; border-radius: 50%;
+  background: var(--yk-primary); color: var(--yk-on-primary);
+  box-shadow: 0 3px 5px -1px rgba(0,0,0,.2), 0 6px 10px rgba(0,0,0,.14), 0 1px 18px rgba(0,0,0,.12);
+}
+.yk-fab .yk-icon { width: 24px; height: 24px; }
+.yk-fab:active { box-shadow: 0 5px 5px -3px rgba(0,0,0,.2), 0 8px 10px 1px rgba(0,0,0,.14); filter: brightness(0.92); }
+
+.yk-pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  min-height: 28px; padding: 3px 12px; border: 0; border-radius: 3rem;
+  background: var(--yk-pill); color: var(--yk-pill-text);
+  box-shadow: var(--yk-pill-shadow);
+  font-size: 0.8rem; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.yk-pill .yk-icon { width: 1.15rem; height: 1.15rem; color: var(--yk-green); }
+.yk-pill.is-round { width: 28px; padding: 0; justify-content: center; }
+.yk-pill.is-round .yk-icon { width: 1rem; height: 1rem; transition: transform 0.2s; }
+.yk-pill.is-round.is-desc .yk-icon { transform: rotate(180deg); }
+
+.yk-chip {
+  display: inline-flex; align-items: center; gap: 4px;
+  min-height: 30px; padding: 3px 12px;
+  border: 1px solid var(--yk-line-strong); border-radius: 1rem;
+  background: var(--yk-paper); color: var(--yk-text); font-size: 0.85rem;
+}
+.yk-chip[aria-pressed="true"] { background: var(--yk-primary); border-color: var(--yk-primary); color: var(--yk-on-primary); }
+
+/* 押したときに選択中の印を右上に付ける(タイプ・食材・スキルのボタンで共通) */
+.yk-check-badge {
+  position: absolute; right: -5px; top: -5px; z-index: 1;
+  width: 18px; height: 18px; padding: 1px; border-radius: 50%;
+  background: var(--yk-green); color: #fff; border: 2px solid var(--yk-paper);
+  display: none;
+}
+[aria-pressed="true"] > .yk-check-badge { display: block; }

@@ -1,0 +1,228 @@
+/* BOXの取り込み・書き出し(自アプリJSON / パパさんツールJSON / にとよん・IVimporterのCSV)
+ * CSVの変換は元ツールの importCsvText(optimizer.js 1647行目)と同じ。
+ * 先に engine/calc.js(PKS)と js/defs.js を読み込むこと。 */
+(function (root) {
+  "use strict";
+  const PKO = root.PKO = root.PKO || {};
+  const PKS = root.PKS;
+  const SRC = ["ocr", "manual", "csv", "json"];
+  const CSV_HEADER = ["ニックネーム", "ポケモン", "レベル", "スキルレベル", "食材1", "食材2", "食材3", "メインスキル", "せいかく", "まっしろミント", "Lv10", "Lv25", "Lv50", "Lv70", "Lv80", "一緒に眠った時間", "色違い", "お気に入り", "SP"];
+
+  // 1匹分を検証する。元の項目は PKS.sanitizeSaved に任せ、追加項目だけここで見る
+  PKO.sanitizeEntry = function (raw) {
+    const s = PKS.sanitizeSaved(raw);
+    if (!s) return null;
+    const sp = Number(raw.sp);
+    s.sp = (raw.sp !== null && raw.sp !== "" && raw.sp !== undefined && Number.isFinite(sp) && sp >= 0) ? Math.round(sp) : null;
+    s.nature = (typeof raw.nature === "string" && PKO.NATURE_EFFECT[raw.nature]) ? raw.nature : null;
+    s.subsRaw = (Array.isArray(raw.subsRaw) && raw.subsRaw.length === 5) ? raw.subsRaw.map(x => String(x ?? "").trim().slice(0, 30)) : null;
+    s.pin = (raw.pin === "in" || raw.pin === "out") ? raw.pin : null;
+    // BOX の表示 v2 で付けられる色違い・お気に入りの色(計算には使わない)
+    if (raw.shiny === true) s.shiny = true;
+    if (Array.isArray(raw.fav)) { const f = raw.fav.filter(c => typeof c === "string" && /^[a-z]{2,12}$/.test(c)).slice(0, 10); if (f.length) s.fav = f; }
+    s.src = SRC.includes(raw.src) ? raw.src : "json";
+    const t = Number(raw.updatedAt);
+    s.updatedAt = Number.isFinite(t) && t > 0 ? t : Date.now();
+    return s;
+  };
+
+  // 性格名 → nu/nd(元ツールの変換)
+  PKO.natureToNuNd = function (nat) {
+    let nu = "other", nd = "other";
+    const eff = PKO.NATURE_EFFECT[nat];
+    if (eff && eff.length) {
+      const up = { s: "speedUp", f: "foodUp", k: "skillUp" }[eff[0]], dn = { s: "speedDown", f: "foodDown", k: "skillDown" }[eff[1]];
+      if (up) nu = up;
+      if (dn) nd = dn;
+    }
+    return { nu, nd };
+  };
+  // nu/nd → 性格名(CSVの書き出し用。同じ補正になる性格のうち最初のもの)
+  PKO.nuNdToNature = function (nu, nd) {
+    for (const nat of Object.keys(PKO.NATURE_EFFECT)) {
+      const r = PKO.natureToNuNd(nat);
+      if (r.nu === nu && r.nd === nd) return nat;
+    }
+    return "まじめ";
+  };
+  // サブスキルの正式名 → 元ツールの略称
+  PKO.subToShort = function (n) {
+    n = String(n || "").replace(/\s/g, "");
+    if (!n) return "その他";
+    if (PKS.SUB_SKILLS.includes(n)) return n;
+    return PKO.SUB_NAME_MAP[n] || "その他";
+  };
+  PKO.subToFormal = function (short) {
+    if (short === "その他") return "";
+    for (const [k, v] of Object.entries(PKO.SUB_NAME_MAP)) if (v === short) return k;
+    return short;
+  };
+
+  // ---- CSV ----
+  PKO.parseCsv = function (text, delim) {
+    text = text.replace(/^﻿/, "");
+    const rows = []; let row = [], cur = "", q = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+      else if (ch === '"') q = true;
+      else if (ch === delim) { row.push(cur); cur = ""; }
+      else if (ch === "\n" || ch === "\r") { if (ch === "\r" && text[i + 1] === "\n") i++; row.push(cur); cur = ""; rows.push(row); row = []; }
+      else cur += ch;
+    }
+    if (cur !== "" || row.length) { row.push(cur); rows.push(row); }
+    return rows.filter(r => r.some(c => c.trim() !== ""));
+  };
+  // にとよんツール・IVimporter の名前 → 元ツールの名前(元ツールは全角かっこ「キュウコン（アローラのすがた）」など)
+  PKO.NAME_ALIASES = {
+    "ピカチュウ(ハロウィン)": "ハロウィンピカチュウ", "ピカチュウ(ホリデー)": "ホリデーピカチュウ",
+    "イーブイ(ハロウィン)": "ハロウィンイーブイ", "イーブイ(ホリデー)": "ホリデーイーブイ",
+    "キュウコン(アローラ)": "キュウコン（アローラのすがた）", "アローラキュウコン": "キュウコン（アローラのすがた）",
+    "ストリンダー(ハイ)": "ストリンダー（ハイなすがた）", "ストリンダー(ロー)": "ストリンダー（ローなすがた）"
+  };
+  // かっこの全角・半角、空白、「のすがた」「なすがた」の有無を無視して比べる
+  const nameKey = s => String(s || "").normalize("NFKC").replace(/\s+/g, "").replace(/[()]/g, "").replace(/[のな]?すがた$/, "");
+  function findPokemonByName(db, name) {
+    name = String(name || "").trim();
+    let p = db.find(x => x.name === name);
+    if (p) return p;
+    const half = name.normalize("NFKC").replace(/\s+/g, "");
+    const alias = PKO.NAME_ALIASES[half];
+    if (alias && (p = db.find(x => x.name === alias))) return p;
+    const k = nameKey(half);
+    return db.find(x => nameKey(x.name) === k) || null;
+  }
+  PKO.findPokemonByName = findPokemonByName;
+  PKO.nameKey = nameKey;
+
+  // CSV → 個体の配列(まだBOXには入れない)。返り値 { entries, notes, error }
+  PKO.csvToEntries = function (text, db) {
+    const first = text.split(/\r?\n/)[0] || "";
+    const delim = (first.includes("\t") && !first.includes(",")) ? "\t" : ",";
+    const rows = PKO.parseCsv(text, delim);
+    if (rows.length < 2) return { entries: [], notes: [], error: "CSVのデータ行が見つかりません" };
+    const head = rows[0].map(h => h.trim());
+    const col = n => head.indexOf(n);
+    if (col("ポケモン") < 0 || col("レベル") < 0) return { entries: [], notes: [], error: "CSVの見出し(ポケモン・レベル)が見つかりません" };
+    let ingMiss = 0, lvUpSub = 0;
+    const unknownNames = [], unknownNature = new Set(), entries = [];
+    const now = Date.now();
+    rows.slice(1).forEach((row, ri) => {
+      const g = n => { const i = col(n); return i >= 0 ? String(row[i] ?? "").trim() : ""; };
+      const name = g("ポケモン");
+      const poke = name ? findPokemonByName(db, name) : null;
+      if (!poke) { if (name) unknownNames.push(name); return; }
+      const pickSlot = (ing, allowC) => {
+        if (!ing) return "a";
+        if (ing === poke.ingredientA) return "a";
+        if (ing === poke.ingredientB) return "b";
+        if (allowC && ing === poke.ingredientC) return "c";
+        ingMiss++; return "a";
+      };
+      // 幻のポケモン(ミュウ・ダークライなど):1〜3枠目の食材を選ぶ(mi)。データは js/nito-db.js の mewIngredients
+      let mi = null;
+      if (poke.mewIngredients) {
+        mi = ["食材1", "食材2", "食材3"].map((h, k) => { const n = g(h); return n && poke.mewIngredients[k] && poke.mewIngredients[k][n] != null ? n : ""; });
+        if (!mi.some(Boolean)) mi = null;
+      }
+      const pat = mi ? "aaa" : "a" + pickSlot(g("食材2"), false) + pickSlot(g("食材3"), true);
+      const nat = g("せいかく");
+      if (nat && !PKO.NATURE_EFFECT[nat]) unknownNature.add(nat);
+      const { nu, nd } = PKO.natureToNuNd(nat);
+      const subsRaw = ["Lv10", "Lv25", "Lv50", "Lv70", "Lv80"].map(h => g(h).replace(/\s/g, ""));
+      const subs = subsRaw.map(n => {
+        if (n.includes("スキルレベルアップ")) lvUpSub++;
+        return PKO.subToShort(n);
+      });
+      const spText = g("SP").replace(/[,，\s]/g, "");
+      const raw = { p: poke.name, lv: g("レベル"), sl: g("スキルレベル") || 6, pat, nu, nd, subs, label: g("ニックネーム"),
+        sp: spText === "" ? null : Number(spText), nature: PKO.NATURE_EFFECT[nat] ? nat : null, subsRaw, src: "csv", updatedAt: now - ri };
+      if (mi) raw.mi = mi;
+      const e = PKO.sanitizeEntry(raw);
+      if (e) entries.push(e);
+    });
+    const notes = [];
+    if (unknownNames.length) notes.push(`ポケモンのデータ(にとよんツール)にないポケモン${unknownNames.length}件は、計算できないためスキップ(${[...new Set(unknownNames)].slice(0, 5).join("、")})`);
+    if (ingMiss) notes.push(`食材がデータと合わない${ingMiss}か所は「a」として登録`);
+    if (unknownNature.size) notes.push(`不明なせいかく(${[...unknownNature].join("、")})は補正なしで登録`);
+    if (lvUpSub) notes.push(`スキルレベルアップ系のサブスキル${lvUpSub}件は計算では「その他」扱い(スキルレベルを確認してください)`);
+    return { entries, notes, error: null };
+  };
+
+  // JSON → 個体の配列。返り値 { entries, kind, error }
+  PKO.jsonToEntries = function (text) {
+    let data;
+    try { data = JSON.parse(text); } catch (e) { return { entries: [], kind: null, error: "JSONとして読み込めませんでした" }; }
+    let arr, kind;
+    if (data && data.app === PKO.APP_NAME && Array.isArray(data.box)) { arr = data.box; kind = "app"; }
+    else if (Array.isArray(data)) { arr = data; kind = "papa"; }
+    else if (data && Array.isArray(data.pokemon)) { arr = data.pokemon; kind = "papa"; }
+    else return { entries: [], kind: null, error: "対応していない形式のデータです" };
+    const now = Date.now();
+    const entries = [];
+    let invalid = 0;
+    arr.forEach((raw, i) => {
+      if (!raw || typeof raw !== "object") { invalid++; return; }
+      const r = kind === "app" ? raw : Object.assign({}, raw, { sp: null, nature: null, subsRaw: null, pin: null, src: "json", updatedAt: now - i });
+      const e = PKO.sanitizeEntry(r);
+      if (e) entries.push(e); else invalid++;
+    });
+    return { entries, kind, invalid, error: null };
+  };
+
+  // 取り込み:テキストの形式を見分けて、BOXに足す。box は書き換えずに新しい配列を返す
+  PKO.importText = function (box, text, db) {
+    text = String(text || "").trim();
+    const isJson = /^[\[{]/.test(text);
+    const r = isJson ? PKO.jsonToEntries(text) : PKO.csvToEntries(text, db);
+    if (r.error) return { box, added: 0, message: r.error, ok: false };
+    const out = box.slice();
+    let added = 0, dup = 0, unknown = 0, over = 0;
+    for (const e of r.entries) {
+      if (db.length && !db.some(p => p.name === e.p)) { unknown++; continue; }
+      if (out.some(x => PKS.sameContent(x, e))) { dup++; continue; }
+      if (out.length >= PKO.BOX_MAX) { over++; continue; }
+      if (out.some(x => x.id === e.id)) e.id = PKS.newSavedId();
+      if (r.kind !== "app") e.id = PKS.newSavedId();
+      e.label = PKS.uniqueLabel(out, e.label);
+      out.push(e);
+      added++;
+    }
+    const parts = [`${added}件を追加`];
+    if (dup) parts.push(`同じ内容${dup}件はスキップ`);
+    if (unknown) parts.push(`ポケモンのデータ(にとよんツール)にないポケモン${unknown}件は、計算できないためスキップ`);
+    if (r.invalid) parts.push(`不正なデータ${r.invalid}件はスキップ`);
+    if (over) parts.push(`上限(${PKO.BOX_MAX}匹)を超えた${over}件はスキップ`);
+    for (const n of r.notes || []) parts.push(n);
+    return { box: out, added, message: parts.join("/"), ok: added > 0 };
+  };
+
+  // ---- 書き出し ----
+  PKO.exportAppJson = function (box) {
+    return JSON.stringify({ app: PKO.APP_NAME, version: 1, engine: PKO.ENGINE_VERSION, exportedAt: new Date().toISOString(), box }, null, 2);
+  };
+  // パパさんツール用:追加項目を消して、SP上位200匹に絞る
+  PKO.toPapaEntry = function (e) {
+    const o = { id: e.id, label: e.label, p: e.p, lv: e.lv, pat: e.pat, nu: e.nu, nd: e.nd, subs: e.subs.slice(), sl: e.sl };
+    if (e.sk) o.sk = e.sk;
+    if (e.mi) o.mi = e.mi.slice();
+    return o;
+  };
+  PKO.exportPapaJson = function (box) {
+    const list = box.slice().sort(PKO.compareBySp).slice(0, PKO.PAPA_MAX).map(PKO.toPapaEntry);
+    return JSON.stringify({ app: "pokesleep-ingredient-simulator", version: 1, exportedAt: new Date().toISOString(), pokemon: list }, null, 2);
+  };
+  // CSV(IVimporter と同じ見出し+末尾にSP)
+  PKO.exportCsv = function (box, db) {
+    const q = v => { const s = String(v ?? ""); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    const lines = [CSV_HEADER.join(",")];
+    for (const e of box) {
+      const poke = db.find(p => p.name === e.p) || {};
+      const ing = c => ({ a: poke.ingredientA, b: poke.ingredientB, c: poke.ingredientC }[c] || "");
+      const subs = e.subs.map((s, i) => (e.subsRaw && PKO.subToShort(e.subsRaw[i]) === s && e.subsRaw[i]) ? e.subsRaw[i] : PKO.subToFormal(s));
+      const nat = (e.nature && (() => { const r = PKO.natureToNuNd(e.nature); return r.nu === e.nu && r.nd === e.nd; })()) ? e.nature : PKO.nuNdToNature(e.nu, e.nd);
+      lines.push([e.label, e.p, e.lv, e.sl, ing("a"), ing(e.pat[1]), ing(e.pat[2]), poke.skillType || "", nat, "", ...subs, "", "", "", e.sp ?? ""].map(q).join(","));
+    }
+    return lines.join("\r\n") + "\r\n";
+  };
+})(typeof globalThis !== "undefined" ? globalThis : this);

@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>編成ナビ for ポケモンスリープ(非公式)</title>
+<link rel="stylesheet" href="css/style.css">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/icon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="theme-color" content="#1b2a4e">
+<script>
+  // 表示(ライト・ダーク・システムに同じ)を、描く前に当てる(ちらつき防止)。切り替えは js/ui/menu.js
+  try { var t = localStorage.getItem("pkopt_theme"); if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t); } catch (e) {}
+</script>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="編成ナビ">
+<meta name="application-name" content="編成ナビ">
+<meta name="description" content="ポケモンスリープの1週間のエナジーが最大になる、時間帯ごとの編成と料理を提案する非公式ファンツール">
+</head>
+<body>
+<header class="top">
+  <div class="titlebar"><div class="inner">
+    <h1>編成ナビ <span class="sub">for ポケモンスリープ</span></h1>
+    <button type="button" class="menubtn" id="btnMenu" aria-label="メニュー" aria-haspopup="menu" aria-expanded="false" aria-controls="appMenu">⋯</button>
+    <div class="appmenu hidden" id="appMenu" role="menu" aria-label="メニュー">
+      <button type="button" role="menuitem" id="menuSettings">設定のバックアップ</button>
+      <hr>
+      <button type="button" role="menuitem" id="btnTheme">表示:システムに同じ</button>
+      <hr>
+      <button type="button" role="menuitem" id="menuAbout">このアプリについて</button>
+    </div>
+  </div></div>
+  <div class="tabsbar">
+    <nav class="tabs" id="tabs">
+      <button type="button" data-tab="recipes">レシピLv</button>
+      <button type="button" data-tab="box">BOX</button>
+      <button type="button" data-tab="cond">条件</button>
+      <button type="button" data-tab="result">結果</button>
+    </nav>
+  </div>
+</header>
+<div class="wrap">
+
+  <div id="loadError" class="panel hidden"></div>
+
+  <!-- 結果 -->
+  <section class="tab" id="tab_result">
+    <div class="panel">
+      <div class="btnrow">
+        <button class="btn primary" id="btnRun" type="button">最適化する</button>
+        <button class="btn hidden" id="btnCancel" type="button">中止</button>
+      </div>
+      <div class="note" id="runInfo"></div>
+      <div class="progress hidden" id="runBar"><div></div></div>
+      <div class="msg" id="runMsg"></div>
+    </div>
+    <div id="resultHost"></div>
+    <div id="actualHost"></div>
+  </section>
+
+  <!-- BOX -->
+  <section class="tab hidden" id="tab_box">
+    <div class="boxtools">
+      <button type="button" class="iconbtn" data-open="ocrDlg" aria-label="スクショから追加" title="スクショから追加"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>追加</span></button>
+      <button type="button" class="iconbtn" data-open="importDlg" aria-label="インポート(取り込み)" title="インポート(取り込み)"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v10M7.5 9.5 12 14l4.5-4.5"/><path d="M4 15v4h16v-4"/></svg><span>インポート</span></button>
+      <button type="button" class="iconbtn" id="btnBoxExport" aria-label="エクスポート(書き出し)" title="エクスポート(書き出し)"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 14V4M7.5 8.5 12 4l4.5 4.5"/><path d="M4 15v4h16v-4"/></svg><span>エクスポート</span></button>
+      <button type="button" class="iconbtn is-danger" data-open="clearDlg" aria-label="BOXを全部消す" title="BOXを全部消す"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/></svg><span>削除</span></button>
+    </div>
+    <div class="panel boxpanel">
+      <h2>BOX <span class="note" id="boxCount"></span></h2>
+      <div class="msg" id="boxV2Msg"></div>
+      <div id="boxV2"></div>
+    </div>
+  </section>
+
+  <!-- 条件 -->
+  <section class="tab hidden" id="tab_cond">
+    <div id="scanBagHost"></div>
+    <div id="condHost"></div>
+  </section>
+
+  <!-- レシピLv -->
+  <section class="tab hidden" id="tab_recipes">
+    <div id="scanRecipeHost"></div>
+    <div id="recipeHost"></div>
+  </section>
+
+</div>
+
+<dialog id="aboutDlg">
+  <h2 style="margin-top:0;font-size:16px;">編成ナビについて</h2>
+  <p>編成ナビは、ポケモンスリープ用の<b>非公式</b>のファンツールです。株式会社ポケモンをはじめ、ゲームの権利を持つ会社とは関係ありません。</p>
+  <p>このアプリは、パパさん(豆腐メンタルパパさん)の「エナジー最適化ツール」v6.10 を元にしています。BOXのポケモンから、1週間のエナジーが最大になるように、時間帯ごとの5匹の編成と料理を提案します。</p>
+  <p>計算の出どころ:5匹の編成の探し方と1週間の流れ(料理を含む)は、豆腐メンタルパパさんの「エナジー最適化ツール」v6.10、ポケモン1匹ごとの計算とポケモンのデータは、nitoyon さんの「pokesleep-tool」です。くわしくは下のとおりです。</p>
+  <p>編成の探索・1週間の時間の流れ・料理の選び方(線形計画法)・料理チャンスの積み上げは、豆腐メンタルパパさんの「<a href="https://simulator.tofumentalpapa.com/optimizer.html" target="_blank" rel="noopener">エナジー最適化ツール</a>」(<span class="engineVer">v6.10</span>)のプログラムとデータ(料理のレシピなど)を元にしたもので、作者の了解を得て公開しています。</p>
+  <p>ポケモン1匹ごとの計算(おてつだい時間・食材確率・スキル確率・食材とスキルの値・きのみのエナジー・最大所持数・性格とサブスキルの補正など)とポケモンのデータは、nitoyon さんの <a href="https://github.com/nitoyon/pokesleep-tool" target="_blank" rel="noopener">pokesleep-tool</a> の計算部品(MIT License、<a href="nito/LICENSE-pokesleep-tool.txt" target="_blank" rel="noopener">ライセンス</a>)に置き換えています。このアプリで足したのは、そのつなぎと、BOXの管理・スクショの読み取り・結果の見せ方です。</p>
+  <p>計算の候補は、BOXの右下の「候補」で選びます(チェックの付いた箱が候補。上限は200匹。最初はレベルの高い順。「自動で選び直す」でレベル順・エナジー順に選び直せます。エナジー順は、1匹ずつの1日の見込みエナジーで、料理チャンスやげんき回復のスキルは数に入りません)。伝説・幻のポケモンは、1つのチームに1匹までにしています(ラティアスとラティオスの組み合わせだけ2匹)。</p>
+  <p>データはこの端末のブラウザにだけ保存します。サーバーへは送りません。広告はありません。</p>
+  <p>スクショの読み取りは、この端末の中で Tesseract.js(Apache License 2.0)を使って行います。画像は外へ送りません。読み取りのしくみの一部と、ポケモンのデータの一部は、nitoyon さんの pokesleep-tool(MIT License)などを元にしています(<a href="ocr/THIRD-PARTY-LICENSES.txt" target="_blank" rel="noopener">一覧</a>)。BOXの表示 v2 の見た目と部品も、nitoyon さんの pokesleep-tool(MIT License)の画面を見本に作り直したものです(<a href="vendor/yumekui/THIRD-PARTY-LICENSES.txt" target="_blank" rel="noopener">一覧</a>)。</p>
+  <p>ポケモンスリープの非公式ファンツールで、公式とは関係ありません。結果は目安です。</p>
+  <p class="note">使用している計算の版:エナジー最適化ツール <span class="engineVer">v6.10</span>(取得日 2026-11-30)・pokesleep-tool 3d21f8e5(取得日 2026-12-02)</p>
+  <form method="dialog"><button class="btn">閉じる</button></form>
+</dialog>
+
+<!-- BOXタブの4つのボタンから開くカード(外側をタップしても閉じる。js/ui/menu.js) -->
+<dialog id="ocrDlg" class="card-dlg" aria-labelledby="ocrDlgTitle">
+  <div class="dlg-head"><h2 id="ocrDlgTitle">スクショから追加</h2><form method="dialog"><button class="btn small">閉じる</button></form></div>
+  <input type="file" id="ocrFile" accept="image/*" multiple>
+  <div class="msg" id="ocrMsg"></div>
+  <div class="btnrow"><button type="button" class="btn primary hidden" id="ocrAddAll">読み取った分をまとめてBOXに入れる</button></div>
+  <div id="ocrList"></div>
+  <div class="btnrow"><button type="button" class="btn small" id="ocrOffline">通信なしでも読み取れるように保存する(約13MB)</button></div>
+  <div class="note" id="ocrOfflineMsg"></div>
+</dialog>
+
+<dialog id="importDlg" class="card-dlg" aria-labelledby="importDlgTitle">
+  <div class="dlg-head"><h2 id="importDlgTitle">取り込み</h2><form method="dialog"><button class="btn small">閉じる</button></form></div>
+  <p class="note">このアプリのJSON・パパさんツールのJSON・にとよんツール/IVimporterのCSVを読み込めます(形式は自動で見分けます)。</p>
+  <input type="file" id="importFile" accept=".json,.csv,.txt,application/json,text/csv">
+  <textarea id="importText" placeholder="ここに貼り付けても読み込めます"></textarea>
+  <div class="btnrow"><button class="btn" id="btnImportText" type="button">貼り付けた内容を読み込む</button></div>
+  <div class="msg" id="importMsg"></div>
+</dialog>
+
+<dialog id="clearDlg" class="card-dlg" aria-labelledby="clearDlgTitle">
+  <div class="dlg-head"><h2 id="clearDlgTitle">BOXを全部消す</h2><form method="dialog"><button class="btn small">閉じる</button></form></div>
+  <p class="note">登録したポケモンをすべて消します。元に戻せないので、先に「エクスポート」で書き出しておくと安心です。</p>
+  <div class="btnrow"><button class="btn danger" id="btnClearBox" type="button">BOXを全部消す</button></div>
+</dialog>
+
+<dialog id="settingsDlg" class="card-dlg" aria-labelledby="settingsDlgTitle">
+  <div class="dlg-head"><h2 id="settingsDlgTitle">設定のバックアップ</h2><form method="dialog"><button class="btn small">閉じる</button></form></div>
+  <p class="note">条件・レシピLv・食材の備蓄・表示の設定を、1つのファイルにします。BOX・最適化の結果・実績は入りません(BOXは、BOX画面の「エクスポート」で書き出せます)。</p>
+  <div class="exportbtns">
+    <button type="button" class="btn" id="btnSettingsSave">書き出す</button>
+    <label class="btn filebtn">読み込む<input type="file" id="settingsFile" accept=".json,application/json"></label>
+  </div>
+  <div class="msg" id="settingsMsg"></div>
+</dialog>
+
+<dialog id="exportDlg" class="card-dlg" aria-labelledby="exportDlgTitle">
+  <div class="dlg-head"><h2 id="exportDlgTitle">BOXの書き出し</h2><form method="dialog"><button class="btn small">閉じる</button></form></div>
+  <div class="exportbtns">
+    <button type="button" class="btn" data-export="app">このアプリのJSON</button>
+    <button type="button" class="btn" data-export="papa">パパさんツール用JSON(SP上位200匹)</button>
+    <button type="button" class="btn" data-export="csv">CSV</button>
+  </div>
+  <div class="msg" id="exportMsg"></div>
+  <textarea id="exportText" class="hidden" readonly style="min-height:160px;"></textarea>
+</dialog>
+
+<dialog id="editDlg"><form id="editForm" method="dialog"></form></dialog>
+<dialog id="ocrZoom"><form method="dialog"><img id="ocrZoomImg" alt="スクショ" style="width:100%;height:auto;display:block;"><button class="btn" style="margin-top:8px;">閉じる</button></form></dialog>
+
+<script src="nito/nito-calc.js"></script>
+<script src="engine/calc.js"></script>
+<script src="engine/optimizer-core.js"></script>
+<script src="js/defs.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/store.js"></script>
+<script src="js/candidates.js"></script>
+<script src="js/convert.js"></script>
+<script src="js/nito-db.js"></script>
+<script src="js/nito-prep.js"></script>
+<script src="js/team-rule.js"></script>
+<script src="js/runner.js"></script>
+<script src="js/actual.js"></script>
+<script src="js/ui/box.js"></script>
+<script src="js/ui/box-v2.js"></script>
+<script src="js/ui/ocr.js"></script>
+<script src="js/ui/conditions.js"></script>
+<script src="js/ui/recipes.js"></script>
+<script src="js/ui/result.js"></script>
+<script src="js/ui/scan.js"></script>
+<script src="js/ui/menu.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>

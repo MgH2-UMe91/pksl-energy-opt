@@ -1,0 +1,22 @@
+/* タブ(js/tabs.js) */
+.yk-tabs {
+  position: relative; display: flex; overflow-x: auto; scrollbar-width: none;
+  min-height: 40px; border-bottom: 1px solid var(--yk-line);
+}
+.yk-tabs::-webkit-scrollbar { display: none; }
+.yk-tab {
+  flex: 1 0 auto; min-width: 0; padding: 6px 12px; border: 0; background: transparent;
+  color: var(--yk-muted); font-size: 0.95rem; white-space: nowrap;
+  transition: color 0.2s, background-color 0.15s;
+}
+@media (hover: hover) { .yk-tab:hover { background: var(--yk-hover); } }
+.yk-tab[aria-selected="true"] { color: var(--yk-primary); }
+.yk-tab:focus-visible { outline: 2px solid var(--yk-primary); outline-offset: -2px; }
+.yk-tabs-ink { position: absolute; left: 0; bottom: 0; height: 2px; background: var(--yk-primary); transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1), width 0.3s; }
+/* 小さいタブ(絞り込みのダイアログ内など) */
+.yk-tabs.is-compact { min-height: 36px; }
+.yk-tabs.is-compact .yk-tab { flex: 0 0 auto; padding: 6px clamp(6px, 1.6vw, 10px); font-size: 0.88rem; }
+
+.yk-tabs-view { overflow: hidden; transition: height 0.2s; }
+.yk-tabs-track { display: flex; align-items: flex-start; transition: transform 0.3s cubic-bezier(0.4, 0, 0.2, 1); touch-action: pan-y; }
+.yk-tabs-panel { flex: 0 0 100%; min-width: 0; }

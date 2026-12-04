@@ -1,0 +1,950 @@
+{
+  "listed": [
+    "ensureEnergyDefaults",
+    "buildEnergyIndexes",
+    "genkiMult",
+    "buildSteps",
+    "targetMatch",
+    "modsFor",
+    "berryEnergyEach",
+    "berryBaseOf",
+    "detectSkillKind",
+    "skillParams",
+    "prepCandidate",
+    "applySkill",
+    "simulate",
+    "expectedGreatSuccess",
+    "mealCapacities",
+    "lpMaximize",
+    "pivot",
+    "simplex",
+    "buildMealClasses",
+    "solveDishes",
+    "solveExtrasFixed",
+    "pickSwap",
+    "finalizeDishes",
+    "assignMeals",
+    "recipeEnergy",
+    "buildTimeline",
+    "tlEval",
+    "planTimeline",
+    "timelinePlan",
+    "evaluatePlan",
+    "makeRng",
+    "proposeMove",
+    "changeCount",
+    "createSearch",
+    "isCoreRole",
+    "strictTotal"
+  ],
+  "notes": [
+    "pivot は lpMaximize の中の関数なので、lpMaximize と一緒に入ります",
+    "simplex は lpMaximize の中の関数なので、lpMaximize と一緒に入ります"
+  ],
+  "extraFuncs": [
+    "clampLv",
+    "withStock",
+    "roundToSum",
+    "refineGen",
+    "fullGen",
+    "bothGen"
+  ],
+  "autoConsts": [
+    [
+      "ENERGY",
+      "ensureEnergyDefaults"
+    ],
+    [
+      "DEFAULT_RECIPE_LV_EXTRA",
+      "ensureEnergyDefaults"
+    ],
+    [
+      "DEFAULT_BB",
+      "ensureEnergyDefaults"
+    ],
+    [
+      "DEFAULT_INGGET",
+      "ensureEnergyDefaults"
+    ],
+    [
+      "DEFAULT_COOKASSIST",
+      "ensureEnergyDefaults"
+    ],
+    [
+      "DEFAULT_STOCKPILE",
+      "ensureEnergyDefaults"
+    ],
+    [
+      "DEFAULT_HELPBOOST",
+      "ensureEnergyDefaults"
+    ],
+    [
+      "DEFAULT_HELPSUPPORT",
+      "ensureEnergyDefaults"
+    ],
+    [
+      "DEFAULT_HEALPULSE",
+      "ensureEnergyDefaults"
+    ],
+    [
+      "ING_NAMES,ING_BASE,ING_BY_LANG,ING_BY_JP,KN,TYPE_NAMES",
+      "buildEnergyIndexes"
+    ],
+    [
+      "LANG",
+      "buildEnergyIndexes"
+    ],
+    [
+      "RECIPES",
+      "buildEnergyIndexes"
+    ],
+    [
+      "MULT_TABLE",
+      "buildEnergyIndexes"
+    ],
+    [
+      "STEP_LIST",
+      "buildSteps"
+    ],
+    [
+      "SIM_BLOCKS",
+      "buildSteps"
+    ],
+    [
+      "MEAL_T",
+      "buildSteps"
+    ],
+    [
+      "pokemonDB",
+      "prepCandidate"
+    ],
+    [
+      "campTicket",
+      "prepCandidate"
+    ],
+    [
+      "sleepTap",
+      "simulate"
+    ],
+    [
+      "TEAM_SIZE",
+      "createSearch"
+    ],
+    [
+      "SWAP_PENALTY",
+      "createSearch"
+    ]
+  ],
+  "externalOrLocalNames": [
+    "A",
+    "B",
+    "BB",
+    "C",
+    "Cn",
+    "Cp",
+    "D",
+    "EPS",
+    "Edish",
+    "G",
+    "G2",
+    "H",
+    "HP",
+    "IG",
+    "L",
+    "Lraw",
+    "N",
+    "P",
+    "P0",
+    "PEN",
+    "PKS",
+    "PW",
+    "Q",
+    "R",
+    "S",
+    "SC",
+    "SE",
+    "T",
+    "T0",
+    "T1",
+    "X",
+    "Y",
+    "_",
+    "a",
+    "acc",
+    "accPot",
+    "add",
+    "approx",
+    "arr",
+    "avg",
+    "b",
+    "bBase",
+    "base",
+    "base0",
+    "bbGreat",
+    "bbOther",
+    "bbOwn",
+    "berryE",
+    "best",
+    "bestP",
+    "bestS",
+    "bestSc",
+    "bestV",
+    "bi",
+    "blk",
+    "blocks",
+    "bm",
+    "bonus",
+    "boostK",
+    "boostRow",
+    "boostType",
+    "bp",
+    "bv",
+    "by",
+    "c",
+    "cand",
+    "cap",
+    "capNight",
+    "capOk",
+    "capk",
+    "caps",
+    "cc",
+    "changed",
+    "cheap",
+    "classes",
+    "climb",
+    "cnt",
+    "cookK",
+    "core",
+    "count",
+    "counts",
+    "cum",
+    "cumSup",
+    "cur",
+    "curEv",
+    "curS",
+    "curV",
+    "d",
+    "dayE",
+    "def",
+    "det",
+    "detail",
+    "dish",
+    "dlt",
+    "dt",
+    "e",
+    "eSum",
+    "effort",
+    "energy",
+    "est",
+    "ev",
+    "ev0",
+    "evalTeam",
+    "evals",
+    "ex",
+    "extra",
+    "extraH",
+    "extraList",
+    "extraTotal",
+    "extraVal",
+    "f",
+    "fA",
+    "favMult",
+    "fi",
+    "field",
+    "filler",
+    "fin",
+    "firstIng",
+    "fixed",
+    "fl",
+    "fr",
+    "free",
+    "fx",
+    "g",
+    "great",
+    "groups",
+    "grp",
+    "gs",
+    "hasLatias",
+    "hasLatios",
+    "hasPM",
+    "heal2",
+    "helps",
+    "helpsL",
+    "helpsTot",
+    "helpsUntilFull",
+    "i",
+    "idx",
+    "ingHelps",
+    "ingList",
+    "ingSel",
+    "ings",
+    "init",
+    "interval",
+    "ints",
+    "inv",
+    "it",
+    "iter",
+    "iters",
+    "ix",
+    "j",
+    "j2",
+    "ja",
+    "jb",
+    "jp",
+    "k",
+    "kind",
+    "kind0",
+    "l",
+    "label",
+    "lastD",
+    "lastE",
+    "latiosName",
+    "level",
+    "list",
+    "lo",
+    "lv",
+    "lv6",
+    "lv7",
+    "lvE",
+    "lvOf",
+    "m",
+    "m2",
+    "maxMul",
+    "meal",
+    "meals",
+    "mi",
+    "mid",
+    "minus",
+    "mn",
+    "mode",
+    "mu",
+    "mul",
+    "mulC",
+    "mulOrder",
+    "mult",
+    "mv",
+    "n",
+    "nAll",
+    "nH",
+    "nTypes",
+    "name",
+    "nd",
+    "need",
+    "needCum",
+    "nightHelps",
+    "nightTrig",
+    "nm",
+    "norm",
+    "nu",
+    "nv",
+    "nx",
+    "o",
+    "objHard",
+    "old",
+    "onHours",
+    "opts",
+    "order",
+    "others",
+    "out",
+    "p",
+    "p0",
+    "pass",
+    "pe",
+    "per",
+    "perBerry",
+    "phase",
+    "pivot",
+    "pokemon",
+    "pool",
+    "poolIdx",
+    "pos",
+    "prev",
+    "prog",
+    "q",
+    "r",
+    "rP",
+    "recipeVal",
+    "red",
+    "ref",
+    "rem",
+    "res",
+    "restarts",
+    "rnd",
+    "room",
+    "round",
+    "row",
+    "s",
+    "s2",
+    "sP",
+    "sameSched",
+    "saved",
+    "sc",
+    "scale",
+    "sched",
+    "score",
+    "scoreY",
+    "search",
+    "seed",
+    "seen",
+    "set",
+    "share",
+    "shift",
+    "sim",
+    "simplex",
+    "size",
+    "skTab",
+    "skillRate",
+    "slots",
+    "slotsLeft",
+    "snap",
+    "sp",
+    "spare",
+    "st",
+    "start",
+    "startS",
+    "step",
+    "stepSnap",
+    "stock",
+    "stockVec",
+    "strict",
+    "succ",
+    "sun",
+    "sunday",
+    "sup",
+    "supBy",
+    "supply",
+    "sw",
+    "swapAll",
+    "t",
+    "t0",
+    "t2",
+    "tab",
+    "target",
+    "tb",
+    "tbl",
+    "team",
+    "teamV",
+    "temp",
+    "tk",
+    "tl",
+    "tot",
+    "total",
+    "track",
+    "trig",
+    "type",
+    "u",
+    "unit",
+    "use",
+    "used",
+    "v",
+    "v2",
+    "val",
+    "vals",
+    "variants",
+    "w",
+    "weekOnly",
+    "weekday",
+    "x",
+    "xs",
+    "xs2",
+    "xv",
+    "y",
+    "z"
+  ],
+  "statements": [
+    {
+      "names": [
+        "TEAM_SIZE"
+      ],
+      "kind": "const",
+      "reason": "自動(createSearch が使う)",
+      "line": 15
+    },
+    {
+      "names": [
+        "LANG"
+      ],
+      "kind": "const",
+      "reason": "自動(buildEnergyIndexes が使う)",
+      "line": 25
+    },
+    {
+      "names": [
+        "ENERGY"
+      ],
+      "kind": "let",
+      "reason": "自動(ensureEnergyDefaults が使う)",
+      "line": 26
+    },
+    {
+      "names": [
+        "ING_NAMES",
+        "ING_BASE",
+        "ING_BY_LANG",
+        "ING_BY_JP",
+        "KN",
+        "TYPE_NAMES"
+      ],
+      "kind": "let",
+      "reason": "自動(buildEnergyIndexes が使う)",
+      "line": 27
+    },
+    {
+      "names": [
+        "RECIPES"
+      ],
+      "kind": "let",
+      "reason": "自動(buildEnergyIndexes が使う)",
+      "line": 28
+    },
+    {
+      "names": [
+        "MULT_TABLE"
+      ],
+      "kind": "let",
+      "reason": "自動(buildEnergyIndexes が使う)",
+      "line": 29
+    },
+    {
+      "names": [
+        "DEFAULT_RECIPE_LV_EXTRA"
+      ],
+      "kind": "const",
+      "reason": "自動(ensureEnergyDefaults が使う)",
+      "line": 32
+    },
+    {
+      "names": [
+        "DEFAULT_BB"
+      ],
+      "kind": "const",
+      "reason": "自動(ensureEnergyDefaults が使う)",
+      "line": 33
+    },
+    {
+      "names": [
+        "DEFAULT_INGGET"
+      ],
+      "kind": "const",
+      "reason": "自動(ensureEnergyDefaults が使う)",
+      "line": 54
+    },
+    {
+      "names": [
+        "DEFAULT_COOKASSIST"
+      ],
+      "kind": "const",
+      "reason": "自動(ensureEnergyDefaults が使う)",
+      "line": 63
+    },
+    {
+      "names": [
+        "DEFAULT_STOCKPILE"
+      ],
+      "kind": "const",
+      "reason": "自動(ensureEnergyDefaults が使う)",
+      "line": 67
+    },
+    {
+      "names": [
+        "DEFAULT_HELPBOOST"
+      ],
+      "kind": "const",
+      "reason": "自動(ensureEnergyDefaults が使う)",
+      "line": 81
+    },
+    {
+      "names": [
+        "DEFAULT_HELPSUPPORT"
+      ],
+      "kind": "const",
+      "reason": "自動(ensureEnergyDefaults が使う)",
+      "line": 92
+    },
+    {
+      "names": [
+        "DEFAULT_HEALPULSE"
+      ],
+      "kind": "const",
+      "reason": "自動(ensureEnergyDefaults が使う)",
+      "line": 96
+    },
+    {
+      "names": [
+        "ensureEnergyDefaults"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 103
+    },
+    {
+      "names": [
+        "buildEnergyIndexes"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 120
+    },
+    {
+      "names": [
+        "genkiMult"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 145
+    },
+    {
+      "names": [
+        "SIM_BLOCKS"
+      ],
+      "kind": "const",
+      "reason": "自動(buildSteps が使う)",
+      "line": 151
+    },
+    {
+      "names": [
+        "MEAL_T"
+      ],
+      "kind": "const",
+      "reason": "自動(buildSteps が使う)",
+      "line": 152
+    },
+    {
+      "names": [
+        "STEP_LIST"
+      ],
+      "kind": "let",
+      "reason": "自動(buildSteps が使う)",
+      "line": 153
+    },
+    {
+      "names": [
+        "buildSteps"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 154
+    },
+    {
+      "names": [
+        "targetMatch"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 178
+    },
+    {
+      "names": [
+        "modsFor"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 189
+    },
+    {
+      "names": [
+        "berryEnergyEach"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 223
+    },
+    {
+      "names": [
+        "berryBaseOf"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 228
+    },
+    {
+      "names": [
+        "detectSkillKind"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 234
+    },
+    {
+      "names": [
+        "skillParams"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 266
+    },
+    {
+      "names": [
+        "prepCandidate"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 340
+    },
+    {
+      "names": [
+        "applySkill"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 388
+    },
+    {
+      "names": [
+        "simulate"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 466
+    },
+    {
+      "names": [
+        "expectedGreatSuccess"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 565
+    },
+    {
+      "names": [
+        "mealCapacities"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 596
+    },
+    {
+      "names": [
+        "lpMaximize"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 609
+    },
+    {
+      "names": [
+        "buildMealClasses"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 669
+    },
+    {
+      "names": [
+        "solveDishes"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 678
+    },
+    {
+      "names": [
+        "solveExtrasFixed"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 738
+    },
+    {
+      "names": [
+        "pickSwap"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 761
+    },
+    {
+      "names": [
+        "finalizeDishes"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 780
+    },
+    {
+      "names": [
+        "assignMeals"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 813
+    },
+    {
+      "names": [
+        "recipeEnergy"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 828
+    },
+    {
+      "names": [
+        "buildTimeline"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 842
+    },
+    {
+      "names": [
+        "tlEval"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 864
+    },
+    {
+      "names": [
+        "planTimeline"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 922
+    },
+    {
+      "names": [
+        "timelinePlan"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 977
+    },
+    {
+      "names": [
+        "evaluatePlan"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 997
+    },
+    {
+      "names": [
+        "makeRng"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 1007
+    },
+    {
+      "names": [
+        "proposeMove"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 1011
+    },
+    {
+      "names": [
+        "changeCount"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 1037
+    },
+    {
+      "names": [
+        "SWAP_PENALTY"
+      ],
+      "kind": "const",
+      "reason": "自動(createSearch が使う)",
+      "line": 1045
+    },
+    {
+      "names": [
+        "createSearch"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 1047
+    },
+    {
+      "names": [
+        "pokemonDB"
+      ],
+      "kind": "let",
+      "reason": "自動(prepCandidate が使う)",
+      "line": 1747
+    },
+    {
+      "names": [
+        "campTicket"
+      ],
+      "kind": "let",
+      "reason": "自動(prepCandidate が使う)",
+      "line": 1748
+    },
+    {
+      "names": [
+        "sleepTap"
+      ],
+      "kind": "let",
+      "reason": "自動(simulate が使う)",
+      "line": 1749
+    },
+    {
+      "names": [
+        "withStock"
+      ],
+      "kind": "function",
+      "reason": "追加",
+      "line": 1791
+    },
+    {
+      "names": [
+        "clampLv"
+      ],
+      "kind": "function",
+      "reason": "追加",
+      "line": 1976
+    },
+    {
+      "names": [
+        "roundToSum"
+      ],
+      "kind": "function",
+      "reason": "追加",
+      "line": 2195
+    },
+    {
+      "names": [
+        "refineGen"
+      ],
+      "kind": "function",
+      "reason": "追加",
+      "line": 2369
+    },
+    {
+      "names": [
+        "isCoreRole"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 2434
+    },
+    {
+      "names": [
+        "fullGen"
+      ],
+      "kind": "function",
+      "reason": "追加",
+      "line": 2437
+    },
+    {
+      "names": [
+        "strictTotal"
+      ],
+      "kind": "function",
+      "reason": "一覧",
+      "line": 2508
+    },
+    {
+      "names": [
+        "bothGen"
+      ],
+      "kind": "function",
+      "reason": "追加",
+      "line": 2513
+    }
+  ],
+  "lines": 1277
+}

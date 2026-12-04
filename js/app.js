@@ -1,0 +1,120 @@
+/* 画面全体:データの読み込み、状態、タブの切り替え */
+(function () {
+  "use strict";
+  const PKO = window.PKO;
+  const S = PKO.state = {
+    box: [], cond: null, recipeLv: null, stock: {}, result: null,
+    db: [], ready: false
+  };
+  PKO.esc = PKS.esc;
+  PKO.$ = id => document.getElementById(id);
+  PKO.fmt = v => Math.round(v).toLocaleString("ja-JP");
+
+  // 短い知らせ(BOXの表示の部品があればトースト、なければBOXのメッセージ欄)
+  PKO.notify = function (msg) {
+    if (window.YK && YK.Toast) YK.Toast.show(msg, { ms: 6000 });
+    else { const el = PKO.$("boxV2Msg"); if (el) el.textContent = msg; }
+  };
+  PKO.saveBox = function () {
+    // 新しく足した個体(まだ候補かどうか決めていない)は、候補が上限未満なら候補に入れ、上限なら入れない
+    const f = PKO.fillNewCandidates(S.box, S.cond ? S.cond.candLimit : 200);
+    if (f.left) PKO.notify(`候補が上限(${S.cond ? S.cond.candLimit : 200}匹)に達しているため、追加した${f.left}匹は候補に入れていません(BOXの「候補」で選べます)`);
+    const ok = PKO.save("box", S.box);
+    PKO.emit("box");
+    return ok;
+  };
+  PKO.saveCond = function () {
+    PKO.save("cond", S.cond);
+    // 候補の上限を下げたら、超えた分(レベルの低い個体)を候補から外す
+    if (S.box && PKO.fillNewCandidates(S.box, S.cond.candLimit).trimmed) { PKO.save("box", S.box); PKO.emit("box"); }
+    PKO.emit("cond");
+  };
+  PKO.saveRecipeLv = function () { S.recipeLv.updatedAt = Date.now(); PKO.save("recipeLv", S.recipeLv); PKO.emit("recipeLv"); };
+  PKO.saveStock = function () { PKO.save("stock", S.stock); PKO.emit("stock"); };
+
+  // 簡単なイベント(ほかの画面へ変更を知らせる)
+  const listeners = {};
+  PKO.on = (name, fn) => { (listeners[name] = listeners[name] || []).push(fn); };
+  PKO.emit = name => { for (const fn of listeners[name] || []) { try { fn(); } catch (e) { console.warn(e); } } };
+
+  // タブ
+  PKO.showTab = function (name) {
+    document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+    document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("hidden", s.id !== "tab_" + name));
+    document.body.dataset.tab = name;   // BOXタブは、画面の下を v2 のバーで終わらせる(css)
+    const ui = PKO.load("ui", {}) || {};
+    ui.tab = name; PKO.save("ui", ui);
+  };
+
+  // ---- ホーム画面に追加・オフライン(Service Worker) ----
+  // 開発中(localhost)は、古いファイルが返って紛らわしいので登録しない。試すときは localStorage に pkopt_sw_dev=1 を入れる
+  const devHost = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  let swDev = false;
+  try { swDev = localStorage.getItem("pkopt_sw_dev") === "1"; } catch (e) { /* 何もしない */ }
+  PKO.swEnabled = "serviceWorker" in navigator && location.protocol !== "file:" && (!devHost || swDev);
+  if (PKO.swEnabled) navigator.serviceWorker.register("sw.js").catch(e => console.warn("Service Worker を登録できませんでした", e));
+
+  // 読み取りの部品を、通信なしでも使えるように保存する
+  const OCR_CACHE = "pkopt-ocr-2026-12-02e";   // sw.js の OCR_VERSION と同じ名前
+  PKO.ocrCacheStatus = async function () {
+    if (!("caches" in window)) return "この端末では保存できません";
+    try {
+      const c = await caches.open(OCR_CACHE);
+      const n = (await Promise.all(PKO.OCR_FILES.map(u => c.match(new URL(u, location.href).href, { ignoreSearch: true })))).filter(Boolean).length;
+      return n === PKO.OCR_FILES.length ? "読み取りの部品は保存済みです(通信なしでも読み取れます)" : n ? `読み取りの部品は一部だけ保存されています(${n}/${PKO.OCR_FILES.length})` : "";
+    } catch (e) { return ""; }
+  };
+  PKO.cacheOcrFiles = async function (el) {
+    if (!PKO.swEnabled) { el.textContent = "ホーム画面のアプリとして開いたとき(または公開したページ)で使えます"; return; }
+    el.textContent = "保存しています…(約13MB)";
+    const reg = await navigator.serviceWorker.ready;
+    const done = new Promise(ok => {
+      const h = ev => { if (ev.data && ev.data.type === "cache-ocr-done") { navigator.serviceWorker.removeEventListener("message", h); ok(ev.data); } };
+      navigator.serviceWorker.addEventListener("message", h);
+    });
+    reg.active.postMessage({ type: "cache-ocr", urls: PKO.OCR_FILES });
+    const r = await done;
+    el.textContent = r.ng ? `保存できなかったファイルがあります(${r.ng}件)。通信のよい場所でもう一度押してください` : await PKO.ocrCacheStatus();
+  };
+
+  async function init() {
+    document.querySelectorAll("#tabs button").forEach(b => b.addEventListener("click", () => PKO.showTab(b.dataset.tab)));
+    PKO.initMenu();
+    document.querySelectorAll(".engineVer").forEach(el => { el.textContent = PKO.ENGINE_VERSION; });
+
+    // 保存データ
+    const rawBox = PKO.load("box", []);
+    S.box = (Array.isArray(rawBox) ? rawBox : []).map(PKO.sanitizeEntry).filter(Boolean).slice(0, PKO.BOX_MAX);
+    S.cond = PKO.normalizeCond(PKO.load("cond", null));
+    // 候補の選択がまだない個体(初めて開いたとき・前の版のデータ)は、レベルの高い順に上限まで候補にする。前の版の「必ず入れる(+)」「外す(−)」はそのまま引き継ぐ
+    const f0 = PKO.fillNewCandidates(S.box, S.cond.candLimit);
+    if (f0.added || f0.left || f0.trimmed) PKO.save("box", S.box);
+    const rl = PKO.load("recipeLv", null);
+    S.recipeLv = Object.assign({ mode: "uniform", uniform: 30, levels: {}, updatedAt: 0 }, rl && typeof rl === "object" ? rl : {});
+    if (!S.recipeLv.levels || typeof S.recipeLv.levels !== "object") S.recipeLv.levels = {};
+    const st = PKO.load("stock", {});
+    S.stock = st && typeof st === "object" ? st : {};
+    S.result = PKO.load("result", null);
+
+    try {
+      const [p, e] = await Promise.all([
+        fetch("engine/pokemon_data.json").then(r => { if (!r.ok) throw new Error("pokemon_data.json " + r.status); return r.json(); }),
+        fetch("engine/energy_data.json").then(r => { if (!r.ok) throw new Error("energy_data.json " + r.status); return r.json(); })
+      ]);
+      ENERGY = e; buildEnergyIndexes();
+      pokemonDB = PKO.buildNitoDb(p, e);   // ポケモンのデータは、にとよんツールのもの(js/nito-db.js)
+      PKO.useNito(); PKO.useTeamRule();
+      S.db = pokemonDB; S.ready = true;
+    } catch (err) {
+      const el = PKO.$("loadError");
+      el.textContent = "データを読み込めませんでした(" + err.message + ")。ページを再読み込みしてください。";
+      el.classList.remove("hidden");
+      return;
+    }
+
+    PKO.initBox(); PKO.initBoxV2(); PKO.initOcr(); PKO.initConditions(); PKO.initRecipes(); PKO.initResult(); PKO.initScan();
+    const ui = PKO.load("ui", {}) || {};
+    PKO.showTab(ui.tab || (S.box.length ? "result" : "recipes"));
+  }
+  init();
+})();

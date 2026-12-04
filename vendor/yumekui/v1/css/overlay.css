@@ -1,0 +1,85 @@
+/* ダイアログ・シート・メニュー・ポップオーバー・トースト(js/overlay.js) */
+
+.yk-backdrop { position: absolute; inset: 0; background: var(--yk-backdrop); opacity: 0; transition: opacity 0.2s; }
+
+/* ダイアログ */
+.yk-dialog-wrap { position: fixed; inset: 0; z-index: 1300; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.yk-dialog {
+  position: relative; display: flex; flex-direction: column;
+  width: 100%; max-width: 480px; max-height: calc(100% - 32px);
+  background: var(--yk-paper); color: var(--yk-text);
+  border-radius: 6px; box-shadow: var(--yk-shadow);
+  opacity: 0; transform: scale(0.96); transition: opacity 0.18s, transform 0.18s;
+  outline: none;
+}
+.yk-dialog.is-small { max-width: 340px; }
+.yk-dialog-wrap.is-open .yk-backdrop, .yk-dialog-wrap.is-open .yk-dialog { opacity: 1; transform: none; }
+.yk-dialog-title { margin: 0; padding: 16px 20px 8px; font-size: 1.1rem; font-weight: 600; }
+.yk-dialog-body { flex: 1 1 auto; overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px 8px; font-size: 0.95rem; }
+.yk-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; padding: 8px; }
+
+/* 下から出るシート */
+.yk-sheet-wrap { position: fixed; inset: 0; z-index: 1200; }
+.yk-sheet-wrap .yk-backdrop { background: rgba(0, 0, 0, 0.2); }
+.yk-sheet-wrap.is-open .yk-backdrop { opacity: 1; }
+.yk-sheet {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  margin: 0 auto; max-width: 600px;
+  display: flex; flex-direction: column;
+  background: var(--yk-paper); color: var(--yk-text);
+  border-radius: 12px 12px 0 0; overflow: hidden;
+  box-shadow: 0 -2px 16px rgba(0, 0, 0, 0.2);
+  transition: height 0.225s cubic-bezier(0, 0, 0.2, 1), transform 0.225s cubic-bezier(0, 0, 0.2, 1), border-radius 0.2s;
+}
+.yk-sheet.is-full { border-radius: 0; }
+.yk-sheet-handle { flex: 0 0 32px; display: flex; align-items: center; justify-content: center; cursor: grab; touch-action: none; }
+.yk-sheet-handle > span { width: 36px; height: 4px; border-radius: 2px; background: var(--yk-line-strong); }
+.yk-sheet-content { flex: 1 1 auto; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding-bottom: 5rem; }
+/* 下の丸いボタンは中身の上に透けて重ねる */
+.yk-sheet-footer {
+  position: absolute; left: 0; right: 0; bottom: 0;
+  display: flex; align-items: center; justify-content: center; gap: 2rem;
+  padding: 0 0.5rem calc(1rem + env(safe-area-inset-bottom, 0px)); pointer-events: none;
+}
+.yk-sheet-footer > button {
+  pointer-events: auto; width: 44px; height: 44px;
+  background: color-mix(in srgb, var(--yk-paper) 92%, transparent);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3); color: var(--yk-muted);
+}
+.yk-sheet-footer > button:disabled { opacity: 0.5; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1); }
+.yk-sheet-footer > button.is-ok { color: var(--yk-primary); }
+.yk-sheet-footer > button.is-cancel { color: var(--yk-error); }
+
+/* ポップオーバーとメニュー */
+.yk-popover-layer { position: fixed; inset: 0; z-index: 1400; }
+.yk-popover {
+  position: absolute; max-width: calc(100vw - 16px); max-height: min(70vh, 480px); overflow-y: auto; overscroll-behavior: contain;
+  background: var(--yk-paper); color: var(--yk-text);
+  border-radius: 6px; box-shadow: var(--yk-shadow);
+  opacity: 0; transform: scale(0.95); transform-origin: top left; transition: opacity 0.12s, transform 0.12s;
+}
+.yk-popover-layer.is-open .yk-popover { opacity: 1; transform: none; }
+.yk-menu { display: flex; flex-direction: column; padding: 8px 0; min-width: 160px; }
+.yk-menu.is-grid { display: grid; min-width: 0; }
+.yk-menu-item {
+  display: flex; align-items: center; gap: 12px;
+  min-height: 44px; padding: 6px 16px; border: 0; background: transparent; text-align: left; font-size: 0.95rem;
+}
+.yk-menu-item .yk-icon { color: var(--yk-muted); width: 22px; height: 22px; }
+.yk-menu-item:focus-visible { background: var(--yk-hover); outline: none; }
+@media (hover: hover) { .yk-menu-item:hover { background: var(--yk-hover); } }
+.yk-menu-item.is-selected { background: var(--yk-primary-soft); }
+.yk-menu-item.is-danger, .yk-menu-item.is-danger .yk-icon { color: var(--yk-error); }
+.yk-menu-item.is-span { grid-column: span 2; }
+.yk-menu-divider { grid-column: 1 / -1; width: 100%; margin: 6px 0; border: 0; border-top: 1px solid var(--yk-line); }
+
+/* トースト */
+.yk-toast {
+  position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); z-index: 1500;
+  display: flex; align-items: center; gap: 8px;
+  max-width: calc(100vw - 32px); min-height: 44px; padding: 4px 8px 4px 16px;
+  background: #323232; color: #fff; border-radius: 4px; box-shadow: var(--yk-shadow); font-size: 0.9rem;
+  opacity: 0; transform: translate(-50%, 12px); transition: opacity 0.2s, transform 0.2s;
+}
+.yk-toast.is-open { opacity: 1; transform: translate(-50%, 0); }
+.yk-toast .yk-btn { color: #90caf9; min-width: 0; }

@@ -1,0 +1,25 @@
+[
+  {
+    "name": "P1 通常フィールド・カレー・備蓄なし",
+    "cond": { "mode": "normal", "favs": ["でんき", "あく", "ドラゴン"], "field": 0, "pot": 69, "e0": 100, "genre": "カレー",
+              "stockInput": "auto", "stock": 0, "stockMode": "all", "effort": "fast", "scope": "both" },
+    "recipeLv": { "mode": "uniform", "uniform": 30, "levels": {} },
+    "stock": {}
+  },
+  {
+    "name": "P2 シアン・サラダ・レシピLv個別(75は70扱い)・備蓄自動・キャンプ",
+    "cond": { "mode": "f_sian", "field": 60, "pot": 100, "e0": 120, "genre": "サラダ",
+              "stockInput": "auto", "stock": 120, "stockMode": "recipe", "camp": true, "carryPot": 20, "effort": "fast", "scope": "core" },
+    "recipeLv": { "mode": "each", "uniform": 40, "levels": { "とくせんリンゴサラダ": 55, "マメハムサラダ": 62, "あんみんトマトサラダ": 75 } },
+    "stock": {}
+  },
+  {
+    "name": "P3 ワカクサEX・デザート・備蓄手動・イベント・睡眠タップ",
+    "cond": { "mode": "wakakusa", "main": "でんき", "sub1": "ドラゴン", "sub2": "あく", "exBuff": "ing", "field": 30, "pot": 80, "genre": "デザート",
+              "stockInput": "manual", "sleepTap": true, "carryCC": 10, "effort": "fast", "scope": "all",
+              "events": { "on": true, "list": [ { "kind": "dishMult", "target": "all", "value": 1.5, "ing": "" },
+                                                 { "kind": "skillRate", "target": "spec:スキル", "value": 1.25, "ing": "" } ] } },
+    "recipeLv": { "mode": "uniform", "uniform": 45, "levels": {} },
+    "stock": { "とくせんリンゴ": 30, "モーモーミルク": 40, "あまいミツ": 25 }
+  }
+]
