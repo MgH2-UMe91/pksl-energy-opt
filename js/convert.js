@@ -95,6 +95,46 @@
   PKO.findPokemonByName = findPokemonByName;
   PKO.nameKey = nameKey;
 
+  // 食材の名前:ひらがなとカタカナ・全角と半角・空白の違いを無視して比べる
+  // (IVimporter・にとよんは「おいしいシッポ」「ふといながねぎ」、元ツールは「おいしいしっぽ」「ふといナガネギ」)
+  const ingKey = s => String(s || "").normalize("NFKC").replace(/\s+/g, "").replace(/[ぁ-ゖ]/g, c => String.fromCharCode(c.charCodeAt(0) + 0x60));
+  PKO.ingKey = ingKey;
+  // name を、list の中の同じ食材の書き方にそろえる。なければ ""
+  PKO.matchIng = function (name, list) {
+    const k = ingKey(name);
+    if (!k) return "";
+    for (const x of list || []) if (x && ingKey(x) === k) return x;
+    return "";
+  };
+  // 幻のポケモン(ミュウ・ダークライなど)の3枠の食材(mi)を、データの書き方にそろえる。選べない食材の枠は ""。どれもなければ null
+  PKO.normalizeMi = function (poke, names) {
+    if (!poke || !poke.mewIngredients) return null;
+    const mi = [0, 1, 2].map(k => PKO.matchIng(names[k], Object.keys(poke.mewIngredients[k] || {})));
+    return mi.some(Boolean) ? mi : null;
+  };
+  // ミュウ(オールマイティー)が選べるメインスキル12種。にとよんの VersatileCandidates と同じ順・同じ日本語名(にとよんの CSV もこの名前で読み書きする)。
+  // 個体の sk に入れる。元ツール(パパさんツール)の名前は「(ランダム)」が付かない(「エナジーチャージS」「ゆめのかけらゲットS」)
+  PKO.VERSATILE = ["エナジーチャージS (ランダム)", "エナジーチャージM", "ゆめのかけらゲットS (ランダム)", "食材ゲットS", "げんきチャージS", "げんきエールS", "げんきオールS", "料理チャンスS", "料理パワーアップS", "おてつだいサポートS", "ゆびをふる", "きのみバースト"];
+  const skKey = s => String(s || "").normalize("NFKC").replace(/\s+/g, "");
+  const RANDOM = "(ランダム)";
+  // 選んだスキルの名前 → 12種の名前(空白・全角半角の違いと、元ツールの「(ランダム)」なしも受け付ける)。当てはまらなければ ""
+  PKO.versatileOf = function (s) {
+    const k = skKey(s);
+    if (!k) return "";
+    return PKO.VERSATILE.find(v => skKey(v) === k || skKey(v).replace(RANDOM, "") === k) || "";
+  };
+  // 元ツール用の名前(パパさん用JSON)
+  PKO.papaSkillName = s => { const v = PKO.versatileOf(s); return v ? v.replace(/\s*\(ランダム\)$/, "") : s; };
+  // メインスキルを個体ごとに選ぶ種族(ミュウ)か
+  PKO.isVersatilePoke = poke => !!poke && (poke.nitoSkill === "Versatile" || !!poke.mewSkills);
+
+  // 1匹の3枠の食材名(データの書き方)。幻のポケモンは mi、ほかは pat から
+  PKO.entryIngs = function (e, poke) {
+    poke = poke || {};
+    if (poke.mewIngredients && e.mi && e.mi.some(Boolean)) return [0, 1, 2].map(k => e.mi[k] || "");
+    return e.pat.split("").map(c => ({ a: poke.ingredientA, b: poke.ingredientB, c: poke.ingredientC }[c] || ""));
+  };
+
   // CSV → 個体の配列(まだBOXには入れない)。返り値 { entries, notes, error }
   PKO.csvToEntries = function (text, db) {
     const first = text.split(/\r?\n/)[0] || "";
@@ -112,18 +152,20 @@
       const name = g("ポケモン");
       const poke = name ? findPokemonByName(db, name) : null;
       if (!poke) { if (name) unknownNames.push(name); return; }
+      const same = (a, b) => !!b && PKO.ingKey(a) === PKO.ingKey(b);
       const pickSlot = (ing, allowC) => {
         if (!ing) return "a";
-        if (ing === poke.ingredientA) return "a";
-        if (ing === poke.ingredientB) return "b";
-        if (allowC && ing === poke.ingredientC) return "c";
+        if (same(ing, poke.ingredientA)) return "a";
+        if (same(ing, poke.ingredientB)) return "b";
+        if (allowC && same(ing, poke.ingredientC)) return "c";
         ingMiss++; return "a";
       };
       // 幻のポケモン(ミュウ・ダークライなど):1〜3枠目の食材を選ぶ(mi)。データは js/nito-db.js の mewIngredients
       let mi = null;
       if (poke.mewIngredients) {
-        mi = ["食材1", "食材2", "食材3"].map((h, k) => { const n = g(h); return n && poke.mewIngredients[k] && poke.mewIngredients[k][n] != null ? n : ""; });
-        if (!mi.some(Boolean)) mi = null;
+        const names = ["食材1", "食材2", "食材3"].map(g);
+        mi = PKO.normalizeMi(poke, names);
+        if (mi) names.forEach((n, k) => { if (n && !mi[k]) ingMiss++; });
       }
       const pat = mi ? "aaa" : "a" + pickSlot(g("食材2"), false) + pickSlot(g("食材3"), true);
       const nat = g("せいかく");
@@ -138,6 +180,8 @@
       const raw = { p: poke.name, lv: g("レベル"), sl: g("スキルレベル") || 6, pat, nu, nd, subs, label: g("ニックネーム"),
         sp: spText === "" ? null : Number(spText), nature: PKO.NATURE_EFFECT[nat] ? nat : null, subsRaw, src: "csv", updatedAt: now - ri };
       if (mi) raw.mi = mi;
+      // ミュウ:メインスキル列に、選んだスキル(12種)があれば入れる。「オールマイティー」や空欄は未選択のまま
+      if (PKO.isVersatilePoke(poke)) { const sk = PKO.versatileOf(g("メインスキル")); if (sk) raw.sk = sk; }
       const e = PKO.sanitizeEntry(raw);
       if (e) entries.push(e);
     });
@@ -204,7 +248,7 @@
   // パパさんツール用:追加項目を消して、SP上位200匹に絞る
   PKO.toPapaEntry = function (e) {
     const o = { id: e.id, label: e.label, p: e.p, lv: e.lv, pat: e.pat, nu: e.nu, nd: e.nd, subs: e.subs.slice(), sl: e.sl };
-    if (e.sk) o.sk = e.sk;
+    if (e.sk) o.sk = PKO.papaSkillName(e.sk);
     if (e.mi) o.mi = e.mi.slice();
     return o;
   };
@@ -218,10 +262,10 @@
     const lines = [CSV_HEADER.join(",")];
     for (const e of box) {
       const poke = db.find(p => p.name === e.p) || {};
-      const ing = c => ({ a: poke.ingredientA, b: poke.ingredientB, c: poke.ingredientC }[c] || "");
+      const ings = PKO.entryIngs(e, poke);
       const subs = e.subs.map((s, i) => (e.subsRaw && PKO.subToShort(e.subsRaw[i]) === s && e.subsRaw[i]) ? e.subsRaw[i] : PKO.subToFormal(s));
       const nat = (e.nature && (() => { const r = PKO.natureToNuNd(e.nature); return r.nu === e.nu && r.nd === e.nd; })()) ? e.nature : PKO.nuNdToNature(e.nu, e.nd);
-      lines.push([e.label, e.p, e.lv, e.sl, ing("a"), ing(e.pat[1]), ing(e.pat[2]), poke.skillType || "", nat, "", ...subs, "", "", "", e.sp ?? ""].map(q).join(","));
+      lines.push([e.label, e.p, e.lv, e.sl, ...ings, PKO.isVersatilePoke(poke) ? PKO.versatileOf(e.sk) : (poke.skillType || ""), nat, "", ...subs, "", "", "", e.sp ?? ""].map(q).join(","));
     }
     return lines.join("\r\n") + "\r\n";
   };

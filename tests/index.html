@@ -246,6 +246,57 @@ async function testConvert(box) {
   const norm = list => list.map(x => { const o = Object.assign({}, x); delete o.id; delete o.updatedAt; return o; });
   check("CSV:書き出し → 取り込みで同じ", deepEq(norm(d.box), norm(c.box)), JSON.stringify(norm(d.box)) + "\n" + JSON.stringify(norm(c.box)));
   check("同じ内容はスキップ(元ツールの sameContent)", PKO.importText(c.box, csv, db).added === 0);
+
+  // 幻のポケモン(ミュウ・ダークライ)の3枠の食材(mi)と、かなの書き方の違い(IVimporter は「おいしいシッポ」「ふといながねぎ」)
+  const mew = db.find(p => p.name === "ミュウ"), dark = db.find(p => p.name === "ダークライ");
+  const negi = db.find(p => p.ingredientB === "ふといナガネギ");
+  const csvM = [
+    "ニックネーム,ポケモン,レベル,スキルレベル,食材1,食材2,食材3,メインスキル,せいかく,まっしろミント,Lv10,Lv25,Lv50,Lv70,Lv80,一緒に眠った時間,色違い,お気に入り",
+    ",ミュウ,60,6,とくせんエッグ,げきからハーブ,おいしいシッポ,,きまぐれ,0,スキル確率アップM,最大所持数アップM,,,,200,0,",
+    ",ダークライ,50,7,マメミート,モーモーミルク,,ナイトメア (エナジーチャージM),てれや,0,最大所持数アップL,おてつだいスピードS,睡眠EXPボーナス,,,2000,0,",
+    `,${negi.name},30,3,${negi.ingredientA},ふといながねぎ,${negi.ingredientA},,まじめ,0,,,,,,,0,`
+  ].join("\r\n");
+  const m = PKO.importText([], csvM, db);
+  const [m0, m1, m2] = m.box;
+  check("CSV:ミュウの3枠(「おいしいシッポ」も「おいしいしっぽ」として通る)", m0 && deepEq(m0.mi, ["とくせんエッグ", "げきからハーブ", "おいしいしっぽ"]) && m0.pat === "aaa", JSON.stringify(m0 && m0.mi));
+  check("CSV:ダークライの3枠(Lv50 なので3枠目は空)", m1 && deepEq(m1.mi, ["マメミート", "モーモーミルク", ""]), JSON.stringify(m1 && m1.mi));
+  check(`CSV:「ふといながねぎ」も ${negi.name} の2枠目(b)になる・合わない食材の注意は出ない`, m2 && m2.pat === "aba" && !/合わない/.test(m.message), m.message + " " + JSON.stringify(m2));
+  check("詳細画面に出す3枠は mi から(ミュウ・ダークライ)", deepEq(PKO.entryIngs(m0, mew), m0.mi) && deepEq(PKO.entryIngs(m1, dark), m1.mi) && deepEq(PKO.entryIngs(m2, negi), [negi.ingredientA, "ふといナガネギ", negi.ingredientA]));
+  check("詳細画面で選び直した食材(カタログの書き方)が mi に入る", deepEq(PKO.normalizeMi(mew, ["ふといながねぎ", "げきからハーブ", "おいしいシッポ"]), ["ふといナガネギ", "げきからハーブ", "おいしいしっぽ"]) && PKO.normalizeMi(negi, ["a", "b", "c"]) === null);
+  const ivM = PKO.nitoIv(mew, m0), ivD = PKO.nitoIv(dark, m1);
+  check("計算に渡す3枠(にとよんの食材名)", [0, 1, 2].every(k => PKO.nitoIngEn(m0.mi[k])) && [0, 1].every(k => PKO.nitoIngEn(m1.mi[k])) && !!ivM && !!ivD);
+  const csvM2 = PKO.exportCsv(m.box, db);
+  const mLines = csvM2.split("\r\n");
+  check("CSVの書き出しは mi の3枠", mLines[1].includes(",とくせんエッグ,げきからハーブ,おいしいしっぽ,") && mLines[2].includes(",マメミート,モーモーミルク,,"), mLines.slice(1, 3).join("\n"));
+  check("CSV:書き出し → 取り込みで同じ(幻のポケモン)", deepEq(norm(PKO.importText([], csvM2, db).box), norm(m.box)));
+  // 実際の54件で食い違っていた枠(メガニウムの3枠目=C、カモネギの2・3枠目=A)。ニックネームは入れない
+  const meg = db.find(p => p.name === "メガニウム"), kamo = db.find(p => p.name === "カモネギ");
+  const csvN = [csvM.split("\r\n")[0],
+    `,メガニウム,60,3,${meg.ingredientA},${meg.ingredientB},ふといながねぎ,,まじめ,0,,,,,,,0,`,
+    ",カモネギ,60,3,ふといながねぎ,ふといながねぎ,ふといながねぎ,,まじめ,0,,,,,,,0,"].join("\r\n");
+  const n2 = PKO.importText([], csvN, db);
+  check("CSV:メガニウムの3枠目(C)・カモネギの2・3枠目(A)も「ふといながねぎ」で合う", n2.box[0] && n2.box[0].pat === "abc" && meg.ingredientC === "ふといナガネギ" && n2.box[1] && n2.box[1].pat === "aaa" && kamo.ingredientA === "ふといナガネギ" && !/合わない/.test(n2.message), n2.message + " " + JSON.stringify(n2.box.map(x => x.pat)));
+  // ミュウの選んだメインスキル(にとよんの VersatileCandidates の12種。個体の sk)
+  const csvSk = [csvM.split("\r\n")[0],
+    ",ミュウ,60,6,とくせんエッグ,げきからハーブ,,料理チャンスS,きまぐれ,0,,,,,,0,0,",
+    ",ミュウ,60,6,とくせんエッグ,げきからハーブ,,オールマイティー,きまぐれ,0,,,,,,0,0,",
+    ",ミュウ,61,6,とくせんエッグ,げきからハーブ,,エナジーチャージS(ランダム),きまぐれ,0,,,,,,0,0,",
+    ",カメックス,60,6,,,,ゆびをふる,きまぐれ,0,,,,,,0,0,"].join("\r\n");
+  const k2 = PKO.importText([], csvSk, db).box;
+  check("CSV:ミュウのメインスキル列の12種を sk に入れる(「オールマイティー」は未選択・ミュウ以外は読まない)", deepEq(k2.map(x => x.sk || ""), ["料理チャンスS", "", "エナジーチャージS (ランダム)", ""]), JSON.stringify(k2.map(x => x.sk)));
+  const kLines = PKO.exportCsv(k2, db).split("\r\n");
+  const skCol = l => PKO.parseCsv(l, ",")[0][7];
+  check("CSVの書き出し:ミュウは選んだスキル、未選択は空欄(「オールマイティー」は書かない)", deepEq(kLines.slice(1, 5).map(skCol), ["料理チャンスS", "", "エナジーチャージS (ランダム)", db.find(p => p.name === "カメックス").skillType]), kLines.slice(1, 5).map(skCol).join(" / "));
+  check("CSV:書き出し → 取り込みで sk も同じ", deepEq(norm(PKO.importText([], PKO.exportCsv(k2, db), db).box), norm(k2)));
+  check("パパさん用JSONの sk は元ツールの名前(「(ランダム)」なし)", PKO.toPapaEntry(k2[2]).sk === "エナジーチャージS" && PKO.toPapaEntry(k2[0]).sk === "料理チャンスS");
+  const setSk = PKO.buildSettings({ field: 0 }, {}, {}, { TYPE_NAMES, ING_NAMES });
+  const prepSk = sk => PKO.nitoPrep(PKO.sanitizeEntry({ p: "ミュウ", lv: 60, sl: 6, pat: "aaa", nu: "other", nd: "other", subs: [], sk }), setSk);
+  const pk = [prepSk("料理チャンスS"), prepSk("エナジーチャージS"), prepSk("エナジーチャージS (ランダム)"), prepSk("")];
+  check("計算:ミュウは選んだスキルで計算する(元ツールの「エナジーチャージS」も同じ。未選択はにとよんと同じ「ゆびをふる」)", pk[0].nito.skill === "Tasty Chance S" && pk[1].nito.skill === "Charge Strength S (Random)" && pk[2].nito.skill === "Charge Strength S (Random)" && pk[3].nito.skill === "Metronome", pk.map(x => x.nito.skill).join(" / "));
+  const pm = prepSk("ゆびをふる");
+  check("計算:未選択のミュウは「ゆびをふる」を選んだのと同じ値", pm.nito.skill === "Metronome" && pk[3].kind === pm.kind && pk[3].val === pm.val && pk[3].skillRate === pm.skillRate, JSON.stringify([pk[3].kind, pk[3].val, pm.kind, pm.val]));
+  check("パパさん用JSONにも mi が入る", deepEq(PKO.toPapaEntry(m0).mi, m0.mi));
+  check("スクショの読み取り:「おいしいシッポ」「ふといながねぎ」でも食材の並びが合う", PKO.patFromIngredients([negi.ingredientA, "ふといながねぎ", negi.ingredientA], negi).ok);
 }
 
 function testCandidates() {

@@ -57,7 +57,10 @@
   const pokeOf = name => S().db.find(p => p.name === name) || {};
   function toYk(e, i) {
     const poke = pokeOf(e.p);
-    const ingOf = c => ({ a: poke.ingredientA, b: poke.ingredientB, c: poke.ingredientC }[c] || "");
+    const yk = ykName(e.p);
+    // 食材はカタログの書き方にそろえる(幻のポケモンは mi の3枠)
+    const ykIngs = YK.Dex.ingsOf(yk);
+    const ing = PKO.entryIngs(e, poke).map(n => PKO.matchIng(n, ykIngs) || n);
     const sub = e.subs.map((s, k) => {
       const raw = e.subsRaw && e.subsRaw[k];
       if (raw && SUBSKILLS.includes(raw) && PKO.subToShort(raw) === s) return raw;
@@ -65,9 +68,9 @@
       return SUBSKILLS.includes(f) ? f : "";
     });
     return {
-      id: num(e.id), name: ykName(e.p), nickname: e.label === `${e.p} Lv${e.lv}` ? "" : e.label,
+      id: num(e.id), name: yk, nickname: e.label === `${e.p} Lv${e.lv}` ? "" : e.label,
       level: e.lv, shiny: !!e.shiny, fav: Array.isArray(e.fav) ? e.fav.slice() : [],
-      ing: e.pat.split("").map(ingOf), sub, nature: e.nature || "", skillLv: e.sl, added: i + 1,
+      ing, sub, nature: e.nature || "", skillLv: e.sl, added: i + 1,
       sp: e.sp, pin: e.pin
     };
   }
@@ -77,12 +80,17 @@
     const eng = engineName(it.name);
     if (!eng) return { error: `「${it.name}」はポケモンのデータ(にとよんツール)にないため、計算できません。元に戻しました` };
     const poke = pokeOf(eng);
-    const slot = (ing, i) => ing === poke.ingredientA ? "a" : ing === poke.ingredientB ? "b" : (i === 2 && ing === poke.ingredientC) ? "c" : "a";
+    const same = (a, b) => !!b && PKO.ingKey(a) === PKO.ingKey(b);
+    const slot = (ing, i) => same(ing, poke.ingredientA) ? "a" : same(ing, poke.ingredientB) ? "b" : (i === 2 && same(ing, poke.ingredientC)) ? "c" : "a";
+    // 幻のポケモン(ミュウ・ダークライなど)は、3枠の食材を mi に入れる(pat は "aaa")
+    const mi = PKO.normalizeMi(poke, it.ing || []);
     const nature = PKO.NATURE_EFFECT[it.nature] ? it.nature : null;
     const nn = nature ? PKO.natureToNuNd(nature) : { nu: base ? base.nu : "other", nd: base ? base.nd : "other" };
     const raw = Object.assign({}, base || {}, {
       p: eng, label: it.nickname || "", lv: it.level, sl: it.skillLv,
-      pat: "a" + slot(it.ing[1], 1) + slot(it.ing[2], 2),
+      pat: mi ? "aaa" : "a" + slot(it.ing[1], 1) + slot(it.ing[2], 2), mi: mi || undefined,
+      // ミュウの選んだメインスキル(sk)は詳細画面の選択欄(decorateDetail)で直接変える。ミュウ以外に変えたら消す
+      sk: PKO.isVersatilePoke(poke) && base ? base.sk : undefined,
       subs: it.sub.map(s => PKO.subToShort(s)), subsRaw: it.sub.map(s => s || ""),
       nature, nu: nn.nu, nd: nn.nd, shiny: !!it.shiny, fav: it.fav || [],
       src: base ? base.src : "manual", updatedAt: Date.now()
@@ -218,7 +226,55 @@
     if (mid === "more") PKO.openBoxEdit(cur);
   }
 
+  /* ---------- 詳細画面:ミュウの選んだメインスキル ----------
+   * カタログの詳細画面にはメインスキルを選ぶ欄がないので、部品は変えずに、開いている間だけ「スキルLv」の行へ選択欄を足す。
+   * 選んだ値はアプリの個体の sk に直接入れる(カタログの個体には持たせない。fromYk は base の sk を引き継ぐ) */
+  let detailId = null, detailObs = null;
+  function decorateDetail() {
+    const name = document.querySelector(".yk-detail-sheet .yk-detail-skill-name");
+    if (!name || detailId == null) return;
+    const appId = appIdOf.get(detailId);
+    const e = S().box.find(x => x.id === appId);
+    const wrap = name.parentElement;
+    let box = wrap.querySelector(".pko-mew-skill");
+    if (!e || !PKO.isVersatilePoke(pokeOf(e.p))) { if (box) box.remove(); return; }
+    const cur = PKO.versatileOf(e.sk);
+    if (box && box.dataset.for === String(appId)) { const sel = box.querySelector("select"); if (sel.value !== cur) sel.value = cur; return; }
+    if (box) box.remove();
+    box = document.createElement("span");
+    box.className = "pko-mew-skill"; box.dataset.for = appId; box.dataset.noSwipe = "";
+    box.innerHTML = `<select aria-label="ミュウが選んだメインスキル"><option value="">未選択(ゆびをふるで計算)</option>${PKO.VERSATILE.map(v => `<option value="${PKS.esc(v)}">${PKS.esc(v)}</option>`).join("")}</select>
+      <small>選んだスキルで計算します(スクショからは読めません)</small>`;
+    const sel = box.querySelector("select");
+    sel.value = cur;
+    sel.addEventListener("change", () => {
+      const t = S().box.find(x => x.id === appId);
+      if (!t) return;
+      if (sel.value) t.sk = sel.value; else delete t.sk;
+      t.updatedAt = Date.now();
+      PKO.saveBox();
+    });
+    wrap.append(box);
+  }
+  function hookDetail() {
+    if (YK.BoxDetail.pkoHooked) return;
+    const orig = YK.BoxDetail.open;
+    YK.BoxDetail.open = opts => {
+      if (opts.mode === "add") return orig(opts);
+      detailId = opts.id;
+      const r = orig(Object.assign({}, opts, {
+        onMove: id => { detailId = id; if (opts.onMove) opts.onMove(id); decorateDetail(); },
+        onClose: () => { detailId = null; if (detailObs) { detailObs.disconnect(); detailObs = null; } if (opts.onClose) opts.onClose(); }
+      }));
+      if (!detailObs) { detailObs = new MutationObserver(decorateDetail); detailObs.observe(document.body, { childList: true, subtree: true }); }
+      decorateDetail();
+      return r;
+    };
+    YK.BoxDetail.pkoHooked = true;
+  }
+
   function create() {
+    hookDetail();
     // 並べ替えに「SP」を足す(カタログの部品は変えず、このアプリの中だけで足す)
     if (!YK.BoxModel.SORTS.some(x => x.value === "sp")) {
       YK.BoxModel.SORTS.unshift({ value: "sp", label: "SP" });

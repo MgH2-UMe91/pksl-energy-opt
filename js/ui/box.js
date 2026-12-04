@@ -64,6 +64,9 @@
       const subsRaw = subs.map((s, i) => (e.subsRaw && PKO.subToShort(e.subsRaw[i]) === s) ? e.subsRaw[i] : PKO.subToFormal(s));
       const raw = Object.assign({}, e, {
         p: f.p.value, label: f.label.value.trim(), lv: f.lv.value, sl: f.sl.value, sp: f.sp.value === "" ? null : f.sp.value,
+        // 幻のポケモンの3枠の食材(mi)は、ポケモンを変えたら消す(ここでは選べないので、BOXの詳細画面で選び直す)
+        mi: f.p.value === e.p ? e.mi : undefined,
+        sk: f.p.value === e.p ? e.sk : undefined,   // ミュウの選んだメインスキルも同じ
         pat: f.pat.value, nature: f.nature.value || null, nu: f.nu.value, nd: f.nd.value, subs, subsRaw,
         src: isNew ? "manual" : e.src, updatedAt: Date.now()
       });

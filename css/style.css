@@ -221,6 +221,10 @@ dialog.card-dlg { padding: 0 14px 14px; }
 #boxV2 .pko-selrow .yk-btn { font-size: 13px; }
 #boxV2 .pko-sel-btn .yk-icon { color: var(--yk-primary); }
 #boxV2 .pko-sel-btn.is-on { box-shadow: var(--yk-pill-shadow), inset 0 0 0 2px var(--yk-primary); }
+/* 詳細画面に足す、ミュウの選んだメインスキルの選択欄(js/ui/box-v2.js の decorateDetail) */
+.pko-mew-skill { display: flex; flex-direction: column; gap: 2px; flex-basis: 100%; margin-top: 6px; }
+.pko-mew-skill select { font: inherit; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--yk-line, var(--line, #ccc)); background: var(--yk-surface, transparent); color: inherit; max-width: 100%; }
+.pko-mew-skill small { font-size: 11px; color: var(--yk-muted, var(--dim)); }
 #boxV2.is-selecting .yk-box-cell.pko-cand .yk-box-main { box-shadow: none; }
 #boxV2 .yk-box-select-btn { display: none !important; }   /* カタログの「選択」は使わない(右下は「候補」) */
 /* 書き出しのカード:3つのボタンを縦に並べる */

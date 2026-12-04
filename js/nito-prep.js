@@ -167,7 +167,11 @@
 
     // スキル
     let skill = pokemon.nitoSkill;
-    if (saved.sk) skill = skillEnOf(saved.sk) || skill;   // ミュウ:選んだスキル
+    // ミュウ:選んだスキル(12種。元ツールの「エナジーチャージS」は、にとよんと同じ「エナジーチャージS (ランダム)」として読む)。
+    // にとよんと同じく、選んだスキルの効果を、スキルレベルとそのスキルの上限の小さいほうで使う。発動確率はミュウの値のまま
+    if (saved.sk) skill = skillEnOf((PKO.versatileOf && PKO.versatileOf(saved.sk)) || saved.sk) || skill;
+    // 未選択のミュウは、にとよんと同じ「ゆびをふる」(PokemonIv の versatileSkill の既定値 "Metronome")
+    if (skill === "Versatile") skill = "Metronome";
     const maxLv = Math.min(7, N.getMaxSkillLevel(skill));
     const Lraw = Math.min(7, Math.max(1, Math.round(Number(saved.sl)) || 6));
     const L = Math.max(1, Math.min(maxLv, Lraw + m.lvPlus));

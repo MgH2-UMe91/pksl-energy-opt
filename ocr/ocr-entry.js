@@ -36,9 +36,11 @@
   // 食材の名前の並び → pat(aab など)
   PKO.patFromIngredients = function (ing, p) {
     if (!p || !ing || !ing[0]) return { pat: "aab", ok: false };
-    const s2 = ing[1] === p.ingredientA ? "a" : ing[1] === p.ingredientB ? "b" : null;
-    const s3 = ing[2] === p.ingredientA ? "a" : ing[2] === p.ingredientB ? "b" : ing[2] === p.ingredientC ? "c" : null;
-    if (ing[0] !== p.ingredientA || !s2 || !s3) return { pat: "a" + (s2 || "a") + (s3 || "b"), ok: false };
+    // 読み取りの辞書は「おいしいシッポ」「ふといながねぎ」、データは「おいしいしっぽ」「ふといナガネギ」なので、かなの違いを無視して比べる
+    const eq = (a, b) => !!b && PKO.ingKey(a) === PKO.ingKey(b);
+    const s2 = eq(ing[1], p.ingredientA) ? "a" : eq(ing[1], p.ingredientB) ? "b" : null;
+    const s3 = eq(ing[2], p.ingredientA) ? "a" : eq(ing[2], p.ingredientB) ? "b" : eq(ing[2], p.ingredientC) ? "c" : null;
+    if (!eq(ing[0], p.ingredientA) || !s2 || !s3) return { pat: "a" + (s2 || "a") + (s3 || "b"), ok: false };
     return { pat: "a" + s2 + s3, ok: true };
   };
 
