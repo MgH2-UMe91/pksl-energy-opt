@@ -161,7 +161,7 @@ td.short { color: var(--ng); font-weight: 700; }
 .rlv .rlvE { font-size: 12px; color: var(--dim); white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; }
 .rlvhead { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .rlvhead h2 { margin-top: 0; }
-.rlvadd { flex: none; width: 56px; cursor: pointer; }
+.rlvadd { flex: none; width: 112px; cursor: pointer; }
 .rlvadd:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); border: 0; }
 .subtabs { display: flex; gap: 4px; margin: 4px 0 10px; border-bottom: 2px solid var(--line); }
