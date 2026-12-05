@@ -147,7 +147,7 @@
     if (t.dataset.k) {
       const k = t.dataset.k;
       c[k] = t.type === "number" ? (t.value === "" ? "" : Number(t.value)) : t.value;
-      if (k === "candLimit") c[k] = Math.min(PKO.PAPA_MAX, Math.max(5, Math.round(Number(t.value) || 200)));
+      if (k === "candLimit") { c[k] = Math.min(PKO.PAPA_MAX, Math.max(5, Math.round(Number(t.value) || 200))); t.value = c[k]; }   // 範囲外の数は、収めた値を欄にも見せる
       rerender = ["mode", "stockInput"].includes(k);
     } else if (t.dataset.fav !== undefined) {
       c.favs = [...document.querySelectorAll("#condHost [data-fav]:checked")].map(x => x.value);
