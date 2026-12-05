@@ -64,11 +64,9 @@ const Stage3 = (() => {
     const hd = Screens.parseRecipeHeader("レシピ サラダ 容量 81個\nカビゴン 総エナジー 317,707");
     check("料理一覧の上部:容量81・サラダ・総エナジー317,707", hd.pot === 81 && hd.genre === "サラダ" && hd.total === 317707);
     check("ホーム画面:時刻「21:37」「9:05」、総エナジー", Screens.clockFrom("21:37 ...") === "21:37" && Screens.clockFrom("9:05") === "09:05" && Screens.totalFrom("総エナジー 1,234,567") === 1234567);
-    const pt = Screens.parseText("とくせんリンゴ 68\nとくせんリンゴカレー Lv.55\nよくわからない", ING_NAMES, R.map(x => x.jp));
     const tn = Screens.timeFromName("Screenshot_20261202-103241.png"), tn2 = Screens.timeFromName("Screenshot_2026-12-02-07-05-09.png");
     check("ファイル名の日時:Android の「Screenshot_20261202-103241」→ 2026-12-02 10:32。iPhone の「IMG_2850」からは作らない",
       tn && tn.date === "2026-12-02" && tn.time === "10:32" && tn2 && tn2.time === "07:05" && Screens.timeFromName("IMG_2850.png") === null && Screens.timeFromName("IMG_2031.PNG") === null);
-    check("文字で入力:食材と料理を見分ける", pt.stock["とくせんリンゴ"] === 68 && pt.recipes["とくせんリンゴカレー"] === 55 && pt.bad.length === 1);
 
     section("14. 位置の検出(合成した画像:元ツールの寸法の札と丸)");
     const synth = (fade) => {

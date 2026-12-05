@@ -504,22 +504,6 @@ const Screens = (() => {
     return { levels: out, pot, genre: genre === "?" ? null : genre, total, conflicts };
   }
 
-  // 文字で入力:「料理名 レベル」「食材名 個数」を1行ずつ(元ツールの parseTextImport と同じ形)
-  function parseText(text, ings, recipeNames) {
-    const stock = {}, recipes = {}, bad = [];
-    for (const raw of String(text || "").split(/\r?\n/)) {
-      const line = raw.trim();
-      if (!line) continue;
-      const m = line.normalize("NFKC").match(/^(.+?)[\s,:=\t]*(?:[Ll][Vv]\.?)?\s*[xX×]?\s*(\d+)\s*(?:個|こ)?$/);
-      if (!m) { bad.push(line); continue; }
-      const bi = bestMatch(m[1], ings), br = bestMatch(m[1], recipeNames), n = parseInt(m[2], 10);
-      if (br && (!bi || br.score >= bi.score)) recipes[br.name] = n;
-      else if (bi) stock[bi.name] = n;
-      else bad.push(line);
-    }
-    return { stock, recipes, bad };
-  }
-
   return { loadPixels, blobs, listBottom, recipeBand, cropCanvas, detectRecipeCards, detectBagCells, readRecipeScreen, readBagScreen, readHomeScreen, guessKind,
-    identifyRecipe, expectedEnergy, bestMatch, looseMatch, timeFromName, parseRecipeHeader, totalFrom, clockFrom, mergeBag, mergeRecipes, parseText, isLvTag, isCream };
+    identifyRecipe, expectedEnergy, bestMatch, looseMatch, timeFromName, parseRecipeHeader, totalFrom, clockFrom, mergeBag, mergeRecipes, isLvTag, isCream };
 })();

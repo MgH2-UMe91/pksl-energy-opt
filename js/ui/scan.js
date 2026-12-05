@@ -29,7 +29,6 @@
     let h = `<div class="panel"><h2>食材の画面から備蓄を読む</h2>
       <p class="note">バッグ → 食材 の画面のスクショを選びます(上とスクロール後の2枚など)。食材名でまとめ、写っていない食材は0個とします。名前と個数の両方が写っているマスだけ使います。</p>
       <input type="file" id="bagFile" accept="image/*" multiple>
-      <details class="fold" style="margin-top:6px;"><summary>文字で入力する</summary><div class="inner"><textarea id="bagText" placeholder="1行に「食材名 個数」(例:とくせんリンゴ 68)"></textarea><button type="button" class="btn small" id="bagTextGo">この文字を読み込む</button></div></details>
       <div class="msg" id="bagMsg"></div>`;
     if (bag) {
       const ings = ING_NAMES;
@@ -83,13 +82,7 @@
       }
     });
     $("scanBagHost").addEventListener("click", async ev => {
-      if (ev.target.id === "bagTextGo") {
-        await PKO.loadOcr();
-        const r = Screens.parseText($("bagText").value, ING_NAMES, RECIPES.map(x => x.jp));
-        const items = Object.entries(r.stock).map(([ing, count]) => ({ ing, count, score: 1 }));
-        setBag([{ items, found: items.length }]);
-        if (r.bad.length) say($("bagMsg"), `読めなかった行:${r.bad.join(" / ")}`, false);
-      } else if (ev.target.id === "bagApply") {
+      if (ev.target.id === "bagApply") {
         S().stock = Object.assign({}, bag.stock);
         S().cond.stockInput = "manual";
         PKO.saveStock(); PKO.saveCond();
