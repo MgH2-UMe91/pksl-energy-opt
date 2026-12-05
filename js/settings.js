@@ -29,6 +29,8 @@
     out.wake = Object.assign(d.wake, o.wake || {});
     if (!Array.isArray(out.wake.days) || out.wake.days.length !== 7) out.wake.days = d.wake.days.slice();
     if (!Array.isArray(out.favs)) out.favs = [];
+    // 候補の上限は 5〜200匹(元ツールの保存上限 PAPA_MAX まで)。保存済みの値が外れていたら収める
+    { const cap = PKO.PAPA_MAX || 200, n = Math.round(Number(out.candLimit) || 200); out.candLimit = Math.min(cap, Math.max(5, n)); }
     // 時刻の項目がない古い保存データは、元ツールと同じ並び(起床の1・7・13時間後、15.5時間後に就寝)にする
     const wm = clockMin(out.wake.mode === "perDay" ? out.wake.days[PKO.repWakeDay(out.wake)] : out.wake.same);
     if (!Array.isArray(o.meals) || o.meals.length !== 3 || o.meals.some(x => clockMin(x) == null)) out.meals = PKO.MEAL_T.map(h => clockStr((wm ?? 420) + h * 60));

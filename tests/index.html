@@ -389,6 +389,7 @@ function testRecipeAvg() {
   check("書き出し:条件・レシピLv・備蓄・表示だけを入れ、BOX・結果は入れない", obj.app === "hensei-navi" && obj.kind === "settings" && !("box" in obj) && !("result" in obj) && obj.theme === "dark" && obj.cond.ccBase === 30);
   check("ファイル名:hensei-navi_settings_日付.json", PKO.settingsBackupName(new Date(2026, 11, 3)) === "hensei-navi_settings_20261203.json");
   const back = PKO.parseSettingsBackup(String.fromCharCode(0xFEFF) + json);
+  check("候補の上限:5〜200に収める(250→200・2→5・空→200)", PKO.normalizeCond({ candLimit: 250 }).candLimit === 200 && PKO.normalizeCond({ candLimit: 2 }).candLimit === 5 && PKO.normalizeCond({ candLimit: "" }).candLimit === 200 && PKO.normalizeCond({}).candLimit === 200 && PKO.normalizeCond({ candLimit: "abc" }).candLimit === 200);
   check("読み込み:書き出したものが戻る(空欄のレベルは捨てる・備蓄の空欄は残す)", back.ok && back.data.cond.bed === "23:30" && back.data.cond.candLimit === 150 && back.data.recipeLv.mode === "each" && back.data.recipeLv.uniform === 40 && deepEq(back.data.recipeLv.levels, { A: 55 }) && deepEq(back.data.stock, st.stock) && back.data.theme === "dark");
   const err = t => { const r = PKO.parseSettingsBackup(t); return r.ok ? "" : r.error; };
   check("間違えたファイル:BOXのJSON・パパさんツールのJSON・CSV・ほかのJSON・JSONでないものは、分かるエラー",
