@@ -26,10 +26,7 @@
   let bag = null;   // { stock:{名前:個数}, seen:Set, cells:[{crop, ing, count, score}], unknown:[...], cutCount, conflicts }
   function bagHtml() {
     const host = $("scanBagHost");
-    let h = `<div class="panel"><h2>食材の画面から備蓄を読む</h2>
-      <p class="note">バッグ → 食材 の画面のスクショを選びます(上とスクロール後の2枚など)。食材名でまとめ、写っていない食材は0個とします。名前と個数の両方が写っているマスだけ使います。</p>
-      <input type="file" id="bagFile" accept="image/*" multiple>
-      <div class="msg" id="bagMsg"></div>`;
+    let h = `<div class="panel${bag ? "" : " idle"}"><div class="msg" id="bagMsg"></div>`;
     if (bag) {
       const ings = ING_NAMES;
       h += `<h3>読み取り結果(直せます)</h3>
@@ -71,10 +68,13 @@
   }
   function initBag() {
     bagHtml();
+    $("condHost").addEventListener("change", async ev => {
+      if (ev.target.id !== "bagFile") return;
+      const fs = pickFiles(ev); if (fs.length) setBag(await readAll(fs, $("bagMsg"), img => Screens.readBagScreen(img, ING_NAMES)));
+    });
     $("scanBagHost").addEventListener("change", async ev => {
       const t = ev.target;
-      if (t.id === "bagFile") { const fs = pickFiles(ev); if (fs.length) setBag(await readAll(fs, $("bagMsg"), img => Screens.readBagScreen(img, ING_NAMES))); }
-      else if (t.dataset.bag) { bag.stock[t.dataset.bag] = Math.max(0, Math.floor(Number(t.value) || 0)); updateBagSum(); }
+      if (t.dataset.bag) { bag.stock[t.dataset.bag] = Math.max(0, Math.floor(Number(t.value) || 0)); updateBagSum(); }
       else if (t.dataset.bagu !== undefined || t.dataset.bagun !== undefined) {
         const i = Number(t.dataset.bagu ?? t.dataset.bagun), u = bag.unknown[i];
         if (t.dataset.bagu !== undefined) u.assign = t.value; else u.count = Number(t.value);

@@ -52,10 +52,10 @@
     </div>
 
     <div class="panel">
-      <h2>週末備蓄・持ち越し</h2>
+      <div class="rlvhead"><h2 class="withinfo">週末備蓄・持ち越し<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="bagInfo">i</button></h2>
+        <label class="iconbtn rlvadd" title="食材の画面のスクショから追加"><input type="file" id="bagFile" accept="image/*" multiple class="visually-hidden" aria-label="食材の画面のスクショから備蓄を読む"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>追加</span></label></div>
+      <div class="infotip hidden" id="bagInfo" role="note">バッグ → 食材 の画面のスクショを選びます(上とスクロール後の2枚など)。食材名でまとめ、写っていない食材は0個とします。読み取った個数は、確認の画面で直してから「手動」の個数に入れられます。</div>
       ${selField("stockInput", "備蓄の入れ方", [["auto", "自動(総数だけ入れて、組み合わせはツールが提案)"], ["manual", "手動(食材ごとに個数を入れる)"]])}
-      <div class="btnrow"><button type="button" class="btn small" id="bagOcrGo">📷 食材の画面のスクショから個数を読む</button></div>
-      <p class="note">読み取った個数は、下の確認の画面で直してから「手動」の個数に入れられます。</p>
       <div id="bagSlot"></div>
       <div class="${c.stockInput === "manual" ? "hidden" : ""}">
         ${numField("stock", "週末備蓄の総数(個)", 'min="0" step="1"')}
@@ -178,7 +178,6 @@
   }
   function onClick(ev) {
     const c = S().cond;
-    if (ev.target.id === "bagOcrGo") { const f = $("bagFile"); if (f) f.click(); return; }
     if (ev.target.id === "evAdd") { c.events.list.push(newEffect("dishMult")); PKO.saveCond(); render(); }
     else if (ev.target.closest("[data-evdel]")) { c.events.list.splice(Number(ev.target.closest("[data-ev]").dataset.ev), 1); PKO.saveCond(); render(); }
   }

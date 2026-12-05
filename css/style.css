@@ -258,3 +258,5 @@ dialog.card-dlg { padding: 0 14px 14px; }
 .exportfiles { margin: 2px 0 4px; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); }
 .exportfiles .note { margin: 0 0 4px; }
 #scanRecipeHost .msg:empty { display: none; }
+#scanBagHost .msg:empty { display: none; }
+#bagSlot > #scanBagHost > .panel.idle { padding: 0; margin: 0; border: 0; }
