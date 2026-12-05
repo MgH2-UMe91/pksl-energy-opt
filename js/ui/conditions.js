@@ -43,7 +43,9 @@
         ${numField("pot", "なべの容量(個)", 'min="0" step="1"')}
         ${numField("e0", "月曜朝のげんき", 'min="0" max="150" step="1"')}
         ${selField("genre", "今週の料理ジャンル", [["", "指定なし(全ジャンル)"]].concat(PKO.GENRES))}
-        ${numField("ccBase", "料理の大成功の基本の確率(%)", 'min="0" max="100" step="1"', "ふだんは10%。日曜はこれに+20%で計算します")}
+        <div class="field" style="grid-column: 1 / -1;"><span class="withinfo">料理の大成功の基本の確率(%)<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="ccBaseInfo">i</button></span>
+          <div class="infotip hidden" id="ccBaseInfo" role="note">通説10%。日曜はこれに+20%で計算します(ウィークエンドボーナス)。</div>
+          <input type="number" data-k="ccBase" value="${esc(S().cond.ccBase ?? "")}" min="0" max="100" step="1" inputmode="decimal" aria-label="料理の大成功の基本の確率(%)"></div>
       </div>
       <label class="check"><input type="checkbox" data-bool="camp"${c.camp ? " checked" : ""}>いいキャンプチケットを使う</label>
       <label class="check"><input type="checkbox" data-bool="sleepTap"${c.sleepTap ? " checked" : ""}>睡眠中も毎分タップ</label>
