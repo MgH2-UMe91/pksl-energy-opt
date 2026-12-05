@@ -191,9 +191,8 @@
     const result = S().result && S().result.result;
     const w = PKO.actualWeek(recs, wake, weekSel, result);
     const diff = (a, b) => a == null || b == null ? "" : `<span class="${a >= b ? "pos" : "neg"}">${a >= b ? "+" : ""}${fmt(a - b)}</span>`;
-    let h = `<div class="panel"><h2>実績(ホーム画面の総エナジー)</h2>
-      <p class="note">ホーム画面(または料理一覧)の上の「総エナジー」と、ステータスバーの時刻を読みます。日付と時刻は、ファイル名に日時があればそれを使い、なければ取り込んだ日にします(Android のスクショは時刻が写らないので、ファイル名の時刻を使います。どちらも直せます)。その日の実績は、翌日の朝ごはん(条件タブの時刻)より前の最後の1枚です。日曜は月曜4:00より前の最後の1枚で〆ます。</p>
-      <input type="file" id="homeFile" accept="image/*" multiple>
+    let h = `<div class="panel"><div class="rlvhead"><h2>実績(ホーム画面の総エナジー)</h2>
+        <label class="iconbtn rlvadd" title="ホーム画面のスクショから追加"><input type="file" id="homeFile" accept="image/*" multiple class="visually-hidden" aria-label="ホーム画面のスクショから総エナジーを読む"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>追加</span></label></div>
       <div class="msg" id="homeMsg"></div>
       ${homes.map((x, i) => `<div class="scan-home ${x.total == null || !x.time || x.unsure ? "low" : ""}">${crop(x.crop)}${x.error ? `<p class="msg ng">${esc(x.error)}</p>` : ""}
         <div class="grid2"><label class="field"><span>日付</span><input type="date" data-home="date" data-i="${i}" value="${esc(x.date)}"></label><label class="field"><span>時刻${x.time ? (x.timeFrom ? `(${esc(x.timeFrom)}から)` : "") : " ⚠"}</span><input type="time" data-home="time" data-i="${i}" value="${esc(x.time || "")}"></label></div>
