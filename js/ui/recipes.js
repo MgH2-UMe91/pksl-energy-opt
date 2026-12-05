@@ -54,7 +54,7 @@
   function listHtml(sel) {
     const rl = S().recipeLv;
     return PKO.sortRecipesByEnergy(RECIPES.filter(r => r.genre === sel), lvOf).map(({ r, e }) =>
-      `<span>${esc(r.label)}<span class="rlvE" data-e="${esc(r.jp)}">${energyText(e)}</span></span><input type="number" min="1" step="1" inputmode="numeric" data-jp="${esc(r.jp)}" value="${esc(rl.levels[r.jp] ?? "")}" placeholder="${esc(rl.uniform ?? 30)}">`).join("");
+      `<span>${esc(r.label)}</span><span class="rlvE" data-e="${esc(r.jp)}">${energyText(e)}</span><input type="number" min="1" step="1" inputmode="numeric" data-jp="${esc(r.jp)}" value="${esc(rl.levels[r.jp] ?? "")}" placeholder="${esc(rl.uniform ?? 30)}">`).join("");
   }
   // 並べ直す(レベルの欄で入力中の行が動かないよう、レシピごとの入力では呼ばない)
   function renderList() {
@@ -73,7 +73,9 @@
     const rl = S().recipeLv, wk = S().cond.genre, sel = currentGenre();
     $("recipeHost").innerHTML = `
     <div class="panel">
-      <h2>レシピレベル</h2>
+      <div class="rlvhead"><h2 class="withinfo">レシピレベル<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="recInfo">i</button></h2>
+        <label class="iconbtn rlvadd" title="料理一覧のスクショから追加"><input type="file" id="recFile" accept="image/*" multiple class="visually-hidden" aria-label="料理一覧のスクショからレシピLvを読む"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>追加</span></label></div>
+      <div class="infotip hidden" id="recInfo" role="note">料理一覧のスクショからレシピLvを読めます。テント横の鍋から→ レシピ(カレー・シチュー/サラダ/デザート・ドリンク)の画面を読み込むと料理名でまとめます。レベルの読み間違いがないか確認してください。</div>
       <label class="field"><span>計算に使うレベル</span><select id="rlvMode">
         <option value="uniform"${rl.mode !== "each" ? " selected" : ""}>一律(下のレベルを全レシピに使う)</option>
         <option value="each"${rl.mode === "each" ? " selected" : ""}>レシピごと(空欄は一律のレベル)</option></select></label>

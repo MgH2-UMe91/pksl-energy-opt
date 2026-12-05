@@ -68,7 +68,7 @@
     bag = { stock: m.stock, seen: new Set(m.seen), cells, unknown, cutCount, conflicts: m.conflicts };
     const errs = results.filter(r => r.error).length, found = ok.reduce((a, r) => a + r.found, 0);
     bagHtml();
-    say($("bagMsg"), found ? `${found}マスを見つけ、${m.seen.length}種類の食材を読み取りました${errs ? `(読めなかった画像 ${errs}枚)` : ""}。確かめてから反映してください` : "食材のマスが見つかりませんでした。バッグ → 食材 の画面か確かめてください(文字で入力することもできます)", found > 0);
+    say($("bagMsg"), found ? `${found}マスを見つけ、${m.seen.length}種類の食材を読み取りました${errs ? `(読めなかった画像 ${errs}枚)` : ""}。確かめてから反映してください` : "食材のマスが見つかりませんでした。バッグ → 食材 の画面か確かめてください", found > 0);
   }
   function initBag() {
     bagHtml();
@@ -104,11 +104,7 @@
   let rec = null;   // { rows:[{recipe, lv, sure, how, crop, energy, check}], unknown:[], cutCount, pot, genre, total, conflicts }
   function recHtml() {
     const host = $("scanRecipeHost");
-    let h = `<div class="panel"><h2 class="withinfo">料理一覧のスクショからレシピLvを読む<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="recInfo">i</button></h2>
-      <div class="infotip hidden" id="recInfo" role="note">テント横の鍋から→ レシピ(カレー・シチュー/サラダ/デザート・ドリンク)の画面を読み込むと料理名でまとめます。レベルの読み間違いがないか確認してください。</div>
-      <input type="file" id="recFile" accept="image/*" multiple>
-      <details class="fold" style="margin-top:6px;"><summary>文字で入力する</summary><div class="inner"><textarea id="recText" placeholder="1行に「料理名 レベル」(例:とくせんリンゴカレー 68)"></textarea><button type="button" class="btn small" id="recTextGo">この文字を読み込む</button></div></details>
-      <div class="msg" id="recMsg"></div>`;
+    let h = `<div class="msg" id="recMsg"></div>`;
     if (rec) {
       const names = RECIPES.map(r => r.jp);
       h += `<h3>読み取り結果(直せます)</h3>
@@ -153,11 +149,11 @@
     rec = { rows, unknown, cutCount, pot: m.pot, genre: m.genre, total: m.total, conflicts: m.conflicts };
     recHtml();
     const found = ok.reduce((a, r) => a + (r.found || 0), 0);
-    say($("recMsg"), rows.length ? `${rows.length}品のレベルを読み取りました。確かめてから反映してください` : "料理カードが見つかりませんでした。料理一覧の画面か確かめてください(文字で入力することもできます)", rows.length > 0 || found > 0);
+    say($("recMsg"), rows.length ? `${rows.length}品のレベルを読み取りました。確かめてから反映してください` : "料理カードが見つかりませんでした。料理一覧の画面か確かめてください", rows.length > 0 || found > 0);
   }
   function initRec() {
     recHtml();
-    $("scanRecipeHost").addEventListener("change", async ev => {
+    const onChange = async ev => {
       const t = ev.target;
       if (t.id === "recFile") { const fs = pickFiles(ev); if (fs.length) setRec(await readAll(fs, $("recMsg"), img => Screens.readRecipeScreen(img, RECIPES, ENERGY.recipeLevelBonusPercent))); }
       else if (t.dataset.recl !== undefined) { const r = rec.rows[Number(t.dataset.recl)]; r.lv = Math.max(1, Math.round(Number(t.value) || 1)); }
@@ -166,15 +162,11 @@
         if (t.dataset.recu !== undefined) u.assign = t.value; else u.lvNum = Number(t.value);
         if (u.assign && u.lvNum) { rec.rows.push({ recipe: u.assign, lv: u.lvNum, sure: true, how: "手で選択", crop: u.crop }); rec.unknown.splice(i, 1); recHtml(); }
       }
-    });
+    };
+    $("scanRecipeHost").addEventListener("change", onChange);
+    $("recipeHost").addEventListener("change", ev => { if (ev.target.id === "recFile") onChange(ev); });
     $("scanRecipeHost").addEventListener("click", async ev => {
-      if (ev.target.id === "recTextGo") {
-        await PKO.loadOcr();
-        const r = Screens.parseText($("recText").value, ING_NAMES, RECIPES.map(x => x.jp));
-        const items = Object.entries(r.recipes).map(([recipe, lv]) => ({ recipe, lv, hit: { sure: true, how: "文字で入力" } }));
-        setRec([{ items, found: items.length }]);
-        if (r.bad.length) say($("recMsg"), `読めなかった行:${r.bad.join(" / ")}`, false);
-      } else if (ev.target.id === "recApply") {
+      if (ev.target.id === "recApply") {
         const rl = S().recipeLv;
         for (const r of rec.rows) if (r.lv) rl.levels[r.recipe] = r.lv;
         rl.mode = "each";
