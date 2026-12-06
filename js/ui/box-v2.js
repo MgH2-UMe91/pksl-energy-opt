@@ -37,6 +37,7 @@
     loading.catch(() => { loading = null; });
     return loading;
   }
+  PKO.loadBoxParts = loadParts;   // 読み取り(ocr.js)が、共通データを二重に読まないよう先に呼ぶ
 
   /* ---------- 名前 ---------- */
   function ykName(p) {
@@ -140,9 +141,9 @@
   const limitOf = () => S().cond.candLimit;
   function decorate() {
     if (!view) return;
-    // 空のときの案内(取り込み・スクショから追加・右下の「+」)
+    // 空のときの案内(取り込み・スクショを読む・右下の「+」)
     const empty = document.querySelector("#boxV2 .yk-empty");
-    if (empty && !S().box.length) empty.textContent = "まだ登録がありません。上の「追加」(スクショから)・「インポート」か、右下の「+」(手で追加)から登録してください。";
+    if (empty && !S().box.length) empty.textContent = "まだ登録がありません。上の「詳細画面を読む」(スクショから)・「インポート」か、右下の「+」(手で追加)から登録してください。";
     const cand = new Set(PKO.selectCandidates(S().box, limitOf()).map(x => x.id));
     $("boxV2").classList.toggle("is-selecting", selecting);
     const only = !!S().checkOnly;
@@ -253,8 +254,24 @@
     if (!art || detailId == null) return;
     const appId = appIdOf.get(detailId);
     const e = S().box.find(x => x.id === appId);
+    capSkillLevel(art);
     mewSkillField(art, e, appId);
     issuesBox(art, e, appId);
+  }
+  // スキルレベルの欄:カタログは8まで選べるが、このアプリ(ゲーム)の上限は7。欄に出す値と、開いたスライダーの上限を7に収める(vendor は書き換えない)
+  const SKILL_LV_MAX = 7;
+  function capSkillLevel(art) {
+    const inp = art.querySelector('input[aria-label="スキルレベル"]');
+    if (inp && !inp.dataset.capped) {
+      inp.dataset.capped = "1";
+      const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+      Object.defineProperty(inp, "value", {
+        configurable: true, get() { return d.get.call(this); },
+        set(v) { const n = Number(v); d.set.call(this, Number.isFinite(n) && n > SKILL_LV_MAX ? String(SKILL_LV_MAX) : v); }
+      });
+      if (Number(inp.value) > SKILL_LV_MAX) inp.value = SKILL_LV_MAX;
+    }
+    document.querySelectorAll('.yk-num-pop input[type=range][max="8"]').forEach(r => { r.max = String(SKILL_LV_MAX); });
   }
   function mewSkillField(art, e, appId) {
     const name = art.querySelector(".yk-detail-skill-name");

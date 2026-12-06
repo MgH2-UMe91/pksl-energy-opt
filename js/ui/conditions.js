@@ -4,6 +4,8 @@
   const PKO = window.PKO, S = () => PKO.state, $ = id => document.getElementById(id), esc = s => PKS.esc(s);
   const opt = (v, l, sel) => `<option value="${esc(v)}"${String(v) === String(sel) ? " selected" : ""}>${esc(l)}</option>`;
 
+  // 数の欄の範囲 [最小, 最大, 整数にする]
+  const NUM_RANGE = { pot: [15, Infinity, true], field: [0, Infinity, false], e0: [0, 150, false], carryBoost: [0, Infinity, false], carryPot: [0, Infinity, true], carryCC: [0, 100, false] };
   function numField(k, label, attrs, note) {
     return `<label class="field"><span>${label}</span><input type="number" data-k="${k}" value="${esc(S().cond[k] ?? "")}" ${attrs || ""} inputmode="decimal">${note ? `<span class="note">${note}</span>` : ""}</label>`;
   }
@@ -40,7 +42,7 @@
       </div>
       <div class="grid2">
         ${numField("field", "フィールドボーナス(%)", 'min="0" step="1"')}
-        ${numField("pot", "なべの容量(個)", 'min="0" step="1"')}
+        ${numField("pot", "なべの容量(個)", 'min="15" step="1"')}
         ${numField("e0", "月曜朝のげんき", 'min="0" max="150" step="1"')}
         ${selField("genre", "今週の料理ジャンル", [["", "指定なし(全ジャンル)"]].concat(PKO.GENRES))}
         <div class="field" style="grid-column: 1 / -1;"><span class="withinfo">料理の大成功の基本の確率(%)<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="ccBaseInfo">i</button></span>
@@ -55,7 +57,7 @@
 
     <div class="panel">
       <div class="rlvhead"><h2 class="withinfo">週末備蓄・持ち越し<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="bagInfo">i</button></h2>
-        <label class="iconbtn rlvadd" title="食材の画面のスクショから追加"><input type="file" id="bagFile" accept="image/*" multiple class="visually-hidden" aria-label="食材の画面のスクショから備蓄を読む"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>追加</span></label></div>
+        <label class="iconbtn rlvadd" title="食材の画面のスクショを読む"><input type="file" id="bagFile" accept="image/*" multiple class="visually-hidden" aria-label="食材の画面のスクショから備蓄を読む"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>食材画面を読む</span></label></div>
       <div class="infotip hidden" id="bagInfo" role="note">バッグ → 食材 の画面のスクショを選びます(上とスクロール後の2枚など)。食材名でまとめ、写っていない食材は0個とします。読み取った個数は、確認の画面で直してから「手動」の個数に入れられます。</div>
       ${selField("stockInput", "備蓄の入れ方", [["auto", "自動(総数だけ入れて、組み合わせはツールが提案)"], ["manual", "手動(食材ごとに個数を入れる)"]])}
       <div id="bagSlot"></div>
@@ -151,6 +153,9 @@
       c[k] = t.type === "number" ? (t.value === "" ? "" : Number(t.value)) : t.value;
       if (k === "candLimit") { c[k] = Math.min(PKO.PAPA_MAX, Math.max(5, Math.round(Number(t.value) || 200))); t.value = c[k]; }   // 範囲外の数は、収めた値を欄にも見せる
       if (k === "ccBase" && t.value !== "") { c[k] = Math.min(PKO.CC_BASE_MAX, Math.max(0, Number(t.value) || 0)); t.value = c[k]; }   // 10%までに収め、欄にも見せる
+      // 数の欄は、範囲の外の数を入れたら収めた値を欄にも書き戻す(空欄は「既定の値」のまま)。なべの容量はゲームの最小の15
+      const R = NUM_RANGE[k];
+      if (R && t.value !== "") { const n = Number(t.value); c[k] = Math.min(R[1], Math.max(R[0], R[2] ? Math.round(n) : n)); if (!Number.isFinite(c[k])) c[k] = R[0]; t.value = c[k]; }
       rerender = ["mode", "stockInput"].includes(k);
     } else if (t.dataset.fav !== undefined) {
       c.favs = [...document.querySelectorAll("#condHost [data-fav]:checked")].map(x => x.value);
@@ -161,7 +166,13 @@
     } else if (t.dataset.evf) {
       const i = Number(t.closest("[data-ev]").dataset.ev), f = t.dataset.evf;
       if (f === "kind") { c.events.list[i] = newEffect(t.value); rerender = true; }
-      else c.events.list[i][f] = f === "value" ? Number(t.value) : t.value;
+      else if (f === "value") {
+        // 倍の種類は0より大きく、足す種類は0以上に収め、欄にも見せる(空欄は0のまま扱われる)
+        const K = PKO.EV_KINDS[c.events.list[i].kind] || {}, mult = /×倍/.test(K.label || "");
+        let n = Number(t.value);
+        if (t.value !== "" && Number.isFinite(n)) { n = Math.max(mult ? K.step : 0, n); t.value = n; }
+        c.events.list[i].value = n;
+      } else c.events.list[i][f] = t.value;
     } else if (t.dataset.wake) {
       const w = t.dataset.wake;
       if (w === "mode") { c.wake.mode = t.value; rerender = true; }

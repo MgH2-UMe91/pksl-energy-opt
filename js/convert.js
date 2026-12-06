@@ -304,7 +304,8 @@
       const poke = db.find(p => p.name === e.p) || {};
       const ings = PKO.entryIngs(e, poke);
       const subs = e.subs.map((s, i) => (e.subsRaw && PKO.subToShort(e.subsRaw[i]) === s && e.subsRaw[i]) ? e.subsRaw[i] : PKO.subToFormal(s));
-      const nat = (e.nature && (() => { const r = PKO.natureToNuNd(e.nature); return r.nu === e.nu && r.nd === e.nd; })()) ? e.nature : PKO.nuNdToNature(e.nu, e.nd);
+      // 性格が「わからない」(未選択で補正なし)の個体は空欄で書き出す。取り込み直しても「わからない」のまま(要確認の印も残る)
+      const nat = (!e.nature && e.nu === "other" && e.nd === "other") ? "" : (e.nature && (() => { const r = PKO.natureToNuNd(e.nature); return r.nu === e.nu && r.nd === e.nd; })()) ? e.nature : PKO.nuNdToNature(e.nu, e.nd);
       lines.push([e.label, e.p, e.lv, e.sl, ...ings, PKO.isVersatilePoke(poke) ? PKO.versatileOf(e.sk) : (poke.skillType || ""), nat, "", ...subs, "", "", "", e.sp ?? ""].map(q).join(","));
     }
     return lines.join("\r\n") + "\r\n";

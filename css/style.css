@@ -471,7 +471,9 @@ label.check { display: inline-flex; align-items: center; gap: 6px; margin: 4px 1
   background: var(--ok);
   color: #fff;
 }
-.mk { font-size: 12px; line-height: 1; }
+.mk { font-size: 12px; line-height: 1; display: inline-flex; align-items: center; gap: 2px; }
+.pot-ico { width: 1.15em; height: 1.15em; vertical-align: -0.2em; flex: none; }
+.mk .pot-ico { width: 16px; height: 16px; vertical-align: baseline; }
 
 .chg { display: flex; flex-wrap: wrap; gap: 6px 10px; margin: 6px 0; font-size: 12.5px; }
 .chg-grp { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
@@ -623,6 +625,9 @@ a { color: var(--accent); }
 #boxV2 { margin: 0 -15px -15px; border-top: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius); overflow: clip; background: var(--yk-bg, var(--panel)); }
 #boxV2 .yk-box-selbar { top: var(--hdr, 100px); }
 #boxV2 .yk-box-grid { padding-bottom: 76px; }
+/* BOXが空のときの案内は、一覧の真ん中に置く(下に寄って文字が切れて見えないように) */
+#boxV2 { position: relative; }
+#boxV2 .yk-empty { position: absolute; left: 0; right: 0; top: 42%; transform: translateY(-50%); margin: 0; padding: 0 28px; line-height: 1.9; pointer-events: none; }
 #boxV2.is-selecting .yk-box-fab { display: none; }
 #boxV2 .yk-box-cell { position: relative; }
 #boxV2 .yk-box-cell.pko-cand .yk-box-main { box-shadow: inset 0 0 0 2px var(--yk-lv, #4caf50); border-radius: 8px; }

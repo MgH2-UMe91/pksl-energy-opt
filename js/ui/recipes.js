@@ -74,7 +74,7 @@
     $("recipeHost").innerHTML = `
     <div class="panel">
       <div class="rlvhead"><h2 class="withinfo">レシピレベル<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="recInfo">i</button></h2>
-        <label class="iconbtn rlvadd" title="料理一覧のスクショから追加"><input type="file" id="recFile" accept="image/*" multiple class="visually-hidden" aria-label="料理一覧のスクショからレシピLvを読む"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>追加</span></label></div>
+        <label class="iconbtn rlvadd" title="料理一覧のスクショを読む"><input type="file" id="recFile" accept="image/*" multiple class="visually-hidden" aria-label="料理一覧のスクショからレシピLvを読む"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>料理一覧を読む</span></label></div>
       <div class="infotip hidden" id="recInfo" role="note">料理一覧のスクショからレシピLvを読めます。テント横の鍋から→ レシピ(カレー・シチュー/サラダ/デザート・ドリンク)の画面を読み込むと料理名でまとめます。レベルの読み間違いがないか確認してください。</div>
       <label class="field"><span>計算に使うレベル</span><select id="rlvMode">
         <option value="uniform"${rl.mode !== "each" ? " selected" : ""}>一律(下のレベルを全レシピに使う)</option>

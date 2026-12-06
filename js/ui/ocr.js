@@ -15,7 +15,11 @@
 
   function loadScripts() {
     loading = loading || (async () => {
+      // ポケモン・性格・スキル・アイコンの共通データは、BOXの部品(vendor/yumekui)が同じ名前で宣言している。先にそちらを読み込み、読み込み済みなら読まない(二重宣言のエラーを防ぐ)
+      try { if (PKO.loadBoxParts) await PKO.loadBoxParts(); } catch (e) { /* 部品が読めなくても、読み取りの部品は読む */ }
+      const shared = { "ocr/data/pokemon.js": () => typeof POKEMON !== "undefined", "ocr/data/dict.js": () => typeof NATURES !== "undefined", "ocr/data/skills.js": () => typeof MAIN_SKILLS !== "undefined", "ocr/data/pokeicons.js": () => typeof POKE_ICONS !== "undefined" };
       for (const src of OCR_SCRIPTS) {
+        if (shared[src] && shared[src]()) continue;
         await new Promise((ok, ng) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => ng(new Error(src + " を読み込めませんでした")); document.head.appendChild(s); });
       }
     })();
@@ -153,7 +157,7 @@
     const x = drafts.find(q => q.id === Number(card.dataset.id));
     if (!x) return;
     if (b.dataset.act === "add") addDraft(x);
-    else if (b.dataset.act === "drop") drop(x);
+    else if (b.dataset.act === "drop") { drop(x); $("ocrMsg").textContent = "読み取り結果を消しました(BOXには入れていません)"; $("ocrMsg").className = "msg"; }
     else if (b.dataset.act === "zoom") { $("ocrZoomImg").src = x.url; $("ocrZoom").showModal(); }
   }
 

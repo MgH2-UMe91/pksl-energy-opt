@@ -85,16 +85,22 @@
     const nm = nextMealOfBlock(blk);
     return nm != null && r.meals[nm].ccStack > 0.0005;
   }
-  // 名前の後ろの印。✨=大成功の確率を上げる子(料理チャンス・料理アシスト・料理アドバンス)、🍲=鍋を大きくする子(料理パワーアップ・料理アドバンス)
+  // 名前の後ろの印。✨=大成功の確率を上げる子(料理チャンス・料理アシスト・料理アドバンス)、赤い鍋=鍋を大きくする子(料理パワーアップ・料理アドバンス)、
+  // ❤️=げんきを回復する子(げんきオール・げんきエール・げんきチャージと、その変種)。並びは ✨・鍋・❤️
   // 前の版の結果には pot がないので、スキルの種類(kind)から決める
   const CC_KINDS = ["cc", "assist", "advance"], POT_KINDS = ["pot", "advance"];
-  function marksOf(p) { return (CC_KINDS.includes(p.kind) || p.cc ? "✨" : "") + (POT_KINDS.includes(p.kind) || p.pot ? "🍲" : ""); }
+  const HEAL_RE = /げんき(オール|エール|チャージ)/;
+  const POT_SVG = '<svg class="pot-ico" viewBox="0 0 24 24" role="img" aria-label="鍋を広げる" focusable="false"><path d="M3 10.5h2.2M18.8 10.5H21" fill="none" stroke="#8e1b1b" stroke-width="2" stroke-linecap="round"/><path d="M5 9.5h14v5.2A5.3 5.3 0 0 1 13.7 20h-3.4A5.3 5.3 0 0 1 5 14.7z" fill="#e53935" stroke="#8e1b1b" stroke-width="1.4" stroke-linejoin="round"/><path d="M4.2 9.5h15.6" stroke="#8e1b1b" stroke-width="2" stroke-linecap="round"/><path d="M8 12.3v2.6" stroke="#ffb4ab" stroke-width="1.5" stroke-linecap="round"/></svg>';
+  const isCc = p => CC_KINDS.includes(p.kind) || !!p.cc, isPot = p => POT_KINDS.includes(p.kind) || !!p.pot, isHeal = p => HEAL_RE.test(p.skillType || "");
+  function marksOf(p) {
+    return (isCc(p) ? '<span class="mk-i" role="img" aria-label="大成功の確率アップ">✨</span>' : "") + (isPot(p) ? POT_SVG : "") + (isHeal(p) ? '<span class="mk-i" role="img" aria-label="げんきを回復">❤️</span>' : "");
+  }
   function teamList(r, blk) {
     const ch = changes(r, blk);
     return `<ul class="team">${r.sched[blk].map(i => {
       const p = r.pokes[i], m = marksOf(p), isNew = ch.add.includes(i) && blk > 0;
       const badge = isNew ? '<span class="tbadge tbadge-in">IN</span>' : "";
-      return `<li class="${isNew ? "new" : ""} ${m ? "has-mk" : ""}"><span>${nameOf(r, i)}</span>${m ? `<span class="mk" aria-hidden="true">${m}</span>` : ""}${badge}</li>`;
+      return `<li class="${isNew ? "new" : ""} ${m ? "has-mk" : ""}"><span>${nameOf(r, i)}</span>${m ? `<span class="mk">${m}</span>` : ""}${badge}</li>`;
     }).join("")}</ul>`;
   }
 
@@ -165,7 +171,10 @@
     let cum = 0;
     const dayRows = r.dayTot.map((v, d) => { cum += v; return `<div class="kv"><span><span class="day-chip d${d}">${PKO.DAY_NAMES[d]}</span>${PKO.DAY_NAMES[d]}曜</span><b>${fmt(v)} <span class="note">(累計 ${fmt(cum)})</span></b></div>`; }).join("");
     const timeKey = c => { const n = PKO.normalizeCond(c); return JSON.stringify([n.wake, n.meals, n.bed, PKO.ccBaseOf(n)]); };
-    const stale = r.condSnapshot && timeKey(r.condSnapshot) !== timeKey(S().cond) ? `<div class="panel"><p class="note" style="color:var(--warn);margin:0;">条件タブの時刻か大成功の確率が、計算したときと変わっています。表示は今の時刻に合わせていますが、計算に反映するには「最適化する」を押し直してください。</p></div>` : "";
+    // 条件タブの時刻・大成功の確率が変わったとき、またはBOXの候補が計算したときと変わったとき(増減・入れ替え)は、古い結果の注意を出す
+    const candStale = (() => { const then = r.pokes.map(p => p.id); if (then.some(x => x == null)) return false; const now = PKO.selectCandidates(S().box, S().cond.candLimit).map(x => x.id); return now.length !== then.length || now.some(x => !then.includes(x)); })();
+    const condStale = !!r.condSnapshot && timeKey(r.condSnapshot) !== timeKey(S().cond);
+    const stale = condStale || candStale ? `<div class="panel"><p class="note" style="color:var(--warn);margin:0;">${condStale ? "条件タブの時刻か大成功の確率が、計算したときと変わっています。表示は今の時刻に合わせていますが、" : ""}${candStale ? "BOXの候補が、計算したときと変わっています(古い結果です)。" : ""}計算に反映するには「最適化する」を押し直してください。</p></div>` : "";
     const old = saved.result.engine !== PKO.ENGINE_VERSION ? `<p class="note" style="color:var(--warn)">この結果は計算の版 ${esc(saved.result.engine)} で出したものです。</p>` : "";
     const bTot = Math.max(1, r.breakdown.berry + r.breakdown.skill + r.breakdown.recipe + r.breakdown.extra);
     const segs = [
@@ -192,7 +201,7 @@
     host.innerHTML = `${stale}${nowCard(r, loc)}
       ${heroSummary}
       <h3 class="sec-title">1週間の編成と料理</h3>
-      <p class="note legend">✨ 大成功の確率を上げる子(料理チャンス・料理アシスト・料理アドバンス) / 🍲 鍋を大きくする子(料理パワーアップ・料理アドバンス)</p>
+      <p class="note legend">✨ 大成功の確率を上げる子(料理チャンス・料理アシスト・料理アドバンス) / ${POT_SVG} 鍋を大きくする子(料理パワーアップ・料理アドバンス) / ❤️ 元気を回復(げんきオール・エール・チャージ)</p>
       ${days}
       <details class="fold"><summary>曜日ごとの予想</summary><div class="inner">${dayRows}<p class="note">実績との比較は、下の「実績」にあります。</p></div></details>
       <details class="fold"><summary>食材の集計(1週間)</summary><div class="inner">${ingTable(r)}
@@ -211,6 +220,8 @@
     const c = S().cond || PKO.defaultCond();
     const n = PKO.selectCandidates(S().box, c.candLimit).length;
     $("runInfo").textContent = `BOX ${S().box.length}匹のうち、候補 ${n}匹で計算します`;
+    // 候補が5匹より少ないと、5体の編成にならない(いる分だけで組む)
+    if (n > 0 && n < 5) { const w = document.createElement("div"); w.className = "run-warn"; w.style.cssText = "color:var(--warn);margin-top:4px;"; w.textContent = `候補が${n}匹です。5匹より少ないので、${n}匹だけで編成します(BOXの「候補」で増やせます)`; $("runInfo").appendChild(w); }
     const pills = $("runPills");
     if (pills) {
       const modeName = (PKO.MODES.find(m => m[0] === c.mode) || [, "ワカクサ本島"])[1];
@@ -248,7 +259,7 @@
       if (PKO.cancelOptimizer()) { $("runMsg").textContent = "中止しました"; $("runMsg").className = "msg"; }
       $("btnRun").disabled = false; $("btnCancel").classList.add("hidden"); $("runBar").classList.add("hidden");
     });
-    PKO.on("box", updateInfo);
+    PKO.on("box", () => { updateInfo(); if ($("tab_result").classList.contains("hidden")) render(); });   // 候補を変えたら、結果の「古い結果です」の注意も合わせる
     PKO.on("cond", () => { updateInfo(); if ($("tab_result").classList.contains("hidden")) render(); });   // 時刻を変えたら表示も合わせる
     updateInfo(); render();
     // 時間帯が変わったときだけ描き直す(開いている折りたたみを勝手に閉じないため)

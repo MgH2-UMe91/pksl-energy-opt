@@ -70,7 +70,7 @@
   <!-- BOX -->
   <section class="tab hidden" id="tab_box">
     <div class="boxtools">
-      <button type="button" class="iconbtn" data-open="ocrDlg" aria-label="スクショから追加" title="スクショから追加"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>追加</span></button>
+      <button type="button" class="iconbtn" data-open="ocrDlg" aria-label="詳細画面のスクショを読む" title="詳細画面のスクショを読む"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>詳細画面を読む</span></button>
       <button type="button" class="iconbtn" data-open="importDlg" aria-label="インポート(取り込み)" title="インポート(取り込み)"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v10M7.5 9.5 12 14l4.5-4.5"/><path d="M4 15v4h16v-4"/></svg><span>インポート</span></button>
       <button type="button" class="iconbtn" id="btnBoxExport" aria-label="エクスポート(書き出し)" title="エクスポート(書き出し)"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 14V4M7.5 8.5 12 4l4.5 4.5"/><path d="M4 15v4h16v-4"/></svg><span>エクスポート</span></button>
       <button type="button" class="iconbtn is-danger" data-open="clearDlg" aria-label="BOXを全部消す" title="BOXを全部消す"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/></svg><span>削除</span></button>
@@ -113,7 +113,7 @@
 
 <!-- BOXタブの4つのボタンから開くカード(外側をタップしても閉じる。js/ui/menu.js) -->
 <dialog id="ocrDlg" class="card-dlg" aria-labelledby="ocrDlgTitle">
-  <div class="dlg-head"><h2 id="ocrDlgTitle">スクショから追加</h2><form method="dialog"><button class="btn small">閉じる</button></form></div>
+  <div class="dlg-head"><h2 id="ocrDlgTitle">詳細画面のスクショを読む</h2><form method="dialog"><button class="btn small">閉じる</button></form></div>
   <input type="file" id="ocrFile" accept="image/*" multiple>
   <div class="msg" id="ocrMsg"></div>
   <div class="btnrow"><button type="button" class="btn primary hidden" id="ocrAddAll">読み取った分をまとめてBOXに入れる</button></div>
