@@ -203,6 +203,7 @@
       plusMinus: /\((Plus|Minus)\)$/.test(skill),
       isFav: m.isFav, isMain: m.isMain,
       erf: iv.nature.energyRecoveryFactor,   // げんき回復を受け取るときの性格の補正(にとよん)
+      erb: iv.hasEnergyRecoveryBonusInActiveSubSkills,   // げんき回復ボーナス(起床時の上限が105。js/nito-sim.js の起床時の回復で使う)
       nito: { skill, skillRate0: rate0, maxInv, natureEn: iv.nature.name }
     };
   }

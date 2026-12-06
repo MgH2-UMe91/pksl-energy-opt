@@ -2,8 +2,9 @@
  * 画面 → Worker: { type:"start", candidates, cond, recipeLv, stock }, { type:"cancel" }(画面側で terminate する)
  * Worker → 画面: { type:"progress", p, msg, best }, { type:"done", result }, { type:"error", message } */
 "use strict";
-// 1匹ごとの数値は、にとよんツールの計算(nito/nito-calc.js・nito-db.js・nito-prep.js)に置き換える。編成の探し方・1週間の流れ・料理は元ツールのまま
-importScripts("../nito/nito-calc.js", "../engine/calc.js", "../engine/optimizer-core.js", "defs.js", "settings.js", "convert.js", "nito-db.js", "nito-prep.js", "team-rule.js");
+// 1匹ごとの数値は、にとよんツールの計算(nito/nito-calc.js・nito-db.js・nito-prep.js)に置き換える。
+// 1週間の流れは元ツールの写し(nito-sim.js)で、料理のたびの げんき回復と睡眠中にためるスキルの数え方だけ、にとよんに合わせる。編成の探し方・料理は元ツールのまま
+importScripts("../nito/nito-calc.js", "../engine/calc.js", "../engine/optimizer-core.js", "defs.js", "settings.js", "convert.js", "nito-db.js", "nito-prep.js", "nito-sim.js", "team-rule.js");
 
 let dataReady = null;
 function loadData() {
@@ -16,6 +17,7 @@ function loadData() {
     buildEnergyIndexes();
     pokemonDB = PKO.buildNitoDb(p, e);   // ポケモンのデータは、にとよんのもの
     PKO.useNito();
+    PKO.useNitoSim();   // 1週間の流れ:料理の げんき回復・睡眠中のスキルを、にとよんに合わせる
     PKO.useTeamRule();   // 伝説・幻は1チームに1匹まで(ラティアス+ラティオスは2匹まで)
   })();
   return dataReady;

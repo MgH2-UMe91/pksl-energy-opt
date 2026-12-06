@@ -5,12 +5,12 @@
  *  ・それ以外(tests/ など)は保存しない
  * 版を上げるときは VERSION を変える(古い保存は消える。読み取りの部品は OCR_VERSION を変えたときだけ消す) */
 "use strict";
-const VERSION = "pkopt-shell-2026-12-06b";
+const VERSION = "pkopt-shell-2026-12-06d";
 const OCR_VERSION = "pkopt-ocr-2026-12-02e";
 // vendor/yumekui/ は BOX の表示 v2 の部品(ポケスリUIカタログ v1 の写し。約220KB)。テストが JSON として読むので、配列の中にコメントを書かない
 const SHELL = [
   "./", "index.html", "manifest.webmanifest", "css/style.css",
-  "nito/nito-calc.js", "nito/LICENSE-pokesleep-tool.txt", "js/nito-db.js", "js/nito-prep.js", "js/team-rule.js",
+  "nito/nito-calc.js", "nito/LICENSE-pokesleep-tool.txt", "js/nito-db.js", "js/nito-prep.js", "js/nito-sim.js", "js/team-rule.js",
   "js/defs.js", "js/settings.js", "js/store.js", "js/candidates.js", "js/convert.js", "js/runner.js", "js/actual.js", "js/worker.js", "js/app.js",
   "js/ui/box.js", "js/ui/box-v2.js", "js/ui/menu.js", "js/ui/ocr.js", "js/ui/conditions.js", "js/ui/recipes.js", "js/ui/result.js", "js/ui/scan.js",
   "engine/calc.js", "engine/optimizer-core.js", "engine/pokemon_data.json", "engine/energy_data.json",
