@@ -23,7 +23,10 @@
 <body>
 <header class="top">
   <div class="titlebar"><div class="inner">
-    <h1>編成ナビ <span class="sub">for ポケモンスリープ</span></h1>
+    <div class="brand">
+      <span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/><path d="M16 5l.7 1.6L18.3 7l-1.6.4L16 9l-.4-1.6L14 7l1.6-.4z" fill="currentColor" stroke="none"/></svg></span>
+      <h1>編成ナビ <span class="sub">for ポケモンスリープ</span></h1>
+    </div>
     <button type="button" class="menubtn" id="btnMenu" aria-label="メニュー" aria-haspopup="menu" aria-expanded="false" aria-controls="appMenu">⋯</button>
     <div class="appmenu hidden" id="appMenu" role="menu" aria-label="メニュー">
       <button type="button" role="menuitem" id="menuSettings">設定のバックアップ</button>
@@ -35,10 +38,10 @@
   </div></div>
   <div class="tabsbar">
     <nav class="tabs" id="tabs">
-      <button type="button" data-tab="recipes">レシピLv</button>
-      <button type="button" data-tab="box">BOX</button>
-      <button type="button" data-tab="cond">条件</button>
-      <button type="button" data-tab="result">結果</button>
+      <button type="button" data-tab="recipes"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11h16M6 11a6 6 0 0 0 12 0M9 7v1M12 6v2M15 7v1M5 17h14"/></svg><span>レシピLv</span></button>
+      <button type="button" data-tab="box"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg><span>BOX</span></button>
+      <button type="button" data-tab="cond"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>条件</span></button>
+      <button type="button" data-tab="result"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18l5-5 4 3 7-8"/><path d="M16 8h4v4"/></svg><span>結果</span></button>
     </nav>
   </div>
 </header>
@@ -48,10 +51,13 @@
 
   <!-- 結果 -->
   <section class="tab" id="tab_result">
-    <div class="panel">
-      <div class="btnrow">
-        <button class="btn primary" id="btnRun" type="button">最適化する</button>
-        <button class="btn hidden" id="btnCancel" type="button">中止</button>
+    <div class="panel run-panel">
+      <div class="run-head">
+        <div class="btnrow" style="margin:0;">
+          <button class="btn primary run-cta" id="btnRun" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg><span>最適化する</span></button>
+          <button class="btn hidden" id="btnCancel" type="button">中止</button>
+        </div>
+        <div class="run-pills" id="runPills"></div>
       </div>
       <div class="note" id="runInfo"></div>
       <div class="progress hidden" id="runBar"><div></div></div>

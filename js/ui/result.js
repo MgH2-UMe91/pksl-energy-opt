@@ -54,10 +54,24 @@
     const x = r.meals[m];
     const d = Math.floor(m / 3), k = m % 3;
     const head = `${PKO.DAY_NAMES[d]}曜の${PKO.MEAL_NAMES[k]}ごはん`;
-    const body = x.recipe ? `${esc(x.label)} <span class="note">約${fmt(x.energy)}(大成功 約${pct(x.p)}・期待倍率 ×${x.mu.toFixed(2)})</span>` : '<span style="color:var(--ng)">なし(食材が足りない)</span>';
+    const capPill = x.cap ? `<span class="pill pill-pot">なべ ${fmt(x.cap)}</span>` : "";
+    const body = x.recipe
+      ? `<span class="meal-name">${esc(x.label)}</span> <span class="meal-meta">${capPill}<span class="pill pill-energy">約${fmt(x.energy)}</span><span class="pill">大成功 ${pct(x.p)} · ×${x.mu.toFixed(2)}</span></span>`
+      : `<span class="meal-none">なし（食材が足りない）</span>${capPill}`;
     let cc = "";
-    if (withCc) cc = `<div class="note">料理チャンスの積み上げ:期待値 +${(x.ccStack * 100).toFixed(1)}%(この時間帯の上積み +${(x.ccAdd * 100).toFixed(1)}%)</div>`;
-    return `<div>🍽 ${head}:${body}${cc}</div>`;
+    if (withCc) {
+      const condRef = r.condSnapshot || S().cond;
+      const baseW = PKO.ccBaseOf ? PKO.ccBaseOf(condRef) : 0.1;
+      const sunAdd = (typeof ENERGY !== "undefined" && ENERGY && ENERGY.greatSuccess) ? (ENERGY.greatSuccess.sundayRate - ENERGY.greatSuccess.baseRate) : 0.2;
+      const baseP = d === 6 ? Math.min(1, baseW + sunAdd) : baseW;
+      const basePct = Math.min(100, Math.round(baseP * 1000) / 10);
+      const stackPct = Math.min(100 - basePct, Math.round(x.ccStack * 1000) / 10);
+      cc = `<div class="cc-box">
+        <div class="cc-row"><span><span class="cc-dot cc-base"></span>基本 ${(baseP * 100).toFixed(0)}% ＋ <span class="cc-dot cc-stack"></span>積み上げ +${(x.ccStack * 100).toFixed(1)}%</span><b>大成功 ${pct(x.p)} <span class="note">(この時間帯 +${(x.ccAdd * 100).toFixed(1)}%)</span></b></div>
+        <div class="cc-meter" aria-hidden="true"><div class="cc-base" style="width:${basePct}%"></div><div class="cc-stack" style="width:${stackPct}%"></div></div>
+      </div>`;
+    }
+    return `<div class="meal-row"><div class="meal-head"><span class="meal-when">🍽 ${head}</span></div><div class="meal-body">${body}</div>${cc}</div>`;
   }
   function changes(r, blk) {
     const cur = r.sched[blk], prev = blk > 0 ? r.sched[blk - 1] : null;
@@ -77,7 +91,11 @@
   function marksOf(p) { return (CC_KINDS.includes(p.kind) || p.cc ? "✨" : "") + (POT_KINDS.includes(p.kind) || p.pot ? "🍲" : ""); }
   function teamList(r, blk) {
     const ch = changes(r, blk);
-    return `<ul class="team">${r.sched[blk].map(i => { const m = marksOf(r.pokes[i]); return `<li class="${ch.add.includes(i) && blk > 0 ? "new" : ""}">${nameOf(r, i)}${m ? ` <span class="mk" aria-hidden="true">${m}</span>` : ""}</li>`; }).join("")}</ul>`;
+    return `<ul class="team">${r.sched[blk].map(i => {
+      const p = r.pokes[i], m = marksOf(p), isNew = ch.add.includes(i) && blk > 0;
+      const badge = isNew ? '<span class="tbadge tbadge-in">IN</span>' : "";
+      return `<li class="${isNew ? "new" : ""} ${m ? "has-mk" : ""}"><span>${nameOf(r, i)}</span>${m ? `<span class="mk" aria-hidden="true">${m}</span>` : ""}${badge}</li>`;
+    }).join("")}</ul>`;
   }
 
   function nowCard(r, loc) {
@@ -87,13 +105,21 @@
     const ch = changes(r, blk);
     const nm = manual === null ? loc.nextMeal : nextMealOfBlock(blk);
     const opts = [`<option value="">時計で決める</option>`].concat(Array.from({ length: 21 }, (_, i) => `<option value="${i}"${manual === i ? " selected" : ""}>${PKO.DAY_NAMES[Math.floor(i / 3)]}曜 ${PKO.BLOCK_LABELS[i % 3]}</option>`)).join("");
+    const badge = manual !== null ? '<span class="live-badge is-manual">時間帯指定</span>' : '<span class="live-badge">NOW</span>';
     return `<div class="panel now">
-      <div class="when">${loc.preWeek && manual === null ? "新しい週の起床前です。起床したら:" : "今の時間帯にやること"}</div>
-      <h2 style="margin:2px 0 4px;">${PKO.DAY_NAMES[d]}曜 ${PKO.BLOCK_LABELS[b]} <span class="note">${clock(st)}〜${clock(en)}</span></h2>
+      <div class="now-top">
+        <div class="when">${badge}<span>${loc.preWeek && manual === null ? "新しい週の起床前です。起床したら:" : "今の時間帯にやること"}</span></div>
+        <select id="nowPick" class="now-pick" aria-label="時間帯を手で選ぶ">${opts}</select>
+      </div>
+      <div class="now-title">
+        <h2><span class="day-chip d${d}">${PKO.DAY_NAMES[d]}</span>${PKO.DAY_NAMES[d]}曜 ${PKO.BLOCK_LABELS[b]}</h2>
+        <span class="time-pill">${clock(st)} 〜 ${clock(en)}</span>
+      </div>
       ${teamList(r, blk)}
-      ${blk > 0 && (ch.add.length || ch.del.length) ? `<div class="chg">入れる:<span class="inn">${ch.add.map(i => nameOf(r, i)).join("、") || "なし"}</span> ← 外す:<span class="outt">${ch.del.map(i => nameOf(r, i)).join("、") || "なし"}</span></div>` : '<div class="note">前の時間帯からの入れ替えはありません</div>'}
-      ${nm != null ? mealLine(r, nm, true) : '<div class="note">今週の料理はおしまいです</div>'}
-      <label class="field" style="margin-top:8px;"><span>時間帯を手で選ぶ</span><select id="nowPick">${opts}</select></label>
+      ${blk > 0 && (ch.add.length || ch.del.length)
+        ? `<div class="chg">${ch.add.length ? `<span class="chg-grp"><span class="chg-lbl">入れる</span><span class="inn">${ch.add.map(i => nameOf(r, i)).join("、")}</span></span>` : ""}${ch.del.length ? `<span class="chg-grp"><span class="chg-lbl">外す</span><span class="outt">${ch.del.map(i => nameOf(r, i)).join("、")}</span></span>` : ""}</div>`
+        : '<div class="note chg-none">前の時間帯からの入れ替えはありません</div>'}
+      <div class="now-meal">${nm != null ? mealLine(r, nm, true) : '<div class="note">今週の料理はおしまいです</div>'}</div>
     </div>`;
   }
 
@@ -107,10 +133,10 @@
     const nmText = nm == null ? "なし" : (r.meals[nm].label ? esc(r.meals[nm].label) : "なし");
     const cc = showCc(r, blk);
     return `<details class="block ${cur ? "current" : ""}"${cur ? " open" : ""}>
-      <summary>${PKO.BLOCK_LABELS[b]} <span class="note">${clock(st)}〜</span> · ${swaps ? `<span class="swap">入れ替え ${swaps}</span>` : "入れ替えなし"} · 次の料理:${nmText}</summary>
+      <summary><span class="blk-main"><b>${PKO.BLOCK_LABELS[b]}</b> <span class="note">${clock(st)}〜</span></span><span class="blk-meta">${swaps ? `<span class="swap-pill">入替 ${swaps}</span>` : `<span class="noswap-pill">維持</span>`}<span class="blk-meal">${nmText}</span></span></summary>
       <div class="body">
         ${teamList(r, blk)}
-        ${swaps ? `<div class="chg">入れる:<span class="inn">${ch.add.map(i => nameOf(r, i)).join("、")}</span> ← 外す:<span class="outt">${ch.del.map(i => nameOf(r, i)).join("、")}</span></div>` : ""}
+        ${swaps ? `<div class="chg"><span class="chg-grp"><span class="chg-lbl">入れる</span><span class="inn">${ch.add.map(i => nameOf(r, i)).join("、")}</span></span><span class="chg-grp"><span class="chg-lbl">外す</span><span class="outt">${ch.del.map(i => nameOf(r, i)).join("、")}</span></span></div>` : ""}
         ${(ms.length ? ms : (nm != null ? [nm] : [])).map(m => mealLine(r, m, cc)).join("")}
       </div>
     </details>`;
@@ -134,26 +160,40 @@
     const days = PKO.DAY_NAMES.map((dn, d) => {
       const blocks = [0, 1, 2].map(b => blockHtml(r, 3 * d + b, 3 * d + b === loc.block)).join("");
       const swaps = [0, 1, 2].reduce((a, b) => a + (3 * d + b > 0 ? changes(r, 3 * d + b).add.length : 0), 0);
-      return `<details class="day"${d === loc.d ? " open" : ""}><summary>${dn}曜 <span class="note">予想 ${fmt(r.dayTot[d])} ・ 入れ替え ${swaps}</span></summary><div class="blocks">${blocks}</div></details>`;
+      return `<details class="day"${d === loc.d ? " open" : ""}><summary><span class="day-sum-l"><span class="day-chip d${d}">${dn}</span><span>${dn}曜</span>${d === 6 ? '<span class="pill pill-sun">3倍</span>' : ""}</span><span class="day-sum-r"><span class="day-tot">${fmt(r.dayTot[d])}</span><span class="swap-count">${swaps ? `入替 ${swaps}` : "固定"}</span></span></summary><div class="blocks">${blocks}</div></details>`;
     }).join("");
     let cum = 0;
-    const dayRows = r.dayTot.map((v, d) => { cum += v; return `<div class="kv"><span>${PKO.DAY_NAMES[d]}曜</span><b>${fmt(v)} <span class="note">(累計 ${fmt(cum)})</span></b></div>`; }).join("");
+    const dayRows = r.dayTot.map((v, d) => { cum += v; return `<div class="kv"><span><span class="day-chip d${d}">${PKO.DAY_NAMES[d]}</span>${PKO.DAY_NAMES[d]}曜</span><b>${fmt(v)} <span class="note">(累計 ${fmt(cum)})</span></b></div>`; }).join("");
     const timeKey = c => { const n = PKO.normalizeCond(c); return JSON.stringify([n.wake, n.meals, n.bed, PKO.ccBaseOf(n)]); };
     const stale = r.condSnapshot && timeKey(r.condSnapshot) !== timeKey(S().cond) ? `<div class="panel"><p class="note" style="color:var(--warn);margin:0;">条件タブの時刻か大成功の確率が、計算したときと変わっています。表示は今の時刻に合わせていますが、計算に反映するには「最適化する」を押し直してください。</p></div>` : "";
     const old = saved.result.engine !== PKO.ENGINE_VERSION ? `<p class="note" style="color:var(--warn)">この結果は計算の版 ${esc(saved.result.engine)} で出したものです。</p>` : "";
+    const bTot = Math.max(1, r.breakdown.berry + r.breakdown.skill + r.breakdown.recipe + r.breakdown.extra);
+    const segs = [
+      { cls: "seg-berry", label: "きのみ", val: r.breakdown.berry },
+      { cls: "seg-skill", label: "スキル", val: r.breakdown.skill },
+      { cls: "seg-recipe", label: "料理", val: r.breakdown.recipe },
+      { cls: "seg-extra", label: "追加食材", val: r.breakdown.extra }
+    ];
+    const heroSummary = `<div class="panel hero-summary">
+      <div class="hero-top">
+        <div>
+          <div class="note" style="margin:0;">週間予想エナジー</div>
+          <div class="hero-num">${fmt(r.total)}</div>
+        </div>
+        <div class="hero-gain">
+          <span class="pill pill-gain">5体固定比 ${r.gain >= 0 ? "+" : ""}${r.gain.toFixed(1)}%</span>
+          <div class="note" style="text-align:right;">固定最良 ${fmt(r.baseTotal)}</div>
+        </div>
+      </div>
+      <div class="stack-bar" aria-label="エナジー内訳">${segs.map(s => `<div class="${s.cls}" style="width:${(s.val / bTot * 100).toFixed(1)}%"></div>`).join("")}</div>
+      <div class="stack-legend">${segs.map(s => `<div class="leg-item"><span class="leg-dot ${s.cls}"></span><span>${s.label}</span><b>${fmt(s.val)}</b></div>`).join("")}</div>
+      ${r.baselineSched ? `<p class="note" style="margin:8px 0 0;">5体固定の最良編成: ${r.baselineSched.map(i => nameOf(r, i)).join("、")}</p>` : ""}
+    </div>`;
     host.innerHTML = `${stale}${nowCard(r, loc)}
-      <h3 style="margin:14px 0 6px;font-size:14px;">1週間の編成と料理</h3>
-      <p class="note legend">名前の後ろの印:✨ 大成功の確率を上げる子(料理チャンス・料理アシスト・料理アドバンス) 🍲 鍋を大きくする子(料理パワーアップ・料理アドバンス)</p>
+      ${heroSummary}
+      <h3 class="sec-title">1週間の編成と料理</h3>
+      <p class="note legend">✨ 大成功の確率を上げる子(料理チャンス・料理アシスト・料理アドバンス) / 🍲 鍋を大きくする子(料理パワーアップ・料理アドバンス)</p>
       ${days}
-      <details class="fold"><summary>週間エナジー ${fmt(r.total)}</summary><div class="inner">
-        <div class="kv"><span>週間エナジー(提案どおりに進めた場合の目安)</span><b>${fmt(r.total)}</b></div>
-        <div class="kv"><span>5体固定の最良の編成</span><b>${fmt(r.baseTotal)}(${r.gain >= 0 ? "+" : ""}${r.gain.toFixed(1)}%)</b></div>
-        <div class="kv"><span>きのみ</span><b>${fmt(r.breakdown.berry)}</b></div>
-        <div class="kv"><span>スキル(エナジーチャージ)</span><b>${fmt(r.breakdown.skill)}</b></div>
-        <div class="kv"><span>料理(レシピ食材)</span><b>${fmt(r.breakdown.recipe)}</b></div>
-        <div class="kv"><span>追加食材(なべの余り枠)</span><b>${fmt(r.breakdown.extra)}</b></div>
-        ${r.baselineSched ? `<p class="note">5体固定の最良の編成:${r.baselineSched.map(i => nameOf(r, i)).join("、")}</p>` : ""}
-      </div></details>
       <details class="fold"><summary>曜日ごとの予想</summary><div class="inner">${dayRows}<p class="note">実績との比較は、下の「実績」にあります。</p></div></details>
       <details class="fold"><summary>食材の集計(1週間)</summary><div class="inner">${ingTable(r)}
         ${r.extraList.length ? `<p><b>なべの余り枠に入れる食材:</b>${r.extraList.map(([n, v]) => `${esc(n)} ${fmt(v)}個`).join("、")}</p>` : ""}
@@ -168,8 +208,15 @@
   }
 
   function updateInfo() {
-    const n = PKO.selectCandidates(S().box, S().cond.candLimit).length;
-    $("runInfo").textContent = `BOX ${S().box.length}匹のうち、候補 ${n}匹で計算します(条件は「条件」タブ)。`;
+    const c = S().cond || PKO.defaultCond();
+    const n = PKO.selectCandidates(S().box, c.candLimit).length;
+    $("runInfo").textContent = `BOX ${S().box.length}匹のうち、候補 ${n}匹で計算します`;
+    const pills = $("runPills");
+    if (pills) {
+      const modeName = (PKO.MODES.find(m => m[0] === c.mode) || [, "ワカクサ本島"])[1];
+      const genreName = c.genre || "全ジャンル";
+      pills.innerHTML = `<span class="pill">${esc(modeName)}</span><span class="pill">${esc(genreName)}</span><span class="pill">なべ ${esc(c.pot ?? 15)}</span>${c.camp ? '<span class="pill pill-accent">キャンプ</span>' : ""}`;
+    }
   }
 
   function run() {

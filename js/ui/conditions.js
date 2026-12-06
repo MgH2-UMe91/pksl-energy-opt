@@ -47,8 +47,10 @@
           <div class="infotip hidden" id="ccBaseInfo" role="note">通説10%。日曜はこれに+20%で計算します(ウィークエンドボーナス)。</div>
           <input type="number" data-k="ccBase" value="${esc(S().cond.ccBase ?? "")}" min="0" max="10" step="1" inputmode="decimal" aria-label="料理の大成功の基本の確率(%)"></div>
       </div>
-      <label class="check"><input type="checkbox" data-bool="camp"${c.camp ? " checked" : ""}>いいキャンプチケットを使う</label>
-      <label class="check"><input type="checkbox" data-bool="sleepTap"${c.sleepTap ? " checked" : ""}>睡眠中も毎分タップ</label>
+      <div class="toggle-group">
+        <label class="switch-row"><span>いいキャンプチケットを使う</span><input type="checkbox" class="sw-input" data-bool="camp"${c.camp ? " checked" : ""}><span class="sw-track" aria-hidden="true"></span></label>
+        <label class="switch-row"><span>睡眠中も毎分タップ</span><input type="checkbox" class="sw-input" data-bool="sleepTap"${c.sleepTap ? " checked" : ""}><span class="sw-track" aria-hidden="true"></span></label>
+      </div>
     </div>
 
     <div class="panel">
@@ -74,7 +76,7 @@
 
     <div class="panel">
       <h2>イベント</h2>
-      <label class="check"><input type="checkbox" data-evon${ev.on ? " checked" : ""}>イベントの効果を入れる</label>
+      <label class="switch-row" style="margin-bottom:8px;"><span>イベントの効果を入れる</span><input type="checkbox" class="sw-input" data-evon${ev.on ? " checked" : ""}><span class="sw-track" aria-hidden="true"></span></label>
       <div id="evList">${ev.list.map((e, i) => evRow(e, i)).join("") || '<p class="note">効果はまだありません。</p>'}</div>
       <div class="btnrow"><button class="btn small" type="button" id="evAdd">+ 効果を追加</button></div>
     </div>
