@@ -138,7 +138,7 @@ function buildResult(search, C, Cid, set, R, warnings, cond) {
   const pokes = C.map((c, i) => ({
     i, id: Cid[i], label: c.label, name: c.name, level: c.level, category: c.category, type: c.pokemon.type,
     skillType: c.skillType, kind: c.kind, slEff: c.slEff, approx: c.approx, bbGreat: c.bbGreat, val: c.val,
-    isFav: c.isFav, isMain: c.isMain, cc: c.kind === "cc" || c.kind === "assist",
+    isFav: c.isFav, isMain: c.isMain, cc: c.kind === "cc" || c.kind === "assist" || c.kind === "advance", pot: c.kind === "pot" || c.kind === "advance",
     hours: sim.onHours[i], genkiAvg: sim.onHours[i] > 0 ? sim.eSum[i] / sim.onHours[i] : 0, helps: sim.helpsTot[i]
   }));
 

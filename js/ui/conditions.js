@@ -45,7 +45,7 @@
         ${selField("genre", "今週の料理ジャンル", [["", "指定なし(全ジャンル)"]].concat(PKO.GENRES))}
         <div class="field" style="grid-column: 1 / -1;"><span class="withinfo">料理の大成功の基本の確率(%)<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="ccBaseInfo">i</button></span>
           <div class="infotip hidden" id="ccBaseInfo" role="note">通説10%。日曜はこれに+20%で計算します(ウィークエンドボーナス)。</div>
-          <input type="number" data-k="ccBase" value="${esc(S().cond.ccBase ?? "")}" min="0" max="100" step="1" inputmode="decimal" aria-label="料理の大成功の基本の確率(%)"></div>
+          <input type="number" data-k="ccBase" value="${esc(S().cond.ccBase ?? "")}" min="0" max="10" step="1" inputmode="decimal" aria-label="料理の大成功の基本の確率(%)"></div>
       </div>
       <label class="check"><input type="checkbox" data-bool="camp"${c.camp ? " checked" : ""}>いいキャンプチケットを使う</label>
       <label class="check"><input type="checkbox" data-bool="sleepTap"${c.sleepTap ? " checked" : ""}>睡眠中も毎分タップ</label>
@@ -148,6 +148,7 @@
       const k = t.dataset.k;
       c[k] = t.type === "number" ? (t.value === "" ? "" : Number(t.value)) : t.value;
       if (k === "candLimit") { c[k] = Math.min(PKO.PAPA_MAX, Math.max(5, Math.round(Number(t.value) || 200))); t.value = c[k]; }   // 範囲外の数は、収めた値を欄にも見せる
+      if (k === "ccBase" && t.value !== "") { c[k] = Math.min(PKO.CC_BASE_MAX, Math.max(0, Number(t.value) || 0)); t.value = c[k]; }   // 10%までに収め、欄にも見せる
       rerender = ["mode", "stockInput"].includes(k);
     } else if (t.dataset.fav !== undefined) {
       c.favs = [...document.querySelectorAll("#condHost [data-fav]:checked")].map(x => x.value);

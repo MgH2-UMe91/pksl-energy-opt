@@ -5,6 +5,7 @@
   "use strict";
   const PKO = root.PKO = root.PKO || {};
 
+  PKO.CC_BASE_MAX = 10;   // 料理の大成功の基本の確率の上限(%)
   PKO.defaultCond = function () {
     return {
       mode: "normal", favs: [], main: "", sub1: "", sub2: "", exBuff: "berry",
@@ -31,6 +32,8 @@
     if (!Array.isArray(out.favs)) out.favs = [];
     // 候補の上限は 5〜200匹(元ツールの保存上限 PAPA_MAX まで)。保存済みの値が外れていたら収める
     { const cap = PKO.PAPA_MAX || 200, n = Math.round(Number(out.candLimit) || 200); out.candLimit = Math.min(cap, Math.max(5, n)); }
+    // 大成功の基本の確率は 0〜10%。保存済みの値が10より大きければ10にそろえる(空欄は10%の扱いのまま)
+    if (out.ccBase !== "" && out.ccBase != null && Number.isFinite(Number(out.ccBase))) out.ccBase = Math.min(PKO.CC_BASE_MAX, Math.max(0, Number(out.ccBase)));
     // 時刻の項目がない古い保存データは、元ツールと同じ並び(起床の1・7・13時間後、15.5時間後に就寝)にする
     const wm = clockMin(out.wake.mode === "perDay" ? out.wake.days[PKO.repWakeDay(out.wake)] : out.wake.same);
     if (!Array.isArray(o.meals) || o.meals.length !== 3 || o.meals.some(x => clockMin(x) == null)) out.meals = PKO.MEAL_T.map(h => clockStr((wm ?? 420) + h * 60));
@@ -81,7 +84,7 @@
     const raw = cond && cond.ccBase;
     if (raw === "" || raw == null) return 0.1;   // 空欄は元ツールと同じ10%
     const v = Number(raw);
-    return Number.isFinite(v) ? Math.min(100, Math.max(0, v)) / 100 : 0.1;
+    return Number.isFinite(v) ? Math.min(PKO.CC_BASE_MAX, Math.max(0, v)) / 100 : 0.1;
   };
 
   // 元ツールの num():空・不正なら既定値

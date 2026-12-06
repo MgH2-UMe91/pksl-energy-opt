@@ -104,6 +104,8 @@
       case "Tasty Chance S": P.kind = "cc"; P.val = v() / 100; break;
       case "Cooking Power-Up S": P.kind = "pot"; P.val = v(); break;
       case "Cooking Power-Up S (Minus)": P.kind = "pot"; P.val = v(); P.heal2 = N.getSkillSubValue(skill, lv); break;
+      case "Cooking Advance S": case "Cooking Advance S (Mystical Fire)":   // ムウマージ:鍋の増加(料理パワーアップSと同じ表)+大成功の確率の上がり方(にとよんの getSkillSubValue、%)
+        P.kind = "advance"; P.val = v(); P.great = N.getSkillSubValue(skill, lv) / 100; break;
       case "Extra Helpful S": P.kind = "helpSup"; P.val = v(); break;
       case "Helper Boost": P.kind = "boost"; P.boostType = pokemon.type; P.boostRow = [1, 2, 3, 4, 5].map(s => N.getSkillValue(skill, Math.min(lv, 6), s)); break;
       case "Cooking Assist S (Bulk Up)": P.kind = "assist"; P.val = v(); P.great = N.getSkillSubValue(skill, lv) / 100; break;
@@ -212,6 +214,9 @@
       case "badDreams":   // ナイトメア:エナジー+、あく以外のチームのげんき −12
         X.skillE += trig * P.val;
         for (let r = 0; r < T.length; r++) { const j = T[r]; if (C[j].pokemon.type !== "あく") X.add[j] -= 12 * trig; }
+        return;
+      case "advance":   // 料理アドバンスS:次の料理の鍋(料理パワーアップSと同じ)と大成功の確率(料理チャンスSと同じ)を足す
+        if (st.meal >= 0) { X.accPot[st.meal] += trig * P.val; X.acc[st.meal] += trig * P.great; }
         return;
       case "moonlight": {  // つきのひかり:自分を回復、50%でほかの1匹も回復
         const before = T.map(j => X.add[j]);

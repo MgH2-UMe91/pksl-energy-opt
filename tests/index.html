@@ -148,8 +148,8 @@ function testNitoMatch() {
   const one = name => { const p = pokemonDB.find(x => x.name === name); const s = PKO.sanitizeEntry({ p: p.name, lv: 60, sl: 5, pat: "aab", nu: "other", nd: "other", subs: [] }); return prepCandidate(s, PKO.buildSettings({ field: 0 }, {}, {}, { TYPE_NAMES, ING_NAMES })); };
   const chk = [["ピカチュウ", c => c.kind === "eCeil" && c.val === N.getSkillValue("Charge Strength S", 5)], ["サーナイト", c => c.kind === "all" && c.val === N.getSkillValue("Energy for Everyone S", 5)],
     ["デデンネ", c => c.kind === "cc" && c.val === N.getSkillValue("Tasty Chance S", 5) / 100], ["ダークライ", c => c.kind === "badDreams" && c.val === Math.ceil(N.getSkillValue("Charge Strength M (Bad Dreams)", 5))],
-    ["ラッキー", c => c.kind === "all" && c.val === N.getSkillValue("Energy for Everyone S", 5)], ["ミミッキュ", c => c.kind === "bb" && c.bbOwn === N.getSkillValue("Berry Burst (Disguise)", 5) && c.bbGreat > 1 && c.bbGreat < 1 + N.disguiseSuccessRate + 1e-9]];
-  for (const [nm, f] of chk) { const c = one(nm); check(`スキルの値:${nm}(${c && c.skillType})Lv5`, !!c && f(c), c && JSON.stringify({ kind: c.kind, val: c.val, bbOwn: c.bbOwn, bbGreat: c.bbGreat })); }
+    ["ラッキー", c => c.kind === "all" && c.val === N.getSkillValue("Energy for Everyone S", 5)], ["ムウマージ", c => c.kind === "advance" && c.val === N.getSkillValue("Cooking Advance S (Mystical Fire)", 5) && c.great === N.getSkillSubValue("Cooking Advance S (Mystical Fire)", 5) / 100 && c.skTab.slice(1).every((t, l) => t.kind === "advance" && t.val === N.getSkillValue("Cooking Advance S (Mystical Fire)", l + 1) && t.great === N.getSkillSubValue("Cooking Advance S (Mystical Fire)", l + 1) / 100)], ["ミミッキュ", c => c.kind === "bb" && c.bbOwn === N.getSkillValue("Berry Burst (Disguise)", 5) && c.bbGreat > 1 && c.bbGreat < 1 + N.disguiseSuccessRate + 1e-9]];
+  for (const [nm, f] of chk) { const c = one(nm); check(`スキルの値:${nm}(${c && c.skillType})Lv5`, !!c && f(c), c && JSON.stringify({ kind: c.kind, val: c.val, great: c.great, bbOwn: c.bbOwn, bbGreat: c.bbGreat })); }
 }
 
 // 3d. 編成のルール:伝説・幻は1チームに1匹まで(ラティアス+ラティオスだけ2匹まで)
@@ -384,9 +384,9 @@ function testRecipeAvg() {
   check("一覧の並び:先頭のレシピをLv1にすると順位が下がる・エナジーは料理カードの式(lv0+lv0×ボーナス)", PKO.sortRecipesByEnergy(curry, lvTop1)[0].r !== top && PKO.recipeEnergyAt(top, 1) === top.lv0 + Math.round(top.lv0 * ENERGY.recipeLevelBonusPercent[0] / 100));
 
   section("7b. 設定のバックアップ(BOXは入れない)");
-  const st = { cond: Object.assign(PKO.defaultCond(), { ccBase: 30, bed: "23:30", candLimit: 150 }), recipeLv: { mode: "each", uniform: 40, levels: { A: 55, B: "" }, updatedAt: 1 }, stock: { "とくせんリンゴ": 12, "あまいミツ": "" }, box: [{ id: "x" }], result: { total: 1 } };
+  const st = { cond: Object.assign(PKO.defaultCond(), { ccBase: 8, bed: "23:30", candLimit: 150 }), recipeLv: { mode: "each", uniform: 40, levels: { A: 55, B: "" }, updatedAt: 1 }, stock: { "とくせんリンゴ": 12, "あまいミツ": "" }, box: [{ id: "x" }], result: { total: 1 } };
   const json = PKO.settingsBackupJson(st, "dark"), obj = JSON.parse(json);
-  check("書き出し:条件・レシピLv・備蓄・表示だけを入れ、BOX・結果は入れない", obj.app === "hensei-navi" && obj.kind === "settings" && !("box" in obj) && !("result" in obj) && obj.theme === "dark" && obj.cond.ccBase === 30);
+  check("書き出し:条件・レシピLv・備蓄・表示だけを入れ、BOX・結果は入れない", obj.app === "hensei-navi" && obj.kind === "settings" && !("box" in obj) && !("result" in obj) && obj.theme === "dark" && obj.cond.ccBase === 8);
   check("ファイル名:hensei-navi_settings_日付.json", PKO.settingsBackupName(new Date(2026, 11, 3)) === "hensei-navi_settings_20261203.json");
   const back = PKO.parseSettingsBackup(String.fromCharCode(0xFEFF) + json);
   check("候補の上限:5〜200に収める(250→200・2→5・空→200)", PKO.normalizeCond({ candLimit: 250 }).candLimit === 200 && PKO.normalizeCond({ candLimit: 2 }).candLimit === 5 && PKO.normalizeCond({ candLimit: "" }).candLimit === 200 && PKO.normalizeCond({}).candLimit === 200 && PKO.normalizeCond({ candLimit: "abc" }).candLimit === 200);
@@ -432,7 +432,8 @@ function testTimes() {
   const L = PKO.locateNow(new Date(2026, 11, 1, 14, 30), c);
   const L2 = PKO.locateNow(new Date(2026, 11, 1, 15, 30), c);
   check("「今」の判定も時刻に合わせる(区切り15:00、14:30は朝〜昼で次は夜ごはん、15:30は昼〜夜)", L.b === 0 && L.nextMeal === 5 && L2.b === 1);
-  check("大成功の基本の確率:既定10%・30%・範囲外は丸める・空欄は10%", PKO.ccBaseOf(PKO.defaultCond()) === 0.1 && PKO.ccBaseOf({ ccBase: 30 }) === 0.3 && PKO.ccBaseOf({ ccBase: 150 }) === 1 && PKO.ccBaseOf({ ccBase: "" }) === 0.1 && PKO.ccBaseOf({ ccBase: 0 }) === 0);
+  check("大成功の基本の確率:既定10%・5%・10%より大きい値は10%に丸める・空欄は10%・0は0%", PKO.ccBaseOf(PKO.defaultCond()) === 0.1 && PKO.ccBaseOf({ ccBase: 5 }) === 0.05 && PKO.ccBaseOf({ ccBase: 30 }) === 0.1 && PKO.ccBaseOf({ ccBase: 150 }) === 0.1 && PKO.ccBaseOf({ ccBase: "" }) === 0.1 && PKO.ccBaseOf({ ccBase: 0 }) === 0);
+  check("大成功の基本の確率:保存してある値が10より大きければ読み込むときに10にそろえる(30→10・7→7・空欄は空欄のまま)", PKO.normalizeCond({ ccBase: 30 }).ccBase === 10 && PKO.normalizeCond({ ccBase: 7 }).ccBase === 7 && PKO.normalizeCond({ ccBase: "" }).ccBase === "" && PKO.normalizeCond({}).ccBase === 10);
   const db = pokemonDB;
   const nm = n => (PKO.findPokemonByName(db, n) || {}).name || null;
   check("名前:キュウコン(アローラ) → キュウコン（アローラのすがた）", nm("キュウコン(アローラ)") === "キュウコン（アローラのすがた）" && nm("キュウコン（アローラ）") === "キュウコン（アローラのすがた）");
@@ -449,11 +450,11 @@ async function testTimesWorker(box, patterns, expected) {
   if (document.getElementById("skipOracle").checked) { log("skip", "飛ばしました"); return; }
   const imp = PKO.importText([], JSON.stringify(box), pokemonDB);
   const p = patterns[0];
-  const cond = Object.assign({}, p.cond, { effort: "fast", ccBase: 30, meals: ["07:30", "12:00", "19:00"], bed: "23:00", wake: { mode: "same", same: "07:00", days: ["07:00", "07:00", "07:00", "07:00", "07:00", "07:00", "07:00"] } });
+  const cond = Object.assign({}, p.cond, { effort: "fast", ccBase: 0, meals: ["07:30", "12:00", "19:00"], bed: "23:00", wake: { mode: "same", same: "07:00", days: ["07:00", "07:00", "07:00", "07:00", "07:00", "07:00", "07:00"] } });
   let r, r10;
   try { r = await runWorker({ candidates: imp.box, cond, recipeLv: p.recipeLv, stock: p.stock }); r10 = await runWorker({ candidates: imp.box, cond: Object.assign({}, cond, { ccBase: 10 }), recipeLv: p.recipeLv, stock: p.stock }); }
   catch (err) { check("実行", false, err.message); return; }
-  check(`大成功の基本30%:月〜土の大成功確率は30%以上、日曜は50%以上(週間 ${Math.round(r.total).toLocaleString()} / 同じ条件で10% ${Math.round(r10.total).toLocaleString()})`, r.meals.slice(0, 18).every(x => x.p >= 0.3 - 1e-9) && r.meals.slice(18).every(x => x.p >= 0.5 - 1e-9) && r.total > r10.total * 1.02 && r10.meals[0].p < 0.3);
+  check(`大成功の基本の確率 0%と10%:10%なら月〜土の大成功確率は10%以上、日曜は30%以上、0%のときは日曜でも20%以上(週間 10% ${Math.round(r10.total).toLocaleString()} / 0% ${Math.round(r.total).toLocaleString()})`, r10.meals.slice(0, 18).every(x => x.p >= 0.1 - 1e-9) && r10.meals.slice(18).every(x => x.p >= 0.3 - 1e-9) && r.meals.slice(18).every(x => x.p >= 0.2 - 1e-9) && r10.total > r.total && r.meals[0].p < 0.1);
   check("料理は21食とも決まる・編成も21ブロック", r.meals.length === 21 && r.sched.length === 21);
   let msg = "";
   try { await runWorker({ candidates: imp.box, cond: Object.assign({}, cond, { bed: "18:00" }), recipeLv: p.recipeLv, stock: p.stock }); } catch (err) { msg = err.message; }

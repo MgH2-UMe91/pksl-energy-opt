@@ -131,7 +131,6 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .team { list-style: none; padding: 0; margin: 6px 0; display: flex; flex-wrap: wrap; gap: 6px; }
 .team li { padding: 4px 8px; border-radius: 8px; background: var(--panel2); font-size: 13px; }
 .team li.new { background: var(--in); color: var(--in-ink); font-weight: 700; }
-.team li.cc::after { content: " 🍳"; }
 details.day { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); margin-bottom: 8px; }
 details.day > summary { padding: 10px 12px; font-weight: 700; cursor: pointer; }
 details.day[open] > summary { border-bottom: 1px solid var(--line); }

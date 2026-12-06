@@ -71,9 +71,13 @@
     const nm = nextMealOfBlock(blk);
     return nm != null && r.meals[nm].ccStack > 0.0005;
   }
+  // 名前の後ろの印。✨=大成功の確率を上げる子(料理チャンス・料理アシスト・料理アドバンス)、🍲=鍋を大きくする子(料理パワーアップ・料理アドバンス)
+  // 前の版の結果には pot がないので、スキルの種類(kind)から決める
+  const CC_KINDS = ["cc", "assist", "advance"], POT_KINDS = ["pot", "advance"];
+  function marksOf(p) { return (CC_KINDS.includes(p.kind) || p.cc ? "✨" : "") + (POT_KINDS.includes(p.kind) || p.pot ? "🍲" : ""); }
   function teamList(r, blk) {
     const ch = changes(r, blk);
-    return `<ul class="team">${r.sched[blk].map(i => `<li class="${ch.add.includes(i) && blk > 0 ? "new" : ""} ${r.pokes[i].cc ? "cc" : ""}">${nameOf(r, i)}</li>`).join("")}</ul>`;
+    return `<ul class="team">${r.sched[blk].map(i => { const m = marksOf(r.pokes[i]); return `<li class="${ch.add.includes(i) && blk > 0 ? "new" : ""}">${nameOf(r, i)}${m ? ` <span class="mk" aria-hidden="true">${m}</span>` : ""}</li>`; }).join("")}</ul>`;
   }
 
   function nowCard(r, loc) {
@@ -139,6 +143,7 @@
     const old = saved.result.engine !== PKO.ENGINE_VERSION ? `<p class="note" style="color:var(--warn)">この結果は計算の版 ${esc(saved.result.engine)} で出したものです。</p>` : "";
     host.innerHTML = `${stale}${nowCard(r, loc)}
       <h3 style="margin:14px 0 6px;font-size:14px;">1週間の編成と料理</h3>
+      <p class="note legend">名前の後ろの印:✨ 大成功の確率を上げる子(料理チャンス・料理アシスト・料理アドバンス) 🍲 鍋を大きくする子(料理パワーアップ・料理アドバンス)</p>
       ${days}
       <details class="fold"><summary>週間エナジー ${fmt(r.total)}</summary><div class="inner">
         <div class="kv"><span>週間エナジー(提案どおりに進めた場合の目安)</span><b>${fmt(r.total)}</b></div>
