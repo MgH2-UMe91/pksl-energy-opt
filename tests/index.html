@@ -598,6 +598,31 @@ async function ocrSamples() {
   });
 }
 
+// 3i. げんき回復スキルの性格の補正(T-016、js/nito-prep.js の scaleRecovery):攻略Wiki に合わせる
+function testNatureHeal() {
+  section("3i. げんき回復スキルの性格の補正(げんきオール・エールは受け取る子、きのみジュースは↑だけ、つきのひかりは使った子)");
+  const set = PKO.buildSettings(PKO.defaultCond(), {}, {}, { TYPE_NAMES, ING_NAMES });
+  const mk = (name, nature) => { const nn = PKO.natureToNuNd(nature); return prepCandidate(PKO.sanitizeEntry({ p: name, lv: 60, sl: 3, pat: "aaa", nu: nn.nu, nd: nn.nd, nature, subs: Array(5).fill("その他") }), set); };
+  const juice = mk("ツボツボ", "がんばりや"), all = mk("プクリン", "がんばりや");
+  check("性格の補正の値:ずぶとい 1.2・せっかち 0.88・がんばりや 1", mk("プクリン", "ずぶとい").erf === 1.2 && mk("プクリン", "せっかち").erf === 0.88 && all.erf === 1);
+  check("きのみジュース(ツボツボ)だけに「↑だけ」の印が付く", juice.erfUpOnly === true && all.erfUpOnly === false);
+  // 受け取る子:使う子(補正なし)・↑・↓・補正なし。1回 18 を受けたときの増え方
+  const heal = (user, val) => {
+    const C = [user, { erf: 1.2 }, { erf: 0.88 }, { erf: 1 }], T = [0, 1, 2, 3], X = { add: [0, 0, 0, 0], skillE: 0 };
+    applySkill(Object.assign({}, user, { val }), 1, 0, T, C, { meal: -1 }, set, X);
+    return X.add.map(v => Math.round(v * 1000) / 1000);
+  };
+  const near = (a, b) => a.length === b.length && a.every((v, k) => Math.abs(v - b[k]) < 1e-6);
+  const ra = heal(all, 18), rj = heal(juice, 18);
+  check("げんきオールS 18:↑ 21.6・↓ 15.84・補正なし 18(受け取る子の補正を1回)", near(ra, [18, 21.6, 15.84, 18]), JSON.stringify(ra));
+  check("きのみジュース 18:↑ 21.6・↓ 18(↓はかけない)・補正なし 18(例:せっかちのカイリューが受けると 18)", near(rj, [18, 21.6, 18, 18]), JSON.stringify(rj));
+  // つきのひかり:自分に val、ほかの3匹に 0.5×val÷3 ずつ。補正は使った子のもの(受け取る子の性格は見ない)
+  const rmDown = heal(mk("ブラッキー", "せっかち"), 12), rmUp = heal(mk("ブラッキー", "ずぶとい"), 12), rmN = heal(mk("ブラッキー", "がんばりや"), 12);
+  check("つきのひかり 12(使った子が↓):自分 10.56、ほかは受け取る子の性格によらず 2×0.88=1.76", near(rmDown, [10.56, 1.76, 1.76, 1.76]), JSON.stringify(rmDown));
+  check("つきのひかり 12(使った子が↑):自分 14.4、ほかは 2×1.2=2.4", near(rmUp, [14.4, 2.4, 2.4, 2.4]), JSON.stringify(rmUp));
+  check("つきのひかり 12(使った子が補正なし):受け取る子が↑・↓でも、自分 12・ほかは 2", near(rmN, [12, 2, 2, 2]), JSON.stringify(rmN));
+}
+
 async function testOcrLocate(samples) {
   section("9. OCR:目印の位置(PNG・色の薄いJPEG)");
   const C = Reader.colors;
@@ -701,6 +726,7 @@ async function main() {
     testRecipeAvg();
     testLocate();
     testTimes();
+    testNatureHeal();
     const samples = await ocrSamples();
     await testOcrLocate(samples);
     testOcrDraft();
