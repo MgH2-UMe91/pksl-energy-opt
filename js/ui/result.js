@@ -85,16 +85,17 @@
     const nm = nextMealOfBlock(blk);
     return nm != null && r.meals[nm].ccStack > 0.0005;
   }
-  // 名前の後ろの印。✨=大成功の確率を上げる子(料理チャンス・料理アシスト・料理アドバンス)、赤い鍋=鍋を大きくする子(料理パワーアップ・料理アドバンス)、
-  // ピンクのハート=げんきを回復する子(げんきオール・げんきエール・げんきチャージと、その変種)。並びは ✨・鍋・❤️
+  // 名前の後ろの印。料理チャンスの鍋=大成功の確率を上げる子(料理チャンス・料理アシスト・料理アドバンス)、赤い鍋=鍋を大きくする子(料理パワーアップ・料理アドバンス)、
+  // ピンクのハート=げんきを回復する子(げんきオール・げんきエール・げんきチャージと、その変種)。並びは 料理チャンス・鍋・❤️
   // 前の版の結果には pot がないので、スキルの種類(kind)から決める
   const CC_KINDS = ["cc", "assist", "advance"], POT_KINDS = ["pot", "advance"];
   const HEAL_RE = /げんき(オール|エール|チャージ)/;
-  const POT_SVG = '<svg class="pot-ico" viewBox="0 0 24 24" role="img" aria-label="鍋を広げる" focusable="false"><path d="M12 1.6c.5 2.3 3.1 3.5 3.1 6.1a3.1 3.1 0 0 1-6.2 0c0-1.1.5-1.9 1.2-2.6.1 1 .5 1.5 1 1.7C11 5.3 11.4 3.5 12 1.6z" fill="#FF8A1F" stroke="#D96A00" stroke-width="1" stroke-linejoin="round"/><path d="M3 14h2.2M18.8 14H21" fill="none" stroke="#8e1b1b" stroke-width="2" stroke-linecap="round"/><path d="M5 12.6h14v4.6A4.8 4.8 0 0 1 14.200 22h-4.400A4.8 4.8 0 0 1 5 17.200z" fill="#e53935" stroke="#8e1b1b" stroke-width="1.4" stroke-linejoin="round"/><path d="M4.200 12.600h15.600" stroke="#8e1b1b" stroke-width="2" stroke-linecap="round"/><path d="M8 15.400v2.400" stroke="#ffb4ab" stroke-width="1.5" stroke-linecap="round"/></svg>';
+  const CC_ICO = '<img class="pot-ico cc-ico" src="icons/cc-pot.png" alt="大成功の確率アップ">';
+  const POT_SVG = '<img class="pot-ico pot-fire-ico" src="icons/pot-fire.png" alt="鍋を広げる">';
   const HEART_SVG = '<svg class="pot-ico heart-ico" viewBox="0 0 24 24" role="img" aria-label="元気を回復" focusable="false"><path d="M12 20.5C5 15.2 3 12 3 8.9 3 6.3 5 4.5 7.3 4.5c1.8 0 3.5 1 4.7 2.8 1.2-1.8 2.9-2.8 4.7-2.8C19 4.5 21 6.3 21 8.9c0 3.100-2 6.300-9 11.600z" fill="#F9A8C9" stroke="#D9709B" stroke-width="1.4" stroke-linejoin="round"/></svg>';
   const isCc = p => CC_KINDS.includes(p.kind) || !!p.cc, isPot = p => POT_KINDS.includes(p.kind) || !!p.pot, isHeal = p => HEAL_RE.test(p.skillType || "");
   function marksOf(p) {
-    return (isCc(p) ? '<span class="mk-i" role="img" aria-label="大成功の確率アップ">✨</span>' : "") + (isPot(p) ? POT_SVG : "") + (isHeal(p) ? HEART_SVG : "");
+    return (isCc(p) ? CC_ICO : "") + (isPot(p) ? POT_SVG : "") + (isHeal(p) ? HEART_SVG : "");
   }
   function teamList(r, blk) {
     const ch = changes(r, blk);
@@ -229,7 +230,7 @@
     host.innerHTML = `${stale}${nowCard(r, loc)}${trainSwapCard(r)}
       ${heroSummary}
       <h3 class="sec-title">1週間の編成と料理</h3>
-      <p class="note legend">✨ 大成功の確率を上げる子(料理チャンス・料理アシスト・料理アドバンス) / ${POT_SVG} 鍋を大きくする子(料理パワーアップ・料理アドバンス) / ${HEART_SVG} 元気を回復(げんきオール・エール・チャージ)</p>
+      <p class="note legend">${CC_ICO} 大成功の確率を上げる子(料理チャンス・料理アシスト・料理アドバンス) / ${POT_SVG} 鍋を大きくする子(料理パワーアップ・料理アドバンス) / ${HEART_SVG} 元気を回復(げんきオール・エール・チャージ)</p>
       ${days}
       <details class="fold"><summary>曜日ごとの予想</summary><div class="inner">${dayRows}<p class="note">実績との比較は、下の「実績」にあります。</p></div></details>
       <details class="fold"><summary>食材の集計(1週間)</summary><div class="inner">${ingTable(r)}
