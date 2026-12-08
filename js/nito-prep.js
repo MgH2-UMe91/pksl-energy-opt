@@ -72,7 +72,8 @@
       case "Charge Strength M (Bad Dreams)": P.kind = "badDreams"; P.val = Math.ceil(v() * (1 + fb / 100)); break;
       case "Charge Energy S": P.kind = "charge"; P.val = v(); break;
       case "Charge Energy S (Moonlight)": P.kind = "moonlight"; P.val = v(); break;
-      case "Energy for Everyone S": case "Energy for Everyone S (Berry Juice)": P.kind = "all"; P.val = v(); break;
+      case "Energy for Everyone S": P.kind = "all"; P.val = v(); break;
+      case "Energy for Everyone S (Berry Juice)": P.kind = "all"; P.val = v(); P.erfUpOnly = true; break;   // きのみジュース:性格の補正は↑だけ(攻略Wiki)
       case "Energizing Cheer S": case "Energizing Cheer S (Nuzzle)": P.kind = "cheer"; P.val = v(); break;
       case "Energizing Cheer S (Heal Pulse)": {
         P.kind = "heal2"; P.val = v(); P.helps = N.getSkillSubValue(skill, lv);
@@ -191,12 +192,12 @@
       for (let l = 1; l <= 7; l++) skTab.push(skillParamsNito(skill, l, pokemon, iv, set, m, ctx));
       P0 = skTab[L];
     } else { P0 = EMPTY(); P0.kind = kind0; }
-    const { kind, val, ingSel, heal2, bbOwn, bbOther, bbGreat, grp, approx, helps, helpsL, latiosName, extra, firstIng, great, boostType, boostRow } = P0;
+    const { kind, val, ingSel, heal2, bbOwn, bbOther, bbGreat, grp, approx, helps, helpsL, latiosName, extra, firstIng, great, boostType, boostRow, erfUpOnly } = P0;
 
     return {
       name: pokemon.name, label: saved.label, pokemon, level,
       base0, ownSpeed, otebo,
-      fr, bp, ingList, extraList, helpsUntilFull, skillRate, kind, val, heal2, bbOwn, bbOther, bbGreat, grp, approx, helps, helpsL, latiosName, extra, firstIng, great, boostType, boostRow, ingSel, skTab,
+      fr, bp, ingList, extraList, helpsUntilFull, skillRate, kind, val, heal2, bbOwn, bbOther, bbGreat, grp, approx, helps, helpsL, latiosName, extra, firstIng, great, boostType, boostRow, ingSel, skTab, erfUpOnly: !!erfUpOnly,
       capNight: iv.isSkillSpecialty ? 2 : 1, perBerry,   // 睡眠中にためておけるスキルの回数(にとよん:とくいがスキル・オールは2回)
       category: pokemon.category, skillType: skill === pokemon.nitoSkill ? pokemon.skillType : (N.ja.skills[skill] || skill), sl: Lraw, slEff: L,
       dataMissing: false,
@@ -223,18 +224,21 @@
         const before = T.map(j => X.add[j]);
         X.add[i] += trig * P.val;
         if (T.length > 1) for (let r = 0; r < T.length; r++) if (T[r] !== i) X.add[T[r]] += 0.5 * trig * P.val / (T.length - 1);
-        scaleRecovery(before, T, C, X);
+        scaleRecovery(before, T, C, X, C[i].erf);   // つきのひかりは、使った子の性格の補正を、回復を受けた全員にかける(攻略Wiki)
         return;
       }
     }
     const before = T.map(j => X.add[j]);
     papaApply(P, trig, i, T, C, st, set, X);
-    scaleRecovery(before, T, C, X);
+    scaleRecovery(before, T, C, X, undefined, !!P.erfUpOnly);
   }
-  // げんき回復(増えた分だけ)に、受け取る側の性格の補正をかける(にとよんの energyRecoveryFactor。げんき回復↑1.2・↓0.88)
-  function scaleRecovery(before, T, C, X) {
+  // げんき回復(増えた分だけ)に性格の補正をかける(にとよんの energyRecoveryFactor。げんき回復↑1.2・↓0.88)
+  // 補正は、ふだんは受け取る側。fixed があれば全員にその値(つきのひかり:使った子の補正)。upOnly なら↑だけかけ、↓は1のまま(きのみジュース)
+  function scaleRecovery(before, T, C, X, fixed, upOnly) {
     for (let r = 0; r < T.length; r++) {
-      const j = T[r], d = X.add[j] - before[r], f = C[j].erf;
+      const j = T[r], d = X.add[j] - before[r];
+      let f = fixed != null ? fixed : C[j].erf;
+      if (upOnly && f != null && f < 1) f = 1;
       if (d > 0 && f != null && f !== 1) X.add[j] = before[r] + d * f;
     }
   }
