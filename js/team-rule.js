@@ -8,7 +8,7 @@
 (function (root) {
   const PKO = root.PKO;
   const PENALTY = 1e12;
-  const papaEval = root.evaluatePlan, papaTimeline = root.timelinePlan;
+  let papaEval = root.evaluatePlan, papaTimeline = root.timelinePlan;   // PKO.useTeamRule() を呼んだときの関数(育成の入れ替え朝の包みの外側にくる)
 
   const rarityOf = c => (c && c.pokemon && c.pokemon.rarity) || "normal";
   const nitoOf = c => (c && c.pokemon && c.pokemon.nito) || "";
@@ -41,6 +41,8 @@
 
   // engine の evaluatePlan・timelinePlan を、ルールつきに差し替える(js/nito-prep.js の PKO.useNito と同じく、読み込んだあとに呼ぶ)
   PKO.useTeamRule = function () {
+    if (root.evaluatePlan === evaluatePlanRule) return;   // 2回目は何もしない
+    papaEval = root.evaluatePlan; papaTimeline = root.timelinePlan;
     root.evaluatePlan = evaluatePlanRule;
     root.timelinePlan = timelinePlanRule;
   };

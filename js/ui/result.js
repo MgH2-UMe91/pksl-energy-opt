@@ -86,14 +86,15 @@
     return nm != null && r.meals[nm].ccStack > 0.0005;
   }
   // 名前の後ろの印。✨=大成功の確率を上げる子(料理チャンス・料理アシスト・料理アドバンス)、赤い鍋=鍋を大きくする子(料理パワーアップ・料理アドバンス)、
-  // ❤️=げんきを回復する子(げんきオール・げんきエール・げんきチャージと、その変種)。並びは ✨・鍋・❤️
+  // ピンクのハート=げんきを回復する子(げんきオール・げんきエール・げんきチャージと、その変種)。並びは ✨・鍋・❤️
   // 前の版の結果には pot がないので、スキルの種類(kind)から決める
   const CC_KINDS = ["cc", "assist", "advance"], POT_KINDS = ["pot", "advance"];
   const HEAL_RE = /げんき(オール|エール|チャージ)/;
-  const POT_SVG = '<svg class="pot-ico" viewBox="0 0 24 24" role="img" aria-label="鍋を広げる" focusable="false"><path d="M3 10.5h2.2M18.8 10.5H21" fill="none" stroke="#8e1b1b" stroke-width="2" stroke-linecap="round"/><path d="M5 9.5h14v5.2A5.3 5.3 0 0 1 13.7 20h-3.4A5.3 5.3 0 0 1 5 14.7z" fill="#e53935" stroke="#8e1b1b" stroke-width="1.4" stroke-linejoin="round"/><path d="M4.2 9.5h15.6" stroke="#8e1b1b" stroke-width="2" stroke-linecap="round"/><path d="M8 12.3v2.6" stroke="#ffb4ab" stroke-width="1.5" stroke-linecap="round"/></svg>';
+  const POT_SVG = '<svg class="pot-ico" viewBox="0 0 24 24" role="img" aria-label="鍋を広げる" focusable="false"><path d="M12 1.6c.5 2.3 3.1 3.5 3.1 6.1a3.1 3.1 0 0 1-6.2 0c0-1.1.5-1.9 1.2-2.6.1 1 .5 1.5 1 1.7C11 5.3 11.4 3.5 12 1.6z" fill="#FF8A1F" stroke="#D96A00" stroke-width="1" stroke-linejoin="round"/><path d="M3 14h2.2M18.8 14H21" fill="none" stroke="#8e1b1b" stroke-width="2" stroke-linecap="round"/><path d="M5 12.6h14v4.6A4.8 4.8 0 0 1 14.200 22h-4.400A4.8 4.8 0 0 1 5 17.200z" fill="#e53935" stroke="#8e1b1b" stroke-width="1.4" stroke-linejoin="round"/><path d="M4.200 12.600h15.600" stroke="#8e1b1b" stroke-width="2" stroke-linecap="round"/><path d="M8 15.400v2.400" stroke="#ffb4ab" stroke-width="1.5" stroke-linecap="round"/></svg>';
+  const HEART_SVG = '<svg class="pot-ico heart-ico" viewBox="0 0 24 24" role="img" aria-label="元気を回復" focusable="false"><path d="M12 20.5C5 15.2 3 12 3 8.9 3 6.3 5 4.5 7.3 4.5c1.8 0 3.5 1 4.7 2.8 1.2-1.8 2.9-2.8 4.7-2.8C19 4.5 21 6.3 21 8.9c0 3.100-2 6.300-9 11.600z" fill="#F9A8C9" stroke="#D9709B" stroke-width="1.4" stroke-linejoin="round"/></svg>';
   const isCc = p => CC_KINDS.includes(p.kind) || !!p.cc, isPot = p => POT_KINDS.includes(p.kind) || !!p.pot, isHeal = p => HEAL_RE.test(p.skillType || "");
   function marksOf(p) {
-    return (isCc(p) ? '<span class="mk-i" role="img" aria-label="大成功の確率アップ">✨</span>' : "") + (isPot(p) ? POT_SVG : "") + (isHeal(p) ? '<span class="mk-i" role="img" aria-label="げんきを回復">❤️</span>' : "");
+    return (isCc(p) ? '<span class="mk-i" role="img" aria-label="大成功の確率アップ">✨</span>' : "") + (isPot(p) ? POT_SVG : "") + (isHeal(p) ? HEART_SVG : "");
   }
   function teamList(r, blk) {
     const ch = changes(r, blk);
@@ -102,6 +103,33 @@
       const badge = isNew ? '<span class="tbadge tbadge-in">IN</span>' : "";
       return `<li class="${isNew ? "new" : ""} ${m ? "has-mk" : ""}"><span>${nameOf(r, i)}</span>${m ? `<span class="mk">${m}</span>` : ""}${badge}</li>`;
     }).join("")}</ul>`;
+  }
+
+  // 育成の入れ替え朝:チェックした朝の、睡眠チーム5匹それぞれの元気の見込み(起床 → 朝ごはん → ためたスキルの後)。100未満の子は目立たせる
+  // 結果の形(js/worker.js):r.trainSwap = [{ day: 0〜6(月=0), score, ok, short, members: [{ i: r.pokes の番号, bed, night, wake, meal, heal, genki, ok }] }]
+  //   wake=起床後の元気、meal=朝ごはんの後、heal=ためたスキルの回復、genki=スキルの後(100以上かの判定に使う値)
+  const TRAIN_OK = 100;
+  function trainSwapCard(r) {
+    const c = S().cond, days = (c.trainSwapDays || []).map((on, d) => on ? d : -1).filter(d => d >= 0);
+    if (!days.length) return "";
+    const data = Array.isArray(r.trainSwap) ? r.trainSwap : null;
+    const head = `<h2 class="withinfo">育成の入れ替え朝</h2>`;
+    if (!data) return `<div class="panel train-card">${head}<p class="note">${days.map(d => PKO.DAY_NAMES[d]).join("・")}曜の朝がチェックされています。この結果には、入れ替え朝の元気の見込みがありません。「最適化する」を押し直してください。</p></div>`;
+    const v = x => Number.isFinite(Number(x)) ? Math.round(Number(x)) : "—";
+    const rows = days.map(d => {
+      const t = data.find(x => x.day === d);
+      const dn = PKO.DAY_NAMES[d];
+      if (!t || !Array.isArray(t.members) || !t.members.length) return `<div class="train-day"><div class="train-dayhead"><span class="day-chip d${d}">${dn}</span><b>${dn}曜の朝</b></div><p class="note">この朝の見込みはありません(前の夜の睡眠チームがいないか、計算していません)</p></div>`;
+      const low = t.members.filter(m => !(Number(m.genki) >= TRAIN_OK - 1e-9)).length;
+      const items = t.members.map(m => {
+        const p = r.pokes[m.i], g = Number(m.genki), ng = !(g >= TRAIN_OK - 1e-9), pct = Math.max(0, Math.min(100, g));
+        const mk = p ? marksOf(p) : "";
+        return `<li class="train-mem${ng ? " is-low" : ""}"><span class="train-name">${p ? esc(p.label) : "?"}${mk ? ` <span class="mk">${mk}</span>` : ""}</span>${ng ? '<span class="train-flag">100未満</span>' : "<span></span>"}<b class="train-val">${v(g)}</b><span class="train-steps">起床 ${v(m.wake)} → ごはん ${v(m.meal)} → スキル後 ${v(g)}${Number(m.heal) > 0.5 ? `<small>(スキル +${v(m.heal)})</small>` : ""}</span><span class="train-bar" aria-hidden="true"><i style="width:${pct}%"></i></span></li>`;
+      }).join("");
+      const sum = low ? `<span class="train-flag">${low}匹が100未満</span>` : '<span class="pill pill-gain">全員100以上</span>';
+      return `<div class="train-day"><div class="train-dayhead"><span class="day-chip d${d}">${dn}</span><b>${dn}曜の朝</b><span class="note">睡眠スコア ${esc(t.score ?? c.trainSwapSleepScore ?? 100)}</span>${sum}</div><ul class="train-list">${items}</ul>${t.ok ? "" : `<p class="note">100に足りない分の合計:${v(t.short)}</p>`}</div>`;
+    }).join("");
+    return `<div class="panel train-card">${head}<p class="note">前の夜の睡眠チーム5匹の、朝ごはんとスキル発動の後の元気の見込みです(起床 → 朝ごはん → ためたスキルの後)。</p>${rows}</div>`;
   }
 
   function nowCard(r, loc) {
@@ -198,10 +226,10 @@
       <div class="stack-legend">${segs.map(s => `<div class="leg-item"><span class="leg-dot ${s.cls}"></span><span>${s.label}</span><b>${fmt(s.val)}</b></div>`).join("")}</div>
       ${r.baselineSched ? `<p class="note" style="margin:8px 0 0;">5体固定の最良編成: ${r.baselineSched.map(i => nameOf(r, i)).join("、")}</p>` : ""}
     </div>`;
-    host.innerHTML = `${stale}${nowCard(r, loc)}
+    host.innerHTML = `${stale}${nowCard(r, loc)}${trainSwapCard(r)}
       ${heroSummary}
       <h3 class="sec-title">1週間の編成と料理</h3>
-      <p class="note legend">✨ 大成功の確率を上げる子(料理チャンス・料理アシスト・料理アドバンス) / ${POT_SVG} 鍋を大きくする子(料理パワーアップ・料理アドバンス) / ❤️ 元気を回復(げんきオール・エール・チャージ)</p>
+      <p class="note legend">✨ 大成功の確率を上げる子(料理チャンス・料理アシスト・料理アドバンス) / ${POT_SVG} 鍋を大きくする子(料理パワーアップ・料理アドバンス) / ${HEART_SVG} 元気を回復(げんきオール・エール・チャージ)</p>
       ${days}
       <details class="fold"><summary>曜日ごとの予想</summary><div class="inner">${dayRows}<p class="note">実績との比較は、下の「実績」にあります。</p></div></details>
       <details class="fold"><summary>食材の集計(1週間)</summary><div class="inner">${ingTable(r)}

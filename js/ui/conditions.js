@@ -5,7 +5,7 @@
   const opt = (v, l, sel) => `<option value="${esc(v)}"${String(v) === String(sel) ? " selected" : ""}>${esc(l)}</option>`;
 
   // 数の欄の範囲 [最小, 最大, 整数にする]
-  const NUM_RANGE = { pot: [15, Infinity, true], field: [0, Infinity, false], e0: [0, 150, false], carryBoost: [0, Infinity, false], carryPot: [0, Infinity, true], carryCC: [0, 100, false] };
+  const NUM_RANGE = { pot: [15, Infinity, true], field: [0, Infinity, false], e0: [0, 150, false], carryBoost: [0, Infinity, false], carryPot: [0, Infinity, true], carryCC: [0, 100, false], trainSwapSleepScore: [0, 100, true] };
   function numField(k, label, attrs, note) {
     return `<label class="field"><span>${label}</span><input type="number" data-k="${k}" value="${esc(S().cond[k] ?? "")}" ${attrs || ""} inputmode="decimal">${note ? `<span class="note">${note}</span>` : ""}</label>`;
   }
@@ -100,6 +100,10 @@
       ${selField("effort", "探索の細かさ", [["fast", "速い(目安)"], ["normal", "標準"], ["deep", "じっくり(時間がかかります)"]])}
       ${selField("scope", "探索の範囲", [["both", "両方試して、よいほうを採用(おすすめ)"], ["core", "主要な役から始める → そのあと全候補で入れ替え"], ["all", "全候補から探す"]])}
       ${numField("candLimit", "候補の上限(匹)", 'min="5" max="200" step="1"', "BOXの「候補」でチェックを付けた個体 → レベルの高い順に、この数まで候補にします。")}
+      <h3 class="withinfo">育成の入れ替え朝<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="trainInfo">i</button></h3>
+      <div class="infotip hidden" id="trainInfo" role="note">チェックした曜日の朝、睡眠チームの5匹全員が、朝ごはんとスキル発動の後に元気100以上になる編成を探します。そのあと育成チームへ入れ替える使い方を想定しています。</div>
+      <div class="daychecks" role="group" aria-label="育成の入れ替えをする朝">${PKO.DAY_NAMES.map((d, i) => `<label class="daycheck"><input type="checkbox" data-train-day="${i}"${(S().cond.trainSwapDays || [])[i] ? " checked" : ""}><span>${d}</span></label>`).join("")}</div>
+      ${numField("trainSwapSleepScore", "その朝の睡眠スコア(0〜100)", 'min="0" max="100" step="1"')}
     </div>`;
     updateStockTotal();
     updateTimeInfo();
@@ -159,6 +163,9 @@
       rerender = ["mode", "stockInput"].includes(k);
     } else if (t.dataset.fav !== undefined) {
       c.favs = [...document.querySelectorAll("#condHost [data-fav]:checked")].map(x => x.value);
+    } else if (t.dataset.trainDay !== undefined) {
+      const days = Array.isArray(c.trainSwapDays) ? c.trainSwapDays.slice() : []; while (days.length < 7) days.push(false);
+      days[Number(t.dataset.trainDay)] = t.checked; c.trainSwapDays = days;
     } else if (t.dataset.bool) {
       c[t.dataset.bool] = t.checked;
     } else if (t.dataset.evon !== undefined) {

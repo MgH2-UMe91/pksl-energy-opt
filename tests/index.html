@@ -461,6 +461,60 @@ async function testTimesWorker(box, patterns, expected) {
   check("夜の料理が就寝より後の条件は、計算せずに理由を返す", msg.includes("就寝"), msg);
 }
 
+// 3f. 「両方試す」の5体固定の最良(T-011):2つの探索の5体固定のうち、週合計が高いほうと比べる
+async function testBothBaseline(box, patterns) {
+  section("3f. 「両方試す」の5体固定の最良(2つの探索の5体固定のうち、週合計が高いほう)");
+  if (document.getElementById("skipOracle").checked) { log("skip", "飛ばしました"); return; }
+  const imp = PKO.importText([], JSON.stringify(box), pokemonDB);
+  const p = patterns[0];
+  try {
+    for (const [lab, extra] of [["チェックなし", {}], ["火曜にチェック", { trainSwapDays: [false, true, false, false, false, false, false] }]]) {
+      const cond = Object.assign({}, PKO.defaultCond(), { effort: "fast", scope: "both" }, extra);
+      const r = await runWorker({ candidates: imp.box, cond, recipeLv: p.recipeLv, stock: p.stock });
+      const f = r.fixedTotals || {}, hi = Math.max(f.core, f.all);
+      check(`${lab}:固定最良 ${Math.round(r.baseTotal).toLocaleString()} = 2つの探索の5体固定の高いほう(主要な役から ${Math.round(f.core).toLocaleString()} / 全候補から ${Math.round(f.all).toLocaleString()}、使ったほう ${r.baseFrom})`,
+        Number.isFinite(hi) && Math.abs(r.baseTotal - hi) <= hi * 1e-9 && r.baseFrom === (f.core >= f.all ? "core" : "all") && r.warnings.some(w => w.includes("「5体固定比」は")));
+    }
+    const r1 = await runWorker({ candidates: imp.box, cond: Object.assign({}, PKO.defaultCond(), { effort: "fast", scope: "all" }), recipeLv: p.recipeLv, stock: p.stock });
+    check("全候補から(両方試すでない):fixedTotals・baseFrom は null、5体固定比の説明は出る", r1.fixedTotals === null && r1.baseFrom === null && r1.warnings.some(w => w.includes("「5体固定比」は")));
+  } catch (err) { check("実行", false, err.message); }
+}
+
+// 3e. 育成の入れ替え朝(js/nito-sim.js の ★D、js/train-swap.js)
+async function testTrainSwap(box, patterns) {
+  section("3e. 育成の入れ替え朝(チェックした朝に、睡眠チームの全員が朝ごはんとスキルの後で元気100以上)");
+  if (document.getElementById("skipOracle").checked) { log("skip", "飛ばしました"); return; }
+  const imp = PKO.importText([], JSON.stringify(box), pokemonDB);
+  const p = patterns[0], base = Object.assign({}, p.cond, { effort: "fast" });
+  const days = s => s.split("").map(c => c === "1");
+  const go = (cond, cands, extra) => runWorker(Object.assign({ candidates: cands || imp.box, cond, recipeLv: p.recipeLv, stock: p.stock }, extra || {}));
+  const nightOf = d => d === 0 ? 20 : (d - 1) * 3 + 2;
+  try {
+    // ① チェックなし:睡眠スコアを変えても結果は同じで、trainSwap は null
+    const r0 = await go(base), r0b = await go(Object.assign({}, base, { trainSwapSleepScore: 40 }));
+    check(`チェックなし:睡眠スコア 100 と 40 で同じ結果・見込みなし(週間 ${Math.round(r0.total).toLocaleString()})`, r0.total === r0b.total && deepEq(r0.sched, r0b.sched) && r0.trainSwap === null && r0b.trainSwap === null && !r0.warnings.some(w => w.includes("育成の入れ替え朝")));
+    // ② box-a(サーナイト・プクリン=げんきオール、カイリュー・バンギラス=げんきチャージ)で火・木をチェック:睡眠スコア100と70
+    for (const sc of [100, 70]) {
+      const r = await go(Object.assign({}, base, { trainSwapDays: days("0101000"), trainSwapSleepScore: sc }));
+      const ts = r.trainSwap || [];
+      const okShape = ts.length === 2 && ts.map(t => t.day).join() === "1,3" && ts.every(t => t.score === sc && t.members.length === 5 && deepEq(t.members.map(m => m.i).sort(), r.sched[nightOf(t.day)].slice().sort()));
+      const okAll = ts.every(t => t.ok && t.members.every(m => m.ok && m.genki >= 100));
+      const heal = ts.every(t => t.members.some(m => m.heal > 0));
+      check(`火・木 睡眠スコア${sc}:2つの朝とも睡眠チーム5匹全員が100以上(${ts.map(t => PKO.DAY_NAMES[t.day] + " " + t.members.map(m => Math.floor(m.genki)).join("/")).join("、")}、週間 ${Math.round(r.total).toLocaleString()} / チェックなし比 ${((r.total / r0.total - 1) * 100).toFixed(1)}%)`,
+        okShape && okAll && heal && Number.isFinite(r.total) && r.total > 0, JSON.stringify(ts.map(t => ({ day: t.day, m: t.members.map(m => [r.pokes[m.i].label, Math.round(m.genki), Math.round(m.heal)]) }))));
+      // 「5体固定の最良」は減点なしで探すので、チェックなしと同じ5体(比べる元の値が、入れ替え朝の条件で下がらない)
+      check(`火・木 睡眠スコア${sc}:5体固定の最良はチェックなしと同じ5体(固定最良 ${Math.round(r.baseTotal).toLocaleString()} / チェックなし ${Math.round(r0.baseTotal).toLocaleString()})`, deepEq(r.baselineSched.slice().sort(), r0.baselineSched.slice().sort()) && r.baseTotal > r0.baseTotal * 0.97);
+    }
+    // ③ 月曜をチェック:日曜の夜の睡眠チームで判定(次の週の月曜の朝)
+    const rm = await go(Object.assign({}, base, { trainSwapDays: days("1000000") }));
+    check("月曜をチェック:日曜の夜の睡眠チーム5匹で判定し、全員100以上", (rm.trainSwap || []).length === 1 && rm.trainSwap[0].day === 0 && deepEq(rm.trainSwap[0].members.map(m => m.i).sort(), rm.sched[20].slice().sort()) && rm.trainSwap[0].ok);
+    // ④ ヒーラーのいない候補:満たせず、注意が出る(エラーにはならない)
+    const noHeal = imp.box.filter(x => !["サーナイト", "プクリン", "カイリュー", "バンギラス"].includes(x.p));
+    const rn = await go(Object.assign({}, base, { trainSwapDays: days("0100000") }), noHeal);
+    check("ヒーラーのいない候補で火をチェック:満たせない朝の注意が出る(元気の回復スキルがないと、朝ごはんの後は100に届かない)", rn.trainSwap && rn.trainSwap[0].ok === false && rn.warnings.some(w => w.includes("火曜の朝は")), rn.warnings.join(String.fromCharCode(10)));
+  } catch (err) { check("実行", false, err.message); }
+}
+
 // ---------- OCR ----------
 async function ocrSamples() {
   const [a, b, android] = await Promise.all([getJson("ocr-samples/truth-ivimporter.json"), getJson("ocr-samples/truth-extra.json"), getJson("ocr-samples/android/truth-android.json")]);
@@ -586,6 +640,8 @@ async function main() {
     await testWeekRun(box, patterns, expected);
     await testTeamRule(box, patterns);
     await testTimesWorker(box, patterns, expected);
+    await testTrainSwap(box, patterns);
+    await testBothBaseline(box, patterns);
   } catch (err) { fail++; log("ng", "テストの途中で止まりました:" + err.message, err.stack); }
   const s = document.getElementById("summary");
   s.textContent = `成功 ${pass} ・ 失敗 ${fail}`;

@@ -18,7 +18,9 @@
       wake: { mode: "same", same: "07:00", days: ["07:00", "07:00", "07:00", "07:00", "07:00", "07:00", "07:00"] },
       // 料理の時刻(朝・昼・夜)と就寝時刻。毎日同じ。既定は元ツールと同じ(起床の1・7・13時間後、起床の15.5時間後に就寝)
       meals: ["08:00", "14:00", "20:00"], bed: "22:30",
-      ccBase: 10   // 料理の大成功の基本の確率(%)。元ツールのデータは10%(日曜は+20%)
+      ccBase: 10,   // 料理の大成功の基本の確率(%)。元ツールのデータは10%(日曜は+20%)
+      // 育成の入れ替え朝:チェックした曜日(月〜日)の朝、睡眠チームの5匹全員が、朝ごはんとスキル発動の後も元気100以上になる編成を探す。睡眠スコアは0〜100
+      trainSwapDays: [false, false, false, false, false, false, false], trainSwapSleepScore: 100
     };
   };
   PKO.normalizeCond = function (o) {
@@ -34,6 +36,9 @@
     { const cap = PKO.PAPA_MAX || 200, n = Math.round(Number(out.candLimit) || 200); out.candLimit = Math.min(cap, Math.max(5, n)); }
     // 大成功の基本の確率は 0〜10%。保存済みの値が10より大きければ10にそろえる(空欄は10%の扱いのまま)
     if (out.ccBase !== "" && out.ccBase != null && Number.isFinite(Number(out.ccBase))) out.ccBase = Math.min(PKO.CC_BASE_MAX, Math.max(0, Number(out.ccBase)));
+    // 育成の入れ替え朝:曜日は7つの真偽、睡眠スコアは0〜100の整数(空欄・不正は100)
+    out.trainSwapDays = Array.from({ length: 7 }, (_, i) => Array.isArray(o.trainSwapDays) ? o.trainSwapDays[i] === true : false);
+    { const n = Math.round(Number(out.trainSwapSleepScore)); out.trainSwapSleepScore = out.trainSwapSleepScore === "" || out.trainSwapSleepScore == null || !Number.isFinite(n) ? 100 : Math.min(100, Math.max(0, n)); }
     // 時刻の項目がない古い保存データは、元ツールと同じ並び(起床の1・7・13時間後、15.5時間後に就寝)にする
     const wm = clockMin(out.wake.mode === "perDay" ? out.wake.days[PKO.repWakeDay(out.wake)] : out.wake.same);
     if (!Array.isArray(o.meals) || o.meals.length !== 3 || o.meals.some(x => clockMin(x) == null)) out.meals = PKO.MEAL_T.map(h => clockStr((wm ?? 420) + h * 60));
@@ -134,6 +139,7 @@
       stockMode: cond.stockMode || "all",
       recipeLvMap,
       teamSize: 5,
+      trainSwapDays: cond.trainSwapDays.slice(), trainSwapSleepScore: cond.trainSwapSleepScore,   // 育成の入れ替え朝(月〜日の真偽・睡眠スコア)
       scope: cond.scope || "both",
       ex, effects: list,
       dishMul: prod("dishMult"), potAdd: sum("potAdd"), potMult: prod("potMult"), cookHeal: sum("cookHeal"),

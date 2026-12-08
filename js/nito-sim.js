@@ -12,6 +12,17 @@
  *      回復量 = min(上限, ceil(睡眠スコア100 × 性格の回復補正(↑1.2・↓0.88) × (1 + 0.14 × 同じ睡眠のチームのほかのげんき回復ボーナス持ちの数(4まで))))、
  *      上限 = 100(自分がげんき回復ボーナス持ちなら105)。起きたときに上限より多ければそのまま、そうでなければ min(上限, げんき + 回復量)。
  *      engine は「100未満なら100」だった(性格・げんき回復ボーナスなし)。睡眠スコアは engine と同じく100とみなす(睡眠の長さでは変えない)。
+ *   D. 育成の入れ替え朝(set.trainSwapDays に true がある週だけ。全部 false なら、ここの計算は何もしない):
+ *      チェックした曜日の朝は、前の夜の睡眠チームの各メンバーを、次の順で計算して判定する。
+ *        ① 起床時の回復(★C の式)を、睡眠スコア set.trainSwapSleepScore(0〜100)で計算する
+ *        ② 朝ごはん(起床の MEAL_T[0] 時間後):それまでに 1時間 6 減ったあとの げんきで ★A の回復(+ set.cookHeal)
+ *        ③ その前の夜にためたスキルの げんき回復(げんきオール・エール・チャージなど。睡眠中は足さずに取っておく)をまとめて足す(上限150)
+ *        判定:③の後の げんき ≥ 100。足りない分の合計を trainShort に入れる(探索の減点は js/train-swap.js)。
+ *      睡眠中のタップありの設定では、スキルは睡眠中に出るので取っておかない(③は0)。
+ *      朝の後の扱い:前の夜のメンバーのうち、その朝の時間帯の編成にいない子は、③の後の げんきでボックスに入れる(以後その日は変わらない)。
+ *      その朝の編成に残る子は、ためた回復を朝ごはんの時刻の刻みで足す。
+ *      月曜の朝は、この計算の週には前の夜がないので、日曜の夜の睡眠チームで「次の週の月曜の朝」として、週の終わりの げんきから判定だけする。
+ *      チェックしていない朝は、今までどおり(ためたスキルは睡眠中に足す)。
  * PKO.SIM_FIX = { cook, night, wake } を false にすると、その点だけ engine と同じ計算に戻る(テスト用)。
  * 先に engine/optimizer-core.js・nito/nito-calc.js を読み込むこと。PKO.useNitoSim() で差し替える(engine の buildEnergyIndexes() のあと)。 */
 "use strict";
@@ -39,8 +50,46 @@
   }
   PKO.nightStoredSkills = storedAt;
 
+  // ★C 起床時の回復量(にとよん MemberProfile の sleepRecovery)。others = 同じ睡眠のチームのほかのげんき回復ボーナス持ち
+  function wakeUp(en, c, others, score) {
+    const wakeMax = c.erb ? 105 : 100;
+    if (en > wakeMax) return en;   // 起きたときに上限より多ければ、そのまま
+    const rec = Math.min(wakeMax, Math.ceil(score * (c.erf ?? 1) * (1 + 0.14 * others)));
+    return Math.min(wakeMax, Math.max(0, en + rec));
+  }
+  // ★D 育成の入れ替え朝の設定(チェックが1つもなければ null)
+  PKO.TRAIN_OK = 100;   // 入れ替えの判定:この値以上
+  PKO.trainSwapDaysOf = set => (Array.isArray(set.trainSwapDays) && set.trainSwapDays.some(v => v === true)) ? set.trainSwapDays.map(v => v === true) : null;
+  PKO.trainSwapScoreOf = set => { const s = Number(set.trainSwapSleepScore); return Number.isFinite(s) ? Math.min(100, Math.max(0, s)) : 100; };
+
   function simulateNito(sched, C, set, track) {
     const fixCook = PKO.SIM_FIX.cook !== false, fixNight = PKO.SIM_FIX.night !== false, fixWake = PKO.SIM_FIX.wake !== false;
+    // ★D 育成の入れ替え朝
+    const tsDays = PKO.trainSwapDaysOf(set), tsScore = tsDays ? PKO.trainSwapScoreOf(set) : SLEEP_SCORE;
+    const pend = tsDays ? new Float64Array(C.length) : null;     // チェックした朝の前の夜にためた げんき回復(朝ごはんの後に出す)
+    const bedE = tsDays ? new Float64Array(C.length) : null;     // 寝るときの げんき
+    const trainSwap = tsDays ? [] : null;
+    let deferNight = false, swapDay = -1, trainShort = 0;
+    const cookHeal = set.cookHeal > 0 ? set.cookHeal : 0;
+    // 起床 → 朝ごはん → ためたスキル の後の げんきを出して判定する(prev = 前の夜の睡眠チーム、night = 起きる前の げんき)
+    const morningCheck = (d, prev, night, stay) => {
+      const members = [];
+      let short = 0;
+      for (let q = 0; q < prev.length; q++) {
+        const i = prev[q];
+        const wake = e[i];
+        const eb = Math.max(0, wake - 6 * MEAL_T[0]);
+        const meal = Math.min(150, eb + (fixCook ? cookRecovery(eb) : 0) + cookHeal);
+        const heal = pend[i];
+        const genki = Math.min(150, meal + heal);
+        const ok = genki >= PKO.TRAIN_OK - 1e-9;
+        short += Math.max(0, PKO.TRAIN_OK - genki);
+        members.push({ i, bed: bedE[i], night: night[q], wake, meal, heal, genki, ok });
+        if (stay && !stay.includes(i)) { e[i] = genki; pend[i] = 0; }   // 入れ替えでボックスへ(以後その日は変わらない)
+      }
+      trainShort += short;
+      trainSwap.push({ day: d, score: tsScore, members, short, ok: short <= 1e-9 });
+    };
     // ★A 料理の時刻を、時間帯の中の位置から求めるための、時間帯の始まり(起床からの時間)
     const blockStart = [0, SIM_BLOCKS[0].len, SIM_BLOCKS[0].len + SIM_BLOCKS[1].len];
     let tInBlock = 0;
@@ -65,22 +114,29 @@
       const T = sched[st.d * 3 + st.bi];
       if (st.first) {
         tInBlock = 0;
+        if (st.bi === 0) swapDay = -1;
         if (st.bi === 0 && st.d > 0) {
           const prev = sched[(st.d - 1) * 3 + 2];
+          const swap = !!tsDays && tsDays[st.d];   // ★D チェックした朝
+          const night = swap ? prev.map(i => e[i]) : null;
           if (fixWake) {
             // ★C 起床時の回復(にとよんのチームの計算:MemberProfile の sleepRecovery と SleepRecoverEvent の wakeUpMembers)
             let nErb = 0; for (let q = 0; q < prev.length; q++) if (C[prev[q]].erb) nErb++;
             for (let q = 0; q < prev.length; q++) {
               const i = prev[q];
-              const wakeMax = C[i].erb ? 105 : 100;
-              if (e[i] > wakeMax) continue;   // 起きたときに上限より多ければ、そのまま
               const others = Math.min(4, nErb - (C[i].erb ? 1 : 0));   // 同じ睡眠のチームの、ほかのげんき回復ボーナス持ち
-              const rec = Math.min(wakeMax, Math.ceil(SLEEP_SCORE * (C[i].erf ?? 1) * (1 + 0.14 * others)));
-              e[i] = Math.min(wakeMax, Math.max(0, e[i] + rec));
+              e[i] = wakeUp(e[i], C[i], others, swap ? tsScore : SLEEP_SCORE);   // ★D チェックした朝は、その朝の睡眠スコア
             }
           } else for (let q = 0; q < prev.length; q++) if (e[prev[q]] < 100) e[prev[q]] = 100;
+          if (swap) { swapDay = st.d; morningCheck(st.d, prev, night, T); }
         }
-        if (st.sleep) { nightHelps.fill(0); nightTrig.fill(0); }
+        if (st.sleep) {
+          nightHelps.fill(0); nightTrig.fill(0);
+          if (tsDays) {   // ★D 次の朝がチェックした朝なら、この夜にためた げんき回復は朝ごはんの後に出す(睡眠中のタップありなら取っておかない)
+            deferNight = !sleepTap && tsDays[(st.d + 1) % 7];
+            for (let q = 0; q < T.length; q++) bedE[T[q]] = e[T[q]];
+          }
+        } else if (tsDays) deferNight = false;
       }
       let tb = 0, hasPM = 0;
       for (let q = 0; q < T.length; q++) { tb += C[T[q]].otebo; if (C[T[q]].plusMinus) hasPM++; }
@@ -92,6 +148,8 @@
         const before = Math.max(0, MEAL_T[st.cookK] - (blockStart[st.bi] + tInBlock));
         for (let q = 0; q < T.length; q++) { const i = T[q]; add[i] += cookRecovery(Math.max(0, e[i] - 6 * before)); }
       }
+      // ★D チェックした朝:その朝の編成に残った子は、ためた げんき回復を朝ごはんの刻みで足す
+      if (st.cookK === 0 && swapDay === st.d) for (let q = 0; q < T.length; q++) { const i = T[q]; add[i] += pend[i]; pend[i] = 0; }
       for (let q = 0; q < T.length; q++) {
         const i = T[q], c = C[i];
         if (track) snap.set(supply);
@@ -156,6 +214,8 @@
         extraH[i] = 0;
         if (track && st.meal >= 0) for (let k = 0; k < KN; k++) by[i][k] += supply[k] - snap[k];
       }
+      // ★D チェックした朝の前の夜:スキルの げんき回復は、ここでは足さずに朝まで取っておく
+      if (deferNight && st.sleep) for (let q = 0; q < T.length; q++) { const i = T[q]; pend[i] += add[i]; add[i] = 0; }
       for (let q = 0; q < T.length; q++) {
         const i = T[q];
         e[i] = Math.min(150, Math.max(0, e[i] - 6 * st.dt + add[i]));
@@ -166,7 +226,22 @@
       else { const o = st.meal * KN; for (let k = 0; k < KN; k++) supBy[o + k] += supply[k] - stepSnap[k]; }
     }
     dayE[lastD] += berryE + X.berryE + X.skillE - lastE;
-    return { dayE, berryE: berryE + X.berryE, skillE: X.skillE, supply, acc, accPot, onHours, eSum, helpsTot, by, supBy };
+    // ★D 月曜の朝:日曜の夜の睡眠チームで、次の週の月曜の朝として判定だけする(この週の計算には入れない)
+    if (tsDays && tsDays[0]) {
+      const prev = sched[20], night = prev.map(i => e[i]), keep = prev.map(i => e[i]);
+      let nErb = 0; for (let q = 0; q < prev.length; q++) if (C[prev[q]].erb) nErb++;
+      for (let q = 0; q < prev.length; q++) {
+        const i = prev[q];
+        if (fixWake) e[i] = wakeUp(e[i], C[i], Math.min(4, nErb - (C[i].erb ? 1 : 0)), tsScore);
+        else if (e[i] < 100) e[i] = 100;
+      }
+      morningCheck(0, prev, night, null);
+      for (let q = 0; q < prev.length; q++) e[prev[q]] = keep[q];
+      trainSwap.sort((a, b) => a.day - b.day);
+    }
+    const out = { dayE, berryE: berryE + X.berryE, skillE: X.skillE, supply, acc, accPot, onHours, eSum, helpsTot, by, supBy };
+    if (tsDays) { out.trainSwap = trainSwap; out.trainShort = trainShort; }
+    return out;
   }
 
   // engine の simulate を差し替える(engine の evaluatePlan・timelinePlan は、名前で simulate を呼ぶ)
