@@ -764,6 +764,12 @@ dialog.card-dlg { padding: 0 14px 14px; }
 #bagSlot > #scanBagHost > .panel.idle { padding: 0; margin: 0; border: 0; box-shadow: none; }
 
 /* 育成の入れ替え朝:条件タブの曜日のチェック */
+.sync { margin-bottom: 4px; }
+.sync .switch-row { margin-bottom: 6px; }
+.sync-fields { display: grid; grid-template-columns: minmax(0, 1fr) 6em; gap: 0 12px; }
+.sync-fields.is-off { opacity: .45; }
+#syncInfo p { margin: 0 0 6px; }
+#syncInfo p:last-child { margin: 0; }
 .daychecks { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin: 4px 0 10px; }
 .daycheck { position: relative; display: block; }
 .daycheck input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }

@@ -1,6 +1,7 @@
 /* 最適化の Worker。engine(元ツールの計算)を読み込み、元ツールの runOptimizer → renderOptResult と同じ手順で計算する。
  * 画面 → Worker: { type:"start", candidates, cond, recipeLv, stock, trainSwapTeam }, { type:"cancel" }(画面側で terminate する)
  *   trainSwapTeam(なくてよい):育成の入れ替え朝の育成チーム(candidates と同じ形、5匹まで)。チェックした曜日の日中の時間帯に固定して計算する
+ *   simFix(なくてよい、テスト用):その計算の間だけ PKO.SIM_FIX を上書きする(例 { box: false } でボックスの回復を切る)
  * Worker → 画面: { type:"progress", p, msg, best }, { type:"done", result }, { type:"error", message } */
 "use strict";
 // 1匹ごとの数値は、にとよんツールの計算(nito/nito-calc.js・nito-db.js・nito-prep.js)に置き換える。
@@ -30,7 +31,10 @@ onmessage = async ev => {
   if (msg.type !== "start") return;
   try {
     await loadData();
-    const result = run(msg);
+    const keep = Object.assign({}, PKO.SIM_FIX);
+    if (msg.simFix && typeof msg.simFix === "object") Object.assign(PKO.SIM_FIX, msg.simFix);
+    let result;
+    try { result = run(msg); } finally { Object.assign(PKO.SIM_FIX, keep); }
     postMessage({ type: "done", result });
   } catch (e) {
     postMessage({ type: "error", message: String(e && e.message || e), stack: String(e && e.stack || "") });
@@ -44,6 +48,7 @@ function run(msg) {
   campTicket = !!cond.camp;
   sleepTap = !!cond.sleepTap;
   applyTimesAndRate(cond);
+  { const er = PKO.sleepSyncError(cond); if (er) throw new Error(er); }   // 睡眠の同期の時刻は起きている間(T-013)
   if (set.stockTotal > PKO.STOCK_MAX) throw new Error(`週末備蓄の合計が${PKO.STOCK_MAX}個を超えています(${set.stockTotal}個)`);
   if (set.ex.mode !== "normal" && new Set([set.ex.main, set.ex.sub1, set.ex.sub2]).size < 3) throw new Error("EXモードのメイン・サブのきのみは、3つとも違うタイプにしてください");
   // 育成の入れ替え朝の育成チーム(チェックした曜日があるときだけ使う)。育成チームの子は、探索の候補から外す
@@ -201,6 +206,12 @@ function buildResult(search, C, Cid, set, R, warnings, cond) {
     }
     if (!set.trainTeam) warnings.push("育成の入れ替え朝:入れ替えた日の日中も、ふだんどおり最適な編成で計算しているため、実際より高めの見込みです");
   }
+  // 睡眠の同期(T-013):計算に使ったスコアと、その理由
+  const SS = PKO.sleepSyncOf(set);
+  if (SS.nap.on && SS.nap.eff === 0) warnings.push(`昼寝の睡眠スコアが${PKO.NAP_MIN_SCORE}未満(1時間30分より短い睡眠)のため、昼寝の同期では元気が回復しない計算です`);
+  if (SS.night.on && SS.night.eff < SS.night.score) warnings.push(`睡眠スコアは1日100までのため、夜の睡眠のスコアは、昼寝(${SS.nap.eff})の残りの${SS.night.eff}で計算しています`);
+  if (trainSwap && SS.night.on && SS.night.at > 0) warnings.push("育成の入れ替え朝:チェックした日は、夜の睡眠を起床と同時に同期したとして計算しています");
+  if (trainSwap && !SS.night.on) warnings.push("育成の入れ替え朝:夜の睡眠の同期を外しているため、チェックした朝は睡眠の回復なしで判定しています");
 
   return {
     engine: PKO.ENGINE_VERSION, seed: 20261110, at: Date.now(),
@@ -216,6 +227,10 @@ function buildResult(search, C, Cid, set, R, warnings, cond) {
     trainSwap, trainTeam: CA === C ? null : CA.map((_, i) => i).filter(i => i >= C.length),
     // 「両方試す」のとき:2つの探索の5体固定の週合計と、比べる元に使ったほう("core" / "all")。ほかの範囲では null
     fixedTotals: search.fixedTotals || null, baseFrom: search.baseFrom || null,
+    // 睡眠の同期:{ night, nap } それぞれ { on, at(起床からの時間), score(入れた値), eff(計算に使ったスコア) }
+    sleepSync: SS,
+    // 同期ごとの回復(最良の編成で):[{ d(曜日), t(起床からの時間), night(夜の睡眠か), score, team(回復したチームの番号), up:[[番号, 前, 後]](元気が変わった子) }]
+    syncLog: sim.syncLog || null,
     condSnapshot: cond
   };
 }

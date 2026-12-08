@@ -127,7 +127,7 @@
         return `<li class="train-mem${ng ? " is-low" : ""}"><span class="train-name">${p ? esc(p.label) : "?"}${mk ? ` <span class="mk">${mk}</span>` : ""}</span>${ng ? '<span class="train-flag">100未満</span>' : "<span></span>"}<b class="train-val">${v(g)}</b><span class="train-steps">起床 ${v(m.wake)} → ごはん ${v(m.meal)} → スキル後 ${v(g)}${Number(m.heal) > 0.5 ? `<small>(スキル +${v(m.heal)})</small>` : ""}</span><span class="train-bar" aria-hidden="true"><i style="width:${pct}%"></i></span></li>`;
       }).join("");
       const sum = low ? `<span class="train-flag">${low}匹が100未満</span>` : '<span class="pill pill-gain">全員100以上</span>';
-      return `<div class="train-day"><div class="train-dayhead"><span class="day-chip d${d}">${dn}</span><b>${dn}曜の朝</b><span class="note">睡眠スコア ${esc(t.score ?? c.trainSwapSleepScore ?? 100)}</span>${sum}</div><ul class="train-list">${items}</ul>${t.ok ? "" : `<p class="note">100に足りない分の合計:${v(t.short)}</p>`}</div>`;
+      return `<div class="train-day"><div class="train-dayhead"><span class="day-chip d${d}">${dn}</span><b>${dn}曜の朝</b><span class="note">睡眠スコア ${esc(t.score ?? c.nightSyncScore ?? 100)}</span>${sum}</div><ul class="train-list">${items}</ul>${t.ok ? "" : `<p class="note">100に足りない分の合計:${v(t.short)}</p>`}</div>`;
     }).join("");
     return `<div class="panel train-card">${head}<p class="note">前の夜の睡眠チーム5匹の、朝ごはんとスキル発動の後の元気の見込みです(起床 → 朝ごはん → ためたスキルの後)。</p>${rows}</div>`;
   }
@@ -198,11 +198,11 @@
     }).join("");
     let cum = 0;
     const dayRows = r.dayTot.map((v, d) => { cum += v; return `<div class="kv"><span><span class="day-chip d${d}">${PKO.DAY_NAMES[d]}</span>${PKO.DAY_NAMES[d]}曜</span><b>${fmt(v)} <span class="note">(累計 ${fmt(cum)})</span></b></div>`; }).join("");
-    const timeKey = c => { const n = PKO.normalizeCond(c); return JSON.stringify([n.wake, n.meals, n.bed, PKO.ccBaseOf(n)]); };
-    // 条件タブの時刻・大成功の確率が変わったとき、またはBOXの候補が計算したときと変わったとき(増減・入れ替え)は、古い結果の注意を出す
+    const timeKey = c => { const n = PKO.normalizeCond(c); return JSON.stringify([n.wake, n.meals, n.bed, PKO.ccBaseOf(n), n.nightSyncOn, n.nightSyncAt, n.nightSyncScore, n.napSyncOn, n.napSyncAt, n.napSyncScore, n.trainSwapDays]); };
+    // 条件タブの時刻・大成功の確率・睡眠の同期・入れ替え朝が変わったとき、またはBOXの候補が計算したときと変わったとき(増減・入れ替え)は、古い結果の注意を出す
     const candStale = (() => { const then = r.pokes.map(p => p.id); if (then.some(x => x == null)) return false; const now = PKO.selectCandidates(S().box, S().cond.candLimit).map(x => x.id); return now.length !== then.length || now.some(x => !then.includes(x)); })();
     const condStale = !!r.condSnapshot && timeKey(r.condSnapshot) !== timeKey(S().cond);
-    const stale = condStale || candStale ? `<div class="panel"><p class="note" style="color:var(--warn);margin:0;">${condStale ? "条件タブの時刻か大成功の確率が、計算したときと変わっています。表示は今の時刻に合わせていますが、" : ""}${candStale ? "BOXの候補が、計算したときと変わっています(古い結果です)。" : ""}計算に反映するには「最適化する」を押し直してください。</p></div>` : "";
+    const stale = condStale || candStale ? `<div class="panel"><p class="note" style="color:var(--warn);margin:0;">${condStale ? "条件タブの時刻・大成功の確率・睡眠の同期・入れ替え朝のどれかが、計算したときと変わっています(古い結果です)。表示の時刻は今の設定に合わせています。" : ""}${candStale ? "BOXの候補が、計算したときと変わっています(古い結果です)。" : ""}計算に反映するには「最適化する」を押し直してください。</p></div>` : "";
     const old = saved.result.engine !== PKO.ENGINE_VERSION ? `<p class="note" style="color:var(--warn)">この結果は計算の版 ${esc(saved.result.engine)} で出したものです。</p>` : "";
     const bTot = Math.max(1, r.breakdown.berry + r.breakdown.skill + r.breakdown.recipe + r.breakdown.extra);
     const segs = [

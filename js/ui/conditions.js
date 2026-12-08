@@ -5,7 +5,7 @@
   const opt = (v, l, sel) => `<option value="${esc(v)}"${String(v) === String(sel) ? " selected" : ""}>${esc(l)}</option>`;
 
   // 数の欄の範囲 [最小, 最大, 整数にする]
-  const NUM_RANGE = { pot: [15, Infinity, true], field: [0, Infinity, false], e0: [0, 150, false], carryBoost: [0, Infinity, false], carryPot: [0, Infinity, true], carryCC: [0, 100, false], trainSwapSleepScore: [0, 100, true] };
+  const NUM_RANGE = { pot: [15, Infinity, true], field: [0, Infinity, false], e0: [0, 150, false], carryBoost: [0, Infinity, false], carryPot: [0, Infinity, true], carryCC: [0, 100, false], nightSyncScore: [0, 100, true], napSyncScore: [0, 100, true] };
   function numField(k, label, attrs, note) {
     return `<label class="field"><span>${label}</span><input type="number" data-k="${k}" value="${esc(S().cond[k] ?? "")}" ${attrs || ""} inputmode="decimal">${note ? `<span class="note">${note}</span>` : ""}</label>`;
   }
@@ -100,14 +100,53 @@
       ${selField("effort", "探索の細かさ", [["fast", "速い(目安)"], ["normal", "標準"], ["deep", "じっくり(時間がかかります)"]])}
       ${selField("scope", "探索の範囲", [["both", "両方試して、よいほうを採用(おすすめ)"], ["core", "主要な役から始める → そのあと全候補で入れ替え"], ["all", "全候補から探す"]])}
       ${numField("candLimit", "候補の上限(匹)", 'min="5" max="200" step="1"', "BOXの「候補」でチェックを付けた個体 → レベルの高い順に、この数まで候補にします。")}
+      <h3 class="withinfo">睡眠の同期<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="syncInfo">i</button></h3>
+      <div class="infotip hidden" id="syncInfo" role="note">
+        <p><b>夜の睡眠</b>:同期した時刻の編成が、睡眠スコアの分だけ元気を回復します(性格とげんき回復ボーナスの補正つき)。編成を替える時刻と同じなら、替える前の編成が回復します。</p>
+        <p><b>昼寝</b>:睡眠スコアは1日の合計100までなので、夜は「100 − 昼寝」までになります。スコア18(1時間30分)未満の昼寝では回復しません。</p>
+        <p><b>ボックスの子</b>:同期のたびに睡眠スコアの5%回復します(性格の補正あり、上限100、げんき回復ボーナスは効きません)。</p>
+        <p><b>月曜</b>:月曜の朝の回復は、週の初めの元気に入っているものとします。</p>
+        <p><b>入れ替え朝</b>:チェックした日は、夜の睡眠を起床と同時に同期し、夜の睡眠のスコアで判定します。</p>
+      </div>
+      ${syncRow("night", "夜の睡眠")}
+      ${syncRow("nap", "昼寝")}
+      <p class="note" id="syncNote" aria-live="polite"></p>
       <h3 class="withinfo">育成の入れ替え朝<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="trainInfo">i</button></h3>
       <div class="infotip hidden" id="trainInfo" role="note">チェックした曜日の朝、睡眠チームの5匹全員が、朝ごはんとスキル発動の後に元気100以上になる編成を探します。そのあと育成チームへ入れ替える使い方を想定しています。</div>
       <div class="daychecks" role="group" aria-label="育成の入れ替えをする朝">${PKO.DAY_NAMES.map((d, i) => `<label class="daycheck"><input type="checkbox" data-train-day="${i}"${(S().cond.trainSwapDays || [])[i] ? " checked" : ""}><span>${d}</span></label>`).join("")}</div>
-      ${numField("trainSwapSleepScore", "その朝の睡眠スコア(0〜100)", 'min="0" max="100" step="1"')}
     </div>`;
     updateStockTotal();
     updateTimeInfo();
+    updateSync();
     placeBag();
+  }
+
+  // 睡眠の同期(夜の睡眠・昼寝)の1組。時刻の選択肢と薄い表示は updateSync で入れる
+  function syncRow(k, label) {
+    return `<div class="sync" data-sync="${k}">
+      <label class="switch-row"><span>${label}:回復させる</span><input type="checkbox" class="sw-input" data-bool="${k}SyncOn"${S().cond[k + "SyncOn"] ? " checked" : ""}><span class="sw-track" aria-hidden="true"></span></label>
+      <div class="sync-fields">
+        <label class="field"><span>${label}を同期する時刻</span><select data-k="${k}SyncAt"></select></label>
+        ${numField(k + "SyncScore", "睡眠スコア", 'min="0" max="100" step="1"')}
+      </div></div>`;
+  }
+  function updateSync() {
+    const note = $("syncNote");
+    if (!note) return;
+    const c = S().cond, t = PKO.timingOf(c), s = PKO.sleepSyncOf(c);
+    for (const k of ["night", "nap"]) {
+      const box = document.querySelector(`#condHost [data-sync="${k}"]`), cur = Number(c[k + "SyncAt"]) || 0;
+      const list = [];
+      for (let h = k === "nap" ? 0.5 : 0; h < t.awake; h += 0.5) list.push(h);
+      if (!list.includes(cur)) list.push(cur);   // 就寝より後になった保存値も、消さずに見せる
+      box.querySelector("select").innerHTML = list.map(h => opt(h, `${PKO.clockStr(t.wakeMin + h * 60)}(${h ? `起床${h}時間後` : "起床と同時"})`, cur)).join("");
+      box.querySelector(".sync-fields").classList.toggle("is-off", !c[k + "SyncOn"]);
+    }
+    const night = s.night.on ? `夜の睡眠は ${s.night.eff} で計算します` : "夜の睡眠の回復はなしです";
+    const nap = !s.nap.on ? "" : s.nap.eff ? `。昼寝は ${s.nap.eff} です(合わせて1日100まで)` : `。昼寝は${PKO.NAP_MIN_SCORE}未満のため回復しません`;
+    const err = PKO.sleepSyncError(c);
+    note.textContent = night + nap + "。" + (err ? ` ⚠ ${err}(直すまで最適化できません)` : "");
+    note.style.color = err ? "var(--ng)" : "";
   }
 
   // 計算に使う時刻のまとめ(起床からの時間)
@@ -160,6 +199,8 @@
       // 数の欄は、範囲の外の数を入れたら収めた値を欄にも書き戻す(空欄は「既定の値」のまま)。なべの容量はゲームの最小の15
       const R = NUM_RANGE[k];
       if (R && t.value !== "") { const n = Number(t.value); c[k] = Math.min(R[1], Math.max(R[0], R[2] ? Math.round(n) : n)); if (!Number.isFinite(c[k])) c[k] = R[0]; t.value = c[k]; }
+      if (/SyncAt$/.test(k)) c[k] = Number(t.value);
+      if (/Sync(At|Score)$/.test(k)) updateSync();
       rerender = ["mode", "stockInput"].includes(k);
     } else if (t.dataset.fav !== undefined) {
       c.favs = [...document.querySelectorAll("#condHost [data-fav]:checked")].map(x => x.value);
@@ -168,6 +209,7 @@
       days[Number(t.dataset.trainDay)] = t.checked; c.trainSwapDays = days;
     } else if (t.dataset.bool) {
       c[t.dataset.bool] = t.checked;
+      if (/SyncOn$/.test(t.dataset.bool)) updateSync();
     } else if (t.dataset.evon !== undefined) {
       c.events.on = t.checked;
     } else if (t.dataset.evf) {
@@ -185,11 +227,11 @@
       if (w === "mode") { c.wake.mode = t.value; rerender = true; }
       else if (w === "same") c.wake.same = t.value;
       else c.wake.days[Number(w)] = t.value;
-      updateTimeInfo();
+      updateTimeInfo(); updateSync();
     } else if (t.dataset.time) {
       if (PKO.clockMin(t.value) == null) return;
       if (t.dataset.time === "bed") c.bed = t.value; else c.meals[Number(t.dataset.time)] = t.value;
-      updateTimeInfo();
+      updateTimeInfo(); updateSync();
     } else if (t.dataset.stock) {
       S().stock[t.dataset.stock] = t.value === "" ? "" : Math.max(0, Math.floor(Number(t.value) || 0));
       PKO.saveStock(); updateStockTotal(); return;

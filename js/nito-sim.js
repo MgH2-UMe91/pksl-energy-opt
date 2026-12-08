@@ -11,7 +11,7 @@
  *   C. 起床時の げんき回復:にとよんのチームの計算(MemberProfile の sleepRecovery、SleepRecoverEvent の wakeUpMembers)と同じく、
  *      回復量 = min(上限, ceil(睡眠スコア100 × 性格の回復補正(↑1.2・↓0.88) × (1 + 0.14 × 同じ睡眠のチームのほかのげんき回復ボーナス持ちの数(4まで))))、
  *      上限 = 100(自分がげんき回復ボーナス持ちなら105)。起きたときに上限より多ければそのまま、そうでなければ min(上限, げんき + 回復量)。
- *      engine は「100未満なら100」だった(性格・げんき回復ボーナスなし)。睡眠スコアは engine と同じく100とみなす(睡眠の長さでは変えない)。
+ *      engine は「100未満なら100」だった(性格・げんき回復ボーナスなし)。睡眠スコアは ★E の同期のスコア(既定は100。睡眠の長さは変えない)。
  *   D. 育成の入れ替え朝(set.trainSwapDays に true がある週だけ。全部 false なら、ここの計算は何もしない):
  *      チェックした曜日の朝は、前の夜の睡眠チームの各メンバーを、次の順で計算して判定する。
  *        ① 起床時の回復(★C の式)を、睡眠スコア set.trainSwapSleepScore(0〜100)で計算する
@@ -23,13 +23,22 @@
  *      その朝の編成に残る子は、ためた回復を朝ごはんの時刻の刻みで足す。
  *      月曜の朝は、この計算の週には前の夜がないので、日曜の夜の睡眠チームで「次の週の月曜の朝」として、週の終わりの げんきから判定だけする。
  *      チェックしていない朝は、今までどおり(ためたスキルは睡眠中に足す)。
- * PKO.SIM_FIX = { cook, night, wake } を false にすると、その点だけ engine と同じ計算に戻る(テスト用)。
+ *   E. 睡眠の同期(T-013、set.sleepSync = { night: {on, at, score}, nap: {on, at, score} }。毎日同じ):
+ *      夜の睡眠と昼寝の2つの同期。at は起床からの時間(30分刻み)。同期の時刻のあと最初の刻みの始まりで、その直前のチームを回復させる
+ *      (編成替えと同じ時刻なら、替える前のチーム。夜の睡眠を起床と同時にすると、前の夜の睡眠チーム=今までと同じ)。
+ *      チームの回復は ★C の式で、その同期の睡眠スコアを使う。チェックを外した同期は、なかったものとする。
+ *      1日の睡眠スコアは合計100まで(Wiki「睡眠スコア」):昼寝とその夜の睡眠を同じ日とみなし、夜のスコアは「100 − 昼寝」で止める。
+ *      昼寝のスコアが18(1時間30分)未満なら、昼寝の同期では何も回復しない(Wiki「睡眠計測の仕様」)。
+ *      ボックスの子(その同期で回復するチームにいない候補):元気 < 100 なら min(100, 元気 + 切り上げ(スコア × 5% × 性格の回復補正))。
+ *      げんき回復ボーナスは効かない(Wiki「げんき」)。
+ *      月曜の夜の睡眠の同期は、週の初めの元気(set.e0)に入っているとみなして、回復させない。
+ *      育成の入れ替え朝(★D)をチェックした日は、夜の睡眠の同期を起床と同時にする。その朝の睡眠スコアは夜の睡眠のスコア。
+ * PKO.SIM_FIX = { cook, night, wake, box } を false にすると、その点だけ engine(box は T-013 の前)と同じ計算に戻る(テスト用)。
  * 先に engine/optimizer-core.js・nito/nito-calc.js を読み込むこと。PKO.useNitoSim() で差し替える(engine の buildEnergyIndexes() のあと)。 */
 "use strict";
 (function (root) {
   const PKO = root.PKO = root.PKO || {}, N = root.NITO;
-  PKO.SIM_FIX = { cook: true, night: true, wake: true };
-  const SLEEP_SCORE = 100;   // 睡眠スコア(engine の前提。にとよんの round(睡眠の分 / 510 × 100))
+  PKO.SIM_FIX = { cook: true, night: true, wake: true, box: true };
 
   // A. にとよんの getEnergyRecoveryForCook(料理の前の げんき → 回復量)
   const cookRecovery = N && N.getEnergyRecoveryForCook ? N.getEnergyRecoveryForCook
@@ -60,12 +69,22 @@
   // ★D 育成の入れ替え朝の設定(チェックが1つもなければ null)
   PKO.TRAIN_OK = 100;   // 入れ替えの判定:この値以上
   PKO.trainSwapDaysOf = set => (Array.isArray(set.trainSwapDays) && set.trainSwapDays.some(v => v === true)) ? set.trainSwapDays.map(v => v === true) : null;
-  PKO.trainSwapScoreOf = set => { const s = Number(set.trainSwapSleepScore); return Number.isFinite(s) ? Math.min(100, Math.max(0, s)) : 100; };
+  // ★E 睡眠の同期の設定とスコア(1日100まで・昼寝の18未満)は js/settings.js の PKO.sleepSyncOf
+  // 育成の入れ替え朝の睡眠スコア = 夜の睡眠の同期のスコア(T-013 で1つにまとめた)
+  PKO.trainSwapScoreOf = set => PKO.sleepSyncOf(set).night.eff;
 
   function simulateNito(sched, C, set, track) {
     const fixCook = PKO.SIM_FIX.cook !== false, fixNight = PKO.SIM_FIX.night !== false, fixWake = PKO.SIM_FIX.wake !== false;
     // ★D 育成の入れ替え朝
-    const tsDays = PKO.trainSwapDaysOf(set), tsScore = tsDays ? PKO.trainSwapScoreOf(set) : SLEEP_SCORE;
+    // ★E 睡眠の同期(時刻の順)。夜の睡眠の eff は、昼寝と合わせて100までにしたスコア
+    const SS = PKO.sleepSyncOf(set), fixBox = PKO.SIM_FIX.box !== false;
+    const syncs = [];
+    if (SS.night.on) syncs.push({ night: true, at: SS.night.at, score: SS.night.eff });
+    if (SS.nap.eff > 0) syncs.push({ night: false, at: Math.max(0.5, SS.nap.at), score: SS.nap.eff });
+    syncs.sort((a, b) => a.at - b.at);
+    let fired = 0, swapToday = false;
+    const syncLog = track ? [] : null;   // 結果の表示・テスト用:同期ごとの { d, t, night, score, team, up:[[i, 前, 後]] }(変わった子だけ)
+    const tsDays = PKO.trainSwapDaysOf(set), tsScore = SS.night.eff;
     const pend = tsDays ? new Float64Array(C.length) : null;     // チェックした朝の前の夜にためた げんき回復(朝ごはんの後に出す)
     const bedE = tsDays ? new Float64Array(C.length) : null;     // 寝るときの げんき
     const trainSwap = tsDays ? [] : null;
@@ -89,6 +108,24 @@
       }
       trainShort += short;
       trainSwap.push({ day: d, score: tsScore, members, short, ok: short <= 1e-9 });
+    };
+    // ★E 同期の回復:team(その同期で回復するチーム)は ★C の式、ほかの候補はボックスの回復
+    const inTeam = new Uint8Array(C.length);
+    const syncRecover = (team, score, night) => {
+      if (fixWake || !night) {
+        let nErb = 0; for (let q = 0; q < team.length; q++) if (C[team[q]].erb) nErb++;
+        for (let q = 0; q < team.length; q++) {
+          const i = team[q];
+          const others = Math.min(4, nErb - (C[i].erb ? 1 : 0));   // 同じチームの、ほかのげんき回復ボーナス持ち
+          e[i] = wakeUp(e[i], C[i], others, score);
+        }
+      } else for (let q = 0; q < team.length; q++) if (e[team[q]] < 100) e[team[q]] = 100;
+      if (!fixBox || !(score > 0)) return;
+      for (let q = 0; q < team.length; q++) inTeam[team[q]] = 1;
+      for (let i = 0; i < C.length; i++) {
+        if (!inTeam[i] && e[i] < 100) e[i] = Math.min(100, e[i] + Math.ceil(score * (C[i].erf ?? 1) / 20 - 1e-9));
+      }
+      for (let q = 0; q < team.length; q++) inTeam[team[q]] = 0;
     };
     // ★A 料理の時刻を、時間帯の中の位置から求めるための、時間帯の始まり(起床からの時間)
     const blockStart = [0, SIM_BLOCKS[0].len, SIM_BLOCKS[0].len + SIM_BLOCKS[1].len];
@@ -114,22 +151,33 @@
       const T = sched[st.d * 3 + st.bi];
       if (st.first) {
         tInBlock = 0;
-        if (st.bi === 0) swapDay = -1;
-        if (st.bi === 0 && st.d > 0) {
-          const prev = sched[(st.d - 1) * 3 + 2];
-          const swap = !!tsDays && tsDays[st.d];   // ★D チェックした朝
-          const night = swap ? prev.map(i => e[i]) : null;
-          if (fixWake) {
-            // ★C 起床時の回復(にとよんのチームの計算:MemberProfile の sleepRecovery と SleepRecoverEvent の wakeUpMembers)
-            let nErb = 0; for (let q = 0; q < prev.length; q++) if (C[prev[q]].erb) nErb++;
-            for (let q = 0; q < prev.length; q++) {
-              const i = prev[q];
-              const others = Math.min(4, nErb - (C[i].erb ? 1 : 0));   // 同じ睡眠のチームの、ほかのげんき回復ボーナス持ち
-              e[i] = wakeUp(e[i], C[i], others, swap ? tsScore : SLEEP_SCORE);   // ★D チェックした朝は、その朝の睡眠スコア
-            }
-          } else for (let q = 0; q < prev.length; q++) if (e[prev[q]] < 100) e[prev[q]] = 100;
-          if (swap) { swapDay = st.d; morningCheck(st.d, prev, night, T); }
+        if (st.bi === 0) { swapDay = -1; fired = 0; swapToday = !!tsDays && tsDays[st.d] && st.d > 0; }   // ★D チェックした朝(月曜は週の終わりに判定)
+      }
+      // ★E 同期:この刻みの始まりまでに来た同期を、その直前のチームに出す(★C 起床時の回復も、夜の睡眠を起床と同時に同期したときのこれ)
+      if (syncs.length) {
+        const tNow = blockStart[st.bi] + tInBlock;
+        for (let k = 0; k < syncs.length; k++) {
+          if (fired & (1 << k)) continue;
+          const sy = syncs[k];
+          if (sy.night && st.d === 0) { fired |= 1 << k; continue; }   // 月曜の夜の睡眠は、週の初めの元気に入っている
+          const wakeSwap = sy.night && swapToday;   // ★D チェックした朝は、夜の睡眠を起床と同時に同期する
+          if (tNow < (wakeSwap ? 0 : sy.at) - 1e-9) continue;
+          fired |= 1 << k;
+          const team = !st.first ? T : st.bi > 0 ? sched[st.d * 3 + st.bi - 1] : st.d > 0 ? sched[(st.d - 1) * 3 + 2] : null;
+          if (!team) continue;
+          const night = wakeSwap ? team.map(i => e[i]) : null;
+          const pre = syncLog ? Array.from(e) : null;
+          syncRecover(team, sy.score, sy.night);
+          if (syncLog) syncLog.push({ d: st.d, t: tNow, night: sy.night, score: sy.score, team: team.slice(), up: pre.map((v, i) => [i, v, e[i]]).filter(x => x[2] !== x[1]) });
+          if (wakeSwap) { swapDay = st.d; morningCheck(st.d, team, night, T); }
         }
+      }
+      // ★D 夜の睡眠の同期を外した週の、チェックした朝:回復なしで判定する
+      if (st.first && st.bi === 0 && swapToday && swapDay !== st.d) {
+        const prev = sched[(st.d - 1) * 3 + 2];
+        swapDay = st.d; morningCheck(st.d, prev, prev.map(i => e[i]), T);
+      }
+      if (st.first) {
         if (st.sleep) {
           nightHelps.fill(0); nightTrig.fill(0);
           if (tsDays) {   // ★D 次の朝がチェックした朝なら、この夜にためた げんき回復は朝ごはんの後に出す(睡眠中のタップありなら取っておかない)
@@ -232,6 +280,7 @@
       let nErb = 0; for (let q = 0; q < prev.length; q++) if (C[prev[q]].erb) nErb++;
       for (let q = 0; q < prev.length; q++) {
         const i = prev[q];
+        if (!SS.night.on) continue;   // ★E 夜の睡眠の同期を外したときは回復なし
         if (fixWake) e[i] = wakeUp(e[i], C[i], Math.min(4, nErb - (C[i].erb ? 1 : 0)), tsScore);
         else if (e[i] < 100) e[i] = 100;
       }
@@ -241,6 +290,7 @@
     }
     const out = { dayE, berryE: berryE + X.berryE, skillE: X.skillE, supply, acc, accPot, onHours, eSum, helpsTot, by, supBy };
     if (tsDays) { out.trainSwap = trainSwap; out.trainShort = trainShort; }
+    if (syncLog) out.syncLog = syncLog;
     return out;
   }
 
