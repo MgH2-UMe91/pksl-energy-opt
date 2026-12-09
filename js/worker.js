@@ -44,11 +44,21 @@ onmessage = async ev => {
 // 元ツールの runOptimizer(optimizer.js 2825行目)と同じ準備・同じ探索
 function run(msg) {
   const cond = PKO.normalizeCond(msg.cond);
-  const set = PKO.buildSettings(cond, msg.recipeLv, msg.stock, { TYPE_NAMES, ING_NAMES });
+  // 立て直し(T-014):msg.rebuild = { meal(まだ作っていない最初のごはん 0〜20), cooked, cc(積み立てた料理チャンス %), pot(なべの増加), stock(今の在庫 {食材名: 個数}), planSched(週はじめの予定の編成。番号の代わりに id) }
+  // 今の在庫は手入力の備蓄として、そのごはんから使う。前の週からの持ち越しは使わず、積み立てた料理チャンスとなべの増加を最初のごはんに足す。元気は全員100とみなす
+  const rbIn = msg.rebuild && typeof msg.rebuild === "object" ? msg.rebuild : null;
+  const condCalc = rbIn ? Object.assign({}, cond, { stockInput: "manual", carryBoost: 0, carryPot: 0, carryCC: 0, e0: 100 }) : cond;
+  const set = PKO.buildSettings(condCalc, msg.recipeLv, rbIn ? rbIn.stock : msg.stock, { TYPE_NAMES, ING_NAMES });
   campTicket = !!cond.camp;
   sleepTap = !!cond.sleepTap;
   applyTimesAndRate(cond, set.plan);   // 時刻・編成替え・睡眠の同期が正しくなければ、ここで理由を返す(T-012)
-  if (set.stockTotal > PKO.STOCK_MAX) throw new Error(`週末備蓄の合計が${PKO.STOCK_MAX}個を超えています(${set.stockTotal}個)`);
+  if (rbIn) {
+    const rb = PKO.rebuildStartOf(STEP_LIST, Math.floor(Number(rbIn.meal)), !!rbIn.cooked);
+    if (!rb) throw new Error("今週のごはんは、もう残っていません");
+    rb.cc = Math.min(70, Math.max(0, Number(rbIn.cc) || 0)) / 100;
+    rb.pot = Math.max(0, Math.floor(Number(rbIn.pot) || 0));
+    set.rebuild = rb;
+  } else if (set.stockTotal > PKO.STOCK_MAX) throw new Error(`週末備蓄の合計が${PKO.STOCK_MAX}個を超えています(${set.stockTotal}個)`);
   if (set.ex.mode !== "normal" && new Set([set.ex.main, set.ex.sub1, set.ex.sub2]).size < 3) throw new Error("EXモードのメイン・サブのきのみは、3つとも違うタイプにしてください");
   // 育成チーム(育成チームで同期する日があるときだけ使う。画面からは渡さない)。育成チームの子は、探索の候補から外す
   const trainOn = !!PKO.trainSwapDaysOf(set);
@@ -99,7 +109,23 @@ function run(msg) {
   }
   if (search.refinedGain > 0) warnings.push(`仕上げの比較で、ポケモンの入れ替えにより、週合計が約${search.refinedGain.toFixed(1)}%上がりました`);
   PKO.teamRuleOff(true); PKO.trainSwapOff(true);   // 結果の数値は減点なしで出す
-  try { return buildResult(search, C, Cid, set, R, warnings, cond); }
+  try {
+    const res = buildResult(search, C, Cid, set, R, warnings, cond);
+    if (set.rebuild) {
+      // 週はじめの予定の編成のまま続けた場合の見込み(同じ始まり・同じ在庫で)。予定の子が候補にいなければ出さない
+      let planTotal = null;
+      if (Array.isArray(rbIn.planSched) && rbIn.planSched.length === 21) {
+        const sc = rbIn.planSched.map(b => (Array.isArray(b) ? b : []).map(id => Cid.indexOf(id)));
+        if (sc.every(b => b.length && b.every(i => i >= 0))) {
+          const tl = timelinePlan(sc, C, set, R, evaluatePlan(sc, C, set, R), 30000);
+          planTotal = tl.sim.berryE + tl.sim.skillE + tl.dish.value;
+        }
+      }
+      const rb = set.rebuild;
+      res.rebuild = { startMeal: rb.startMeal, startBlock: rb.startBlock, meal: Math.floor(Number(rbIn.meal)), cooked: !!rbIn.cooked, cc: rb.cc, pot: rb.pot, stock: Object.assign({}, rbIn.stock || {}), planTotal };
+    }
+    return res;
+  }
   finally { PKO.teamRuleOff(false); PKO.trainSwapOff(false); }
 }
 
@@ -325,7 +351,9 @@ function buildResult(search, C, Cid, set, R, warnings, cond) {
     ccAdd: sim.acc[m], ccStack: cc.stack[m], ccAfter: cc.after[m]
   }));
   const planned = P.filter(j => j >= 0).length;
-  if (planned < 20.5) warnings.push(`その食事の時点までに集まった食材が足りず、${planned}食分しか作れません。週末備蓄を増やすか、食材を集める編成・なべ容量を見直してください`);
+  const toCook = 21 - (set.rebuild ? set.rebuild.startMeal : 0);   // 立て直しでは、過ぎたごはんは数えない(T-014)
+  if (set.rebuild) { if (planned < toCook - 0.5) warnings.push(`集まる食材と今の在庫では、残り${toCook}食のうち${planned}食分しか作れません。食材を集める編成・なべ容量を見直してください`); }
+  else if (planned < 20.5) warnings.push(`その食事の時点までに集まった食材が足りず、${planned}食分しか作れません。週末備蓄を増やすか、食材を集める編成・なべ容量を見直してください`);
 
   // 食材の集計(元ツールの ingTableHtml と同じ数え方)
   const cnt = new Map();

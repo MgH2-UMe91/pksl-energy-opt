@@ -23,6 +23,8 @@
   const pickFiles = ev => { const fs = [...(ev.target.files || [])]; ev.target.value = ""; return fs; };
 
   /* ================= 食材の画面 → 備蓄 ================= */
+  let bagTarget = "stock";   // 反映する先:"stock"(条件タブの備蓄)か "rebuild"(立て直しの今の在庫。T-014)
+  const bagHome = () => { const h = $("scanBagHost"), slot = $("bagSlot"); if (h) { if (slot) slot.appendChild(h); else $("condHost").before(h); } };
   let bag = null;   // { stock:{名前:個数}, seen:Set, cells:[{crop, ing, count, score}], unknown:[...], cutCount, conflicts }
   function bagHtml() {
     const host = $("scanBagHost");
@@ -70,7 +72,16 @@
     bagHtml();
     $("condHost").addEventListener("change", async ev => {
       if (ev.target.id !== "bagFile") return;
+      if (bagTarget === "rebuild") { bagTarget = "stock"; bagHome(); }
       const fs = pickFiles(ev); if (fs.length) setBag(await readAll(fs, $("bagMsg"), img => Screens.readBagScreen(img, ING_NAMES)));
+    });
+    // 立て直しのタブの「食材の画面を読む」:確かめる画面を立て直しのタブに出し、反映すると今の在庫に入れる
+    $("rebuildHost").addEventListener("change", async ev => {
+      if (ev.target.id !== "rbBagFile") return;
+      const fs = pickFiles(ev); if (!fs.length) return;
+      bagTarget = "rebuild";
+      const slot = $("rbBagSlot"); if (slot) slot.appendChild($("scanBagHost"));
+      setBag(await readAll(fs, $("bagMsg"), img => Screens.readBagScreen(img, ING_NAMES)));
     });
     $("scanBagHost").addEventListener("change", async ev => {
       const t = ev.target;
@@ -82,14 +93,19 @@
       }
     });
     $("scanBagHost").addEventListener("click", async ev => {
-      if (ev.target.id === "bagApply") {
+      if (ev.target.id === "bagApply" && bagTarget === "rebuild") {
+        const st = Object.assign({}, bag.stock);
+        bag = null; bagTarget = "stock"; bagHome(); bagHtml();
+        PKO.setRebuildStock(st);
+        const m = $("rbMsg"); if (m) { m.textContent = "食材の画面から今の在庫に反映しました"; m.className = "msg ok"; }
+      } else if (ev.target.id === "bagApply") {
         S().stock = Object.assign({}, bag.stock);
         S().cond.stockInput = "manual";
         PKO.saveStock(); PKO.saveCond();
         bag = null; bagHtml();
         say($("bagMsg"), "備蓄に反映しました(備蓄の入れ方を「手動」にしました)", true);
         PKO.emit("condRerender");
-      } else if (ev.target.id === "bagClear") { bag = null; bagHtml(); }
+      } else if (ev.target.id === "bagClear") { bag = null; if (bagTarget === "rebuild") { bagTarget = "stock"; bagHome(); } bagHtml(); }
     });
   }
 

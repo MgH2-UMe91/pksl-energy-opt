@@ -177,7 +177,7 @@ header.top {
 .tabsbar { max-width: 720px; margin: 0 auto; padding: 8px 14px; }
 .tabs {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));   /* レシピLv・BOX・条件・結果・立て直し(T-014) */
   gap: 4px;
   padding: 4px;
   background: var(--panel2);
@@ -205,7 +205,12 @@ header.top {
   box-shadow: 0 1px 4px rgba(22, 34, 68, .12);
 }
 .tabs button.active svg { opacity: 1; }
-@media (max-width: 370px) { .tabs button { font-size: 12px; gap: 3px; } .tabs button svg { width: 13px; height: 13px; } }
+/* タブが5つなので、スマホの幅では絵を文字の上に置いて収める */
+@media (max-width: 520px) { .tabs button { flex-direction: column; gap: 2px; padding: 6px 2px; font-size: 11px; line-height: 1.2; white-space: nowrap; } }
+@media (max-width: 340px) { .tabs button { font-size: 10px; } .tabs button svg { width: 13px; height: 13px; } }
+/* 立て直しのタブ(T-014) */
+.block.rb-past { padding: 8px 12px; opacity: .6; }
+.rb-compare .kv b { font-variant-numeric: tabular-nums; }
 
 section.tab { padding-top: 14px; }
 .hidden { display: none !important; }

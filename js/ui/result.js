@@ -4,7 +4,8 @@
   const PKO = window.PKO, S = () => PKO.state, $ = id => document.getElementById(id), esc = s => PKS.esc(s);
   const fmt = v => Math.round(v).toLocaleString("ja-JP");
   const pct = v => (v * 100).toFixed(1) + "%";
-  let manual = null;   // 手で選んだブロック(null=時計で決める)
+  const planView = { manual: null };   // 結果のタブ:手で選んだブロック(null=時計で決める)
+  let manual = null, view = null;   // 描いている間だけ使う:手で選んだブロックと、立て直しの始まり(T-014。ふだんは null)
 
   /* ---------- 時刻 ---------- */
   const toMin = s => { const m = /^(\d{1,2}):(\d{2})$/.exec(String(s || "")); return m ? Number(m[1]) * 60 + Number(m[2]) : 7 * 60; };
@@ -57,6 +58,7 @@
     const x = r.meals[m];
     const d = Math.floor(m / 3), k = m % 3;
     const head = `${PKO.DAY_NAMES[d]}曜の${PKO.MEAL_NAMES[k]}ごはん`;
+    if (view && m < view.startMeal) return `<div class="meal-row"><div class="meal-head"><span class="meal-when">🍽 ${head}</span></div><div class="meal-body"><span class="meal-none">立て直しの前のごはん(計算していません)</span></div></div>`;
     const capPill = x.cap ? `<span class="pill pill-pot">なべ ${fmt(x.cap)}</span>` : "";
     const body = x.recipe
       ? `<span class="meal-name">${esc(x.label)}</span> <span class="meal-meta">${capPill}<span class="pill pill-energy">約${fmt(x.energy)}</span><span class="pill">大成功 ${pct(x.p)} · ×${x.mu.toFixed(2)}</span></span>`
@@ -142,13 +144,14 @@
     const t = T(d), w = t.wakeMin;
     const st = w + t.blockStart[b] * 60, en = w + t.blockEnd[b] * 60;
     const ch = changes(r, blk);
-    const nm = manual === null ? loc.nextMeal : nextMealOfBlock(blk);
+    let nm = manual === null ? loc.nextMeal : nextMealOfBlock(blk);
+    if (view && nm != null && nm < view.startMeal) nm = view.startMeal;   // 立て直し:過ぎたごはんの代わりに、最初に作るごはん
     const opts = [`<option value="">時計で決める</option>`].concat(Array.from({ length: 21 }, (_, i) => `<option value="${i}"${manual === i ? " selected" : ""}>${PKO.DAY_NAMES[Math.floor(i / 3)]}曜 ${PKO.BLOCK_LABELS[i % 3]}</option>`)).join("");
     const badge = manual !== null ? '<span class="live-badge is-manual">時間帯指定</span>' : '<span class="live-badge">NOW</span>';
     return `<div class="panel now">
       <div class="now-top">
         <div class="when">${badge}<span>${loc.preWeek && manual === null ? "新しい週の起床前です。起床したら:" : "今の時間帯にやること"}</span></div>
-        <select id="nowPick" class="now-pick" aria-label="時間帯を手で選ぶ">${opts}</select>
+        <select class="now-pick" aria-label="時間帯を手で選ぶ">${opts}</select>
       </div>
       <div class="now-title">
         <h2><span class="day-chip d${d}">${PKO.DAY_NAMES[d]}</span>${PKO.DAY_NAMES[d]}曜 ${PKO.BLOCK_LABELS[b]}</h2>
@@ -166,6 +169,7 @@
     const d = Math.floor(blk / 3), b = blk % 3;
     const t = T(d);
     const st = t.wakeMin + t.blockStart[b] * 60;
+    if (view && blk < view.startBlock) return `<div class="block rb-past"><span class="blk-main"><b>${PKO.BLOCK_LABELS[b]}</b> <span class="note">${clock(st)}〜 立て直しの前なので計算していません</span></span></div>`;
     const ch = changes(r, blk);
     const swaps = blk > 0 ? ch.add.length : 0;
     const ms = mealsInBlock(blk), nm = nextMealOfBlock(blk);
@@ -191,25 +195,35 @@
   }
 
   function render() {
-    const host = $("resultHost");
-    const saved = S().result;
+    const host = $("resultHost"), saved = S().result;
     if (!saved || !saved.result) { host.innerHTML = `<div class="panel"><p class="note">まだ結果がありません。BOXにポケモンを登録して「最適化する」を押してください。</p></div>`; return; }
-    const r = saved.result;
-    const loc = manual === null ? PKO.locateNow(new Date(), S().cond) : { block: manual, d: Math.floor(manual / 3), b: manual % 3, nextMeal: nextMealOfBlock(manual) };
+    renderView(host, saved.result, planView, render);
+  }
+  // 結果を host に描く。vs は手で選んだブロック({ manual })、again は描き直す関数。r.rebuild があれば立て直しの結果(T-014):始まりより前は計算していないと出す
+  function renderView(host, r, vs, again) {
+    manual = vs.manual; view = r.rebuild || null;
+    try { renderBody(host, r, vs, again); } finally { manual = null; view = null; }
+  }
+  PKO.renderResultView = renderView;
+  function renderBody(host, r, vs, again) {
+    let loc = manual === null ? PKO.locateNow(new Date(), S().cond) : { block: manual, d: Math.floor(manual / 3), b: manual % 3, nextMeal: nextMealOfBlock(manual) };
+    if (view && manual === null && loc.block < view.startBlock) loc = { block: view.startBlock, d: Math.floor(view.startBlock / 3), b: view.startBlock % 3, nextMeal: view.startMeal };
+    const d0 = view ? Math.floor(view.startBlock / 3) : 0;   // 立て直しは、始まりの曜日から出す
     const days = PKO.DAY_NAMES.map((dn, d) => {
+      if (d < d0) return "";
       const blocks = [0, 1, 2].map(b => blockHtml(r, 3 * d + b, 3 * d + b === loc.block)).join("");
       const swaps = [0, 1, 2].reduce((a, b) => a + (3 * d + b > 0 ? changes(r, 3 * d + b).add.length : 0), 0);
       return `<details class="day"${d === loc.d ? " open" : ""}><summary><span class="day-sum-l"><span class="day-chip d${d}">${dn}</span><span>${dn}曜</span>${d === 6 ? '<span class="pill pill-sun">3倍</span>' : ""}</span><span class="day-sum-r"><span class="day-tot">${fmt(r.dayTot[d])}</span><span class="swap-count">${swaps ? `入替 ${swaps}` : "固定"}</span></span></summary><div class="blocks">${blocks}</div></details>`;
     }).join("");
     let cum = 0;
-    const dayRows = r.dayTot.map((v, d) => { cum += v; return `<div class="kv"><span><span class="day-chip d${d}">${PKO.DAY_NAMES[d]}</span>${PKO.DAY_NAMES[d]}曜</span><b>${fmt(v)} <span class="note">(累計 ${fmt(cum)})</span></b></div>`; }).join("");
+    const dayRows = r.dayTot.map((v, d) => { if (d < d0) return ""; cum += v; return `<div class="kv"><span><span class="day-chip d${d}">${PKO.DAY_NAMES[d]}</span>${PKO.DAY_NAMES[d]}曜</span><b>${fmt(v)} <span class="note">(累計 ${fmt(cum)})</span></b></div>`; }).join("");
     // 計算に使う時刻・睡眠の同期(回復するチームを含む)・大成功の確率。曜日ごとなら7日分(T-012)
     const timeKey = c => { const n = PKO.normalizeCond(c); return JSON.stringify([n.wake, n.meals, n.swaps, n.bed, PKO.ccBaseOf(n), n.nightSyncOn, n.nightSyncAt, n.nightSyncScore, n.nightSyncTeam, n.napSyncOn, n.napSyncAt, n.napSyncScore, n.napSyncTeam, n.wake.mode === "perDay" ? n.dayTimes : null]); };
     // 条件タブの時刻・編成替え・大成功の確率・睡眠の同期(回復するチーム)が変わったとき、またはBOXの候補が計算したときと変わったとき(増減・入れ替え)は、古い結果の注意を出す
     const candStale = (() => { const then = r.pokes.map(p => p.id); if (then.some(x => x == null)) return false; const now = PKO.selectCandidates(S().box, S().cond.candLimit).map(x => x.id); return now.length !== then.length || now.some(x => !then.includes(x)); })();
     const condStale = !!r.condSnapshot && timeKey(r.condSnapshot) !== timeKey(S().cond);
     const stale = condStale || candStale ? `<div class="panel"><p class="note" style="color:var(--warn);margin:0;">${condStale ? "条件タブの時刻・編成替え・大成功の確率・睡眠の同期のどれかが、計算したときと変わっています(古い結果です)。表示の時刻は今の設定に合わせています。" : ""}${candStale ? "BOXの候補が、計算したときと変わっています(古い結果です)。" : ""}計算に反映するには「最適化する」を押し直してください。</p></div>` : "";
-    const old = saved.result.engine !== PKO.ENGINE_VERSION ? `<p class="note" style="color:var(--warn)">この結果は計算の版 ${esc(saved.result.engine)} で出したものです。</p>` : "";
+    const old = r.engine !== PKO.ENGINE_VERSION ? `<p class="note" style="color:var(--warn)">この結果は計算の版 ${esc(r.engine)} で出したものです。</p>` : "";
     const bTot = Math.max(1, r.breakdown.berry + r.breakdown.skill + r.breakdown.recipe + r.breakdown.extra);
     const segs = [
       { cls: "seg-berry", label: "きのみ", val: r.breakdown.berry },
@@ -220,7 +234,7 @@
     const heroSummary = `<div class="panel hero-summary">
       <div class="hero-top">
         <div>
-          <div class="note" style="margin:0;">週間予想エナジー</div>
+          <div class="note" style="margin:0;">${view ? `残りの予想エナジー(${PKO.DAY_NAMES[Math.floor(view.startMeal / 3)]}曜の${PKO.MEAL_NAMES[view.startMeal % 3]}ごはんから)` : "週間予想エナジー"}</div>
           <div class="hero-num">${fmt(r.total)}</div>
         </div>
         <div class="hero-gain">
@@ -247,7 +261,7 @@
       </div></details>
       ${r.warnings.length ? `<details class="fold"><summary>注意(${r.warnings.length})</summary><div class="inner">${r.warnings.map(w => `<p class="note">・${esc(w)}</p>`).join("")}</div></details>` : ""}
       <p class="note">計算日時 ${new Date(r.at).toLocaleString("ja-JP")} ・ 計算の版 ${esc(r.engine)}</p>${old}`;
-    $("nowPick").addEventListener("change", ev => { manual = ev.target.value === "" ? null : Number(ev.target.value); render(); });
+    host.querySelector(".now-pick").addEventListener("change", ev => { vs.manual = ev.target.value === "" ? null : Number(ev.target.value); again(); });
   }
 
   function updateInfo() {
@@ -268,6 +282,7 @@
     const cands = PKO.selectCandidates(S().box, S().cond.candLimit);
     const msg = $("runMsg");
     if (!cands.length) { msg.textContent = "候補のポケモンがいません。BOXに登録してください"; msg.className = "msg ng"; return; }
+    if (PKO.optimizerBusy()) { msg.textContent = "立て直しの計算中です。終わってから押してください"; msg.className = "msg ng"; return; }
     $("btnRun").disabled = true; $("btnCancel").classList.remove("hidden");
     $("runBar").classList.remove("hidden"); $("runBar").firstElementChild.style.width = "0%";
     msg.textContent = "準備しています…"; msg.className = "msg";
@@ -281,7 +296,7 @@
         const ok = PKO.save("result", S().result);
         msg.textContent = `計算しました(${((Date.now() - t0) / 1000).toFixed(0)}秒)` + (ok ? "" : "。※この端末には保存できませんでした");
         msg.className = "msg ok";
-        manual = null; render(); PKO.emit("result");
+        planView.manual = null; render(); PKO.emit("result");
       },
       onError: (m, stack) => { finish(); msg.textContent = "計算できませんでした:" + m; msg.className = "msg ng"; if (stack) console.warn(stack); }
     });
@@ -300,7 +315,7 @@
     let lastBlock = PKO.locateNow(new Date(), S().cond).block;
     setInterval(() => {
       const b = PKO.locateNow(new Date(), S().cond).block;
-      if (b !== lastBlock && manual === null && S().result) { lastBlock = b; render(); }
+      if (b !== lastBlock && planView.manual === null && S().result) { lastBlock = b; render(); PKO.emit("clockBlock"); }
     }, 60 * 1000);
   };
 })();

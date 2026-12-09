@@ -269,6 +269,33 @@
     return out;
   };
 
+  // ---- 立て直し(T-014):週の途中から計算する ----
+  // ゲームの時間帯(攻略Wiki「料理」):朝 4:00〜11:59・昼 12:00〜17:59・夜 18:00〜翌3:59。1日は朝4時に切り替わる(「睡眠計測の仕様」)。
+  // 返り値 { d(月=0), k(朝0・昼1・夜2), m(週の何食目 0〜20) }
+  PKO.gameMealAt = function (date) {
+    const h = date.getHours();
+    let d = (date.getDay() + 6) % 7;
+    if (h < 4) d = (d + 6) % 7;   // 0:00〜3:59 は前の日の夜
+    const k = h >= 4 && h < 12 ? 0 : h >= 12 && h < 18 ? 1 : 2;
+    return { d, k, m: 3 * d + k };
+  };
+  // 立て直しの始まり:m0(まだ作っていない最初のごはん。0〜20)から、計算を始める刻み(STEP_LIST の番号)を決める。
+  // 月曜の朝ごはん(m0 = 0)なら週の始まりから(週はじめの予定と同じ計算になる)。ほかは、そのごはんを作る刻みから(今の在庫でそのごはんを作り、そこから先を計算する)。
+  // cooked(その時間帯のごはんはもう作った)なら、m0 を作った刻みの次から始め、m0 も過ぎたごはんにする。返り値 { startMeal, s0, startBlock } か null(今週のごはんが残っていない)
+  PKO.rebuildStartOf = function (steps, m, cooked) {
+    const startMeal = cooked ? m + 1 : m;
+    if (!(startMeal >= 0 && startMeal <= 20)) return null;
+    let s0 = 0;
+    if (startMeal > 0) {
+      const k = steps.findIndex(st => st.cookM === m);
+      if (k < 0) return null;
+      s0 = cooked ? k + 1 : k;
+      if (s0 >= steps.length) return null;
+    }
+    const st = steps[s0];
+    return { startMeal, s0, startBlock: startMeal === 0 ? 0 : st.d * 3 + st.bi };   // 週の始まりの刻みは日曜の3つ目の時間帯のチーム(表示は月曜の朝から)
+  };
+
   // 前の版の形の睡眠の同期({ night, nap })。x は set(sleepSync を持つ)か条件(nightSync・napSync の項目)。「毎日同じ」の値の確かめと表示に使う。
   // 返り値 { night, nap } それぞれ { on, at, score(入れた値), eff(計算に使うスコア) }。昼寝(1回目)とその夜の睡眠(2回目)で合計100まで、昼寝18未満は回復しない
   PKO.sleepSyncOf = function (x) {

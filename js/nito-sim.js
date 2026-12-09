@@ -138,13 +138,27 @@
     const snap = track ? new Float64Array(KN) : null;
     const stepSnap = new Float64Array(KN), supBy = new Float64Array(22 * KN);   // 食事ごとに、その食事の前に集まった食材
     const X = { berryE: 0, skillE: 0, add, acc, accPot, supply, hasPM: 0, extraH };
-    acc[0] += set.carryCC || 0;                      // 月曜朝の大成功率アップの持ち越し
+    // 立て直し(T-014):set.rebuild = { startMeal, s0, cc, pot }。s0 より前の刻みは計算しない。過ぎたごはん(startMeal より前)は、
+    // なべの容量が0になるように料理パワーアップの欄から基本の容量を引く(engine の mealCapacities は変えない。容量0ならレシピもすきま食材も入らない)。
+    // 積み立てた料理チャンスとなべの増加は、最初のごはんに足す。ない(ふだんの計算)なら、今までどおり月曜の朝に持ち越しを足す
+    const rb = set.rebuild || null;
+    if (rb) {
+      const base = (set.pot + set.potAdd) * set.potMult;
+      for (let m = 0; m < rb.startMeal; m++) accPot[m] = -base * (Math.floor(m / 3) === 6 ? ENERGY.pot.weekendMult : 1);
+      acc[rb.startMeal] += rb.cc || 0;
+      accPot[rb.startMeal] += rb.pot || 0;
+    } else acc[0] += set.carryCC || 0;                      // 月曜朝の大成功率アップの持ち越し
+    let k = -1;
     const dayE = new Float64Array(7); let lastD = 0, lastE = 0;   // 曜日ごとのきのみ・スキルのエナジー
     for (const st of STEP_LIST) {
+      k++;
+      if (rb && k < rb.s0) { if (st.first) tInBlock = 0; tInBlock += st.dt; lastD = st.gd ?? st.d; continue; }   // 立て直しの前の刻みは計算しない
       stepSnap.set(supply);
       { const cur = berryE + X.berryE + X.skillE; dayE[lastD] += cur - lastE; lastE = cur; lastD = st.gd ?? st.d; }
       const T = sched[st.d * 3 + st.bi];
       if (st.first) tInBlock = 0;
+      // 立て直しの最初の刻み:それより前の同期は済んでいる(計算しない)
+      if (rb && k === rb.s0) { const tNow = st.bs + tInBlock; while (ei < events.length && (events[ei].fd < st.fd || (events[ei].fd === st.fd && events[ei].x < tNow - 1e-9))) ei++; }
       // ★D 育成チームで同期する夜の、起きたときの げんき(表示用)
       if (anyTrain && wasSleep && !st.sleep && sleepT) for (let q = 0; q < sleepT.length; q++) wakeE[sleepT[q]] = e[sleepT[q]];
       wasSleep = st.sleep;

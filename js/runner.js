@@ -19,6 +19,7 @@
     w.onerror = ev => { if (w !== worker) return; worker = null; w.terminate(); handlers.onError && handlers.onError(ev.message || "Worker のエラー"); };
     w.postMessage(Object.assign({ type: "start" }, input));
   };
+  PKO.optimizerBusy = () => !!worker;   // 計算中か(結果のタブと立て直しのタブで、同時に動かさない)
   PKO.cancelOptimizer = function () {
     if (worker) { worker.terminate(); worker = null; return true; }
     return false;

@@ -112,7 +112,7 @@
       return;
     }
 
-    PKO.initBox(); PKO.initBoxV2(); PKO.initOcr(); PKO.initConditions(); PKO.initRecipes(); PKO.initResult(); PKO.initScan();
+    PKO.initBox(); PKO.initBoxV2(); PKO.initOcr(); PKO.initConditions(); PKO.initRecipes(); PKO.initResult(); PKO.initRebuild(); PKO.initScan();
     const ui = PKO.load("ui", {}) || {};
     PKO.showTab(ui.tab || (S.box.length ? "result" : "recipes"));
   }

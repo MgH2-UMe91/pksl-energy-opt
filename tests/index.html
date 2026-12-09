@@ -702,6 +702,33 @@ async function testOrderStable(box, patterns) {
   check(`${p.name}:5体固定の週合計は、最良の編成の週合計以下(どの並び順でも)`, [a, b, c].every(r => r.baseTotal > 0 && r.baseTotal <= r.total * (1 + 1e-9)));
 }
 
+async function testRebuild(box, patterns) {
+  section("3k. 立て直し(T-014):週の途中から、今の在庫で日曜まで計算し直す");
+  if (document.getElementById("skipOracle").checked) { log("skip", "飛ばしました"); return; }
+  const imp = PKO.importText([], JSON.stringify(box), pokemonDB);
+  const p = patterns[0];
+  const stock = { "ワカクサコーン": 30, "あんみんトマト": 20, "マメミート": 25 };
+  // 立て直しは元気100・持ち越しなし・在庫は手入力で計算するので、見比べる予定も同じにする
+  const cond = Object.assign({}, p.cond, { effort: "fast", stockInput: "manual", carryBoost: 0, carryPot: 0, carryCC: 0, e0: 100 });
+  const base = { candidates: imp.box, cond, recipeLv: p.recipeLv, stock };
+  const plan = await runWorker(base);
+  const ids = plan.pokes.map(x => x.id), planSched = plan.sched.map(b => b.map(i => ids[i]));
+  const rb = r => runWorker(Object.assign({}, base, { stock: {}, rebuild: Object.assign({ cooked: false, cc: 0, pot: 0, stock, planSched }, r) }));
+  const m0 = await rb({ meal: 0 });
+  check(`月曜の朝ごはんから立て直すと、週はじめの予定と同じ(${Math.round(plan.total).toLocaleString()} / ${Math.round(m0.total).toLocaleString()})`, m0.total === plan.total && deepEq(m0.sched, plan.sched));
+  check("月曜の朝からなら、予定のまま続けた見込みも予定の週合計と同じ", Math.abs(m0.rebuild.planTotal - plan.total) < 1e-6 * plan.total);
+  const w = await rb({ meal: 7 });
+  check("水曜の昼ごはんから:月・火・水の朝ごはんは作らない(なべ0・レシピなし)", w.rebuild.startMeal === 7 && w.meals.slice(0, 7).every(x => !x.recipe && !x.cap), w.meals.slice(0, 7).map(x => x.cap).join(","));
+  check("水曜の昼ごはんから:月・火のエナジーは0、水曜の昼ごはんのなべはある", w.dayTot[0] === 0 && w.dayTot[1] === 0 && w.meals[7].cap > 0, w.dayTot.map(Math.round).join(","));
+  check(`水曜の昼ごはんから:予定より小さい(残り ${Math.round(w.total).toLocaleString()} < 週 ${Math.round(plan.total).toLocaleString()})・予定のままの見込みも出る(${Math.round(w.rebuild.planTotal || 0).toLocaleString()})`, w.total < plan.total && w.rebuild.planTotal > 0 && w.rebuild.planTotal < plan.total);
+  const w2 = await rb({ meal: 7, cc: 30, pot: 20 });
+  const tk = cond.camp ? 1.5 : 1;
+  check(`料理チャンス30%・なべ+20を入れると、水曜の昼ごはんに効く(積み上げ ${(w.meals[7].ccStack * 100).toFixed(1)}% → ${(w2.meals[7].ccStack * 100).toFixed(1)}%・なべ ${w.meals[7].cap} → ${w2.meals[7].cap})`, Math.abs(w2.meals[7].ccStack - w.meals[7].ccStack - 0.3) < 1e-9 && Math.abs(w2.meals[7].cap - w.meals[7].cap - Math.round(20 * tk)) <= 1);
+  check(`料理チャンス・なべの増加で、残りの合計が増える(${Math.round(w.total).toLocaleString()} → ${Math.round(w2.total).toLocaleString()})`, w2.total > w.total);
+  const w3 = await rb({ meal: 7, cooked: true });
+  check("「このごはんはもう作った」:水曜の昼ごはんも作らず、夜ごはんから", w3.rebuild.startMeal === 8 && !w3.meals[7].recipe && !w3.meals[7].cap && w3.meals[8].cap > 0);
+}
+
 async function testOcrLocate(samples) {
   section("9. OCR:目印の位置(PNG・色の薄いJPEG)");
   const C = Reader.colors;
@@ -820,6 +847,7 @@ async function main() {
     await testSleepSync(box, patterns);
     await testWeekPlan(box, patterns);
     await testOrderStable(box, patterns);
+    await testRebuild(box, patterns);
   } catch (err) { fail++; log("ng", "テストの途中で止まりました:" + err.message, err.stack); }
   const s = document.getElementById("summary");
   s.textContent = `成功 ${pass} ・ 失敗 ${fail}`;
