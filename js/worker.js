@@ -115,9 +115,14 @@ function run(msg) {
 // 同じ入力なら同じ結果になる。届いた順が変わっても、2回目からは同じなので、結果の差は小さくなる
 // runs:並び順の数、top:届いた順の編成のほかに仕上げをかける上位の数
 const ORDER_PLAN = { fast: { runs: 3, top: 1 }, normal: { runs: 3, top: 1 }, deep: { runs: 3, top: 2 } };
+// 候補が多いと、1回の探索が重くなるうえ、決まった順・逆順を足しても週合計が上がりにくい(100匹で測ると、時間は2.4倍で週合計は同じ)。
+// そこで、候補の数で並び順の数を減らす:60匹まではそのまま、61〜89匹は2通り(届いた順・決まった順)、90匹からは1通り(届いた順だけ。今までの探索と同じ)
+const ORDER_N = [[60, 3], [89, 2]];
 function orderPlanOf(effortName, n, teamSize) {
   const p = ORDER_PLAN[effortName] || ORDER_PLAN.normal;
-  return n <= (teamSize || TEAM_SIZE) ? { runs: 1, top: 1 } : p;   // 候補が5体以下なら、並び順で結果は変わらない
+  if (n <= (teamSize || TEAM_SIZE)) return { runs: 1, top: 1 };   // 候補が5体以下なら、並び順で結果は変わらない
+  const lim = ORDER_N.find(([max]) => n <= max);
+  return { runs: Math.min(p.runs, lim ? lim[1] : 1), top: p.top };
 }
 // 決まった順:レベルの高い順、同じなら中身の印の順。画面から届いた並び順によらず、同じ候補なら同じ順になる
 function candKey(s) { const o = Object.assign({}, s); delete o.id; delete o.updatedAt; delete o.createdAt; delete o.pin; return JSON.stringify(o); }
