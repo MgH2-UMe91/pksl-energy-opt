@@ -60,7 +60,8 @@ function run(msg) {
   if (!saved.some(Boolean)) throw new Error("候補のポケモンがいません");
   const warnings = [];
   const C = [], Cid = [];
-  saved.forEach((s, i) => { const c = s && prepCandidate(s, set); if (c) { C.push(c); Cid.push(ids[i]); } });
+  const Ckey = [];   // 並び順を決めるための中身の印(番号と更新時刻は入れない。T-016)
+  saved.forEach((s, i) => { const c = s && prepCandidate(s, set); if (c) { C.push(c); Cid.push(ids[i]); Ckey.push(candKey(s)); } });
   const trainC = [], trainId = [];
   trainIn.forEach(x => { const s = PKS.sanitizeSaved(x), c = s && prepCandidate(s, set); if (c) { trainC.push(c); trainId.push(x.id); } });
   set.trainTeam = trainC.length ? trainC : null;
@@ -76,7 +77,7 @@ function run(msg) {
   const effort = PKO.EFFORT[cond.effort] || 1;
 
   const search = { done: false };
-  const gen = (set.scope === "both" ? bothGenBest : fullGen)(C, set, R, effort, search);
+  const gen = multiOrderGen(C, set, R, effort, orderPlanOf(cond.effort, C.length, set.teamSize), canonOrder(C, Ckey), search);
   let last = 0, lastMsg = "";
   for (const r of gen) {
     const now = Date.now();
@@ -100,6 +101,162 @@ function run(msg) {
   PKO.teamRuleOff(true); PKO.trainSwapOff(true);   // 結果の数値は減点なしで出す
   try { return buildResult(search, C, Cid, set, R, warnings, cond); }
   finally { PKO.teamRuleOff(false); PKO.trainSwapOff(false); }
+}
+
+// 候補の並び順を変えて何回か探す(T-016)。engine の探索は乱数の種が決まっているので、同じ入力なら同じ結果になるが、
+// 候補の並び順が変わるだけで週合計が数%〜十数%動き、よい編成を取りこぼすことがある。そこで:
+//  ①並び順を何通りか変えて、engine の fullGen と同じ探索(固定の5体 → 時間帯ごとの入れ替え)を、仕上げの手前まで行う。
+//    「両方試す」なら、並び順ごとに主要な役から始める探索と全候補から始める探索の両方を行う
+//  ②できた編成を厳しい評価(strictTotal。engine の bothGen がよいほうを選ぶのと同じ評価)で並べ、上位と、届いた順(1回目)でできた編成に仕上げ(refineGen)をかけて、いちばん高いものを採る
+//    (仕上げは1回で探索全体の6割ほどの時間がかかるので、全部にはかけない)
+//  ③5体固定の最良(比べる元)は、①でできた固定の5体のうち、結果と同じ評価で週合計がいちばん高いものを採る
+// 並び順:1回目は画面から届いた順(今までの探索と同じ)、2回目は決まった順(canonOrder)、3回目はその逆順、そのあとは固定の種で混ぜた順。
+// 同じ入力なら同じ結果になる。届いた順が変わっても、2回目からは同じなので、結果の差は小さくなる
+// runs:並び順の数、top:届いた順の編成のほかに仕上げをかける上位の数
+const ORDER_PLAN = { fast: { runs: 3, top: 1 }, normal: { runs: 3, top: 1 }, deep: { runs: 3, top: 2 } };
+// 候補が多いと、1回の探索が重くなるうえ、決まった順・逆順を足しても週合計が上がりにくい(100匹で測ると、時間は2.4倍で週合計は同じ)。
+// そこで、候補の数で並び順の数を減らす:60匹まではそのまま、61〜89匹は2通り(届いた順・決まった順)、90匹からは1通り(届いた順だけ。今までの探索と同じ)
+const ORDER_N = [[60, 3], [89, 2]];
+function orderPlanOf(effortName, n, teamSize) {
+  const p = ORDER_PLAN[effortName] || ORDER_PLAN.normal;
+  if (n <= (teamSize || TEAM_SIZE)) return { runs: 1, top: 1 };   // 候補が5体以下なら、並び順で結果は変わらない
+  const lim = ORDER_N.find(([max]) => n <= max);
+  return { runs: Math.min(p.runs, lim ? lim[1] : 1), top: p.top };
+}
+// 決まった順:レベルの高い順、同じなら中身の印の順。画面から届いた並び順によらず、同じ候補なら同じ順になる
+function candKey(s) { const o = Object.assign({}, s); delete o.id; delete o.updatedAt; delete o.createdAt; delete o.pin; return JSON.stringify(o); }
+function canonOrder(C, Ckey) {
+  return C.map((_, i) => i).sort((a, b) => (C[b].level - C[a].level) || (Ckey[a] < Ckey[b] ? -1 : Ckey[a] > Ckey[b] ? 1 : a - b));
+}
+function orderPerms(base, runs) {
+  const n = base.length, perms = [], seen = new Set();
+  const add = p => { const k = p.join(","); if (!seen.has(k)) { seen.add(k); perms.push(p); } };
+  add(Array.from({ length: n }, (_, i) => i));   // 画面から届いた順(今までの探索と同じ。今までより下がらないように残す)
+  add(base.slice());   // 決まった順
+  add(base.slice().reverse());   // その逆順
+  for (let k = 2; perms.length < runs && k < runs + 20; k++) {   // 固定の種で混ぜた順
+    const rnd = makeRng(20261110 + k), a = base.slice();
+    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+    add(a);
+  }
+  return perms.slice(0, runs);
+}
+// engine の fullGen(optimizer-core.js 1191行目)の写しから、最後の仕上げ(refineGen)を抜いたもの。探し方・乱数の種は engine と同じ
+function* searchGen(C, set, R, effort, out) {
+  const nAll = C.length, size = Math.max(1, Math.min(set.teamSize || TEAM_SIZE, nAll));
+  let base = C.map((_, i) => i);
+  out.coreCount = 0;
+  if (set.scope !== "all") {
+    const core = base.filter(i => isCoreRole(C[i]));
+    if (core.length >= size && core.length < nAll) { base = core; out.coreCount = core.length; }
+  }
+  const n = base.length;
+  const rnd = makeRng(20261110);
+  const fixed = team => Array.from({ length: 21 }, () => team.slice());
+  const evalTeam = team => evaluatePlan(fixed(team), C, set, R).total;
+  let team, teamV, evals = 0;
+  if (n <= size) {
+    team = base.slice(0, size);
+    teamV = evalTeam(team);
+  } else {
+    const restarts = Math.max(1, Math.round(2 * effort));
+    const est = restarts * 4 * (n - size) * size + (nAll - size) * size;
+    for (let r = 0; r < restarts; r++) {
+      const idx = base.slice();
+      for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+      let t = idx.slice(0, size), v = evalTeam(t);
+      for (let pass = 0; pass < 15; pass++) {
+        let bv = v, bm = null;
+        for (let pos = 0; pos < size; pos++) for (const y of base) {
+          if (t.includes(y)) continue;
+          const t2 = t.slice(); t2[pos] = y;
+          const v2 = evalTeam(t2); evals++;
+          if (v2 > bv * (1 + 1e-9)) { bv = v2; bm = [pos, y]; }
+          if (evals % 3 === 0) yield { p: Math.min(0.4, 0.4 * evals / est), msg: out.coreCount ? "主要な役の候補で、固定の5体を探しています…" : "固定の5体を探しています…" };
+        }
+        if (!bm) break;
+        t[bm[0]] = bm[1]; v = bv;
+      }
+      if (!team || v > teamV) { team = t.slice(); teamV = v; }
+    }
+  }
+  const scoreY = new Array(nAll).fill(-Infinity);
+  if (nAll > size) {
+    for (let pos = 0; pos < size; pos++) for (let y = 0; y < nAll; y++) {
+      if (team.includes(y)) continue;
+      const t2 = team.slice(); t2[pos] = y;
+      const v2 = evalTeam(t2); evals++;
+      if (v2 > scoreY[y]) scoreY[y] = v2;
+      if (evals % 3 === 0) yield { p: 0.45, msg: "有力な候補を選んでいます…" };
+    }
+  }
+  const others = [];
+  for (let y = 0; y < nAll; y++) if (!team.includes(y)) others.push(y);
+  others.sort((a, b) => scoreY[b] - scoreY[a]);
+  others.length = Math.min(others.length, Math.max(8, Math.ceil(nAll * 0.25)));
+  const poolIdx = team.concat(others);
+  const Cp = poolIdx.map(i => C[i]);
+  const sp = createSearch(Cp, set, R, { init: team.map((_, k) => k), phase1Iters: Math.max(1, Math.round(100 * effort)), phase2Iters: Math.max(1, Math.round(1500 * effort)), seed: 20261110 });
+  while (!sp.done) {
+    sp.step(3);
+    yield { p: 0.5 + 0.5 * sp.progress(), msg: "時間帯ごとの入れ替えを探しています…" };
+  }
+  out.best = sp.best.map(b => b.map(k => poolIdx[k]));
+  out.baselineSched = fixed(team);
+  out.done = true;
+}
+function* multiOrderGen(C, set, R, effort, plan, base0, out) {
+  const n = C.length, perms = orderPerms(base0, plan.runs);
+  const scopes = set.scope === "both" ? ["core", "all"] : [set.scope];
+  const jobs = perms.length * scopes.length, P1 = 0.65;   // 進み具合:①に65%、②に35%
+  const sameSched = (a, b) => a.length === b.length && a.every((blk, i) => blk.length === b[i].length && blk.every((v, q) => v === b[i][q]));
+  // 5体固定の週合計:結果に出すのと同じ時間を考えた評価(育成の入れ替え朝の減点なし)。bothGenBest の fixedTotal と同じ
+  const fixedTotal = sc => {
+    PKO.trainSwapOff(true);
+    try { const tl = timelinePlan(sc, C, set, R, evaluatePlan(sc, C, set, R), 8000); return tl.sim.berryE + tl.sim.skillE + tl.dish.value; }
+    finally { PKO.trainSwapOff(false); }
+  };
+  const found = [], fixedBy = {};
+  let base = null;
+  for (let k = 0; k < perms.length; k++) {
+    const perm = perms[k], Ck = perm.map(i => C[i]);
+    // この回の番号(並べ替えた候補の番号)を、元の候補の番号に戻す。育成チーム(C.length から後ろ)はそのまま
+    const back = sc => sc.map(b => b.map(j => j < n ? perm[j] : j));
+    for (let s = 0; s < scopes.length; s++) {
+      const o = {}, job = k * scopes.length + s;
+      const tag = `探索 ${job + 1}/${jobs}:`;
+      for (const r of searchGen(Ck, Object.assign({}, set, { scope: scopes[s] }), R, effort, o)) yield { p: P1 * (job + r.p) / jobs, msg: tag + r.msg };
+      const best = back(o.best);
+      const dup = found.find(f => sameSched(f.best, best));
+      if (dup) dup.first = dup.first || k === 0;
+      else found.push({ best, v: strictTotal(best, C, set, R), scope: scopes[s], coreCount: o.coreCount, first: k === 0 });
+      const bs = back(o.baselineSched), bv = fixedTotal(bs);
+      if (!(fixedBy[scopes[s]] >= bv)) fixedBy[scopes[s]] = bv;
+      if (!base || bv > base.v) base = { sched: bs, v: bv, scope: scopes[s], coreCount: o.coreCount };
+    }
+  }
+  // ② 上位だけに仕上げをかけて、いちばん高いものを採る
+  found.sort((a, b) => b.v - a.v);
+  // 届いた順(1回目)の編成には必ず仕上げをかける(今までの探索がすることを全部含むので、今までより下がらない)
+  const top = found.filter((f, i) => i < Math.max(1, plan.top) || f.first);
+  let win = null;
+  for (let t = 0; t < top.length; t++) {
+    const f = top[t], s = { best: f.best.map(b => b.slice()) };
+    const tag = top.length > 1 ? `仕上げ ${t + 1}/${top.length}:` : "仕上げ:";
+    for (let g = refineGen(s, C, set, R), r = g.next(); !r.done; r = g.next()) yield { p: P1 + (1 - P1) * (t + Math.min(1, r.value || 0)) / top.length, msg: tag + "全候補で入れ替えを試しています…" };
+    const v = s.refinedGain > 0 ? strictTotal(s.best, C, set, R) : f.v;
+    if (!win || v > win.v) win = { best: s.best, v, refinedGain: s.refinedGain || 0, scope: f.scope, coreCount: f.coreCount };
+  }
+  out.best = win.best; out.bestEv = evaluatePlan(win.best, C, set, R);
+  out.refinedGain = win.refinedGain;
+  out.coreCount = win.scope === "all" ? 0 : win.coreCount;
+  out.baselineSched = base.sched; out.baseline = evaluatePlan(base.sched, C, set, R);
+  if (set.scope === "both") {
+    out.baseFrom = base.scope; out.baseCoreCount = base.coreCount || 0;
+    out.fixedTotals = { core: fixedBy.core ?? -Infinity, all: fixedBy.all ?? -Infinity };
+  }
+  out.orderTotals = found.map(f => f.v);
+  out.done = true;
 }
 
 // 「両方試す」:engine の bothGen(optimizer-core.js 1268行目)と同じ探索。主要な役から始める探索と全候補から始める探索を両方行い、

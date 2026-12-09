@@ -686,6 +686,22 @@ function testNatureHeal() {
   check("つきのひかり 12(使った子が補正なし):受け取る子が↑・↓でも、自分 12・ほかは 2", near(rmN, [12, 2, 2, 2]), JSON.stringify(rmN));
 }
 
+// 3j. 候補の並び順(T-016、js/worker.js の multiOrderGen):並び順を変えて何回か探し、いちばんよい編成を採る
+async function testOrderStable(box, patterns) {
+  section("3j. 候補の並び順を変えても結果がほぼ同じ(並び順を変えて何回か探し、いちばんよい編成を採る)");
+  if (document.getElementById("skipOracle").checked) { log("skip", "飛ばしました"); return; }
+  const imp = PKO.importText([], JSON.stringify(box), pokemonDB);
+  const mix = imp.box.slice();
+  for (let i = mix.length - 1, s = 7; i > 0; i--) { s = (s * 1664525 + 1013904223) >>> 0; const j = s % (i + 1); [mix[i], mix[j]] = [mix[j], mix[i]]; }
+  const p = patterns[2];
+  const run = c => runWorker({ candidates: c, cond: p.cond, recipeLv: p.recipeLv, stock: p.stock });
+  const a = await run(imp.box), a2 = await run(imp.box), b = await run(imp.box.slice().reverse()), c = await run(mix);
+  const ts = [a, b, c].map(r => r.total), lo = Math.min(...ts), hi = Math.max(...ts);
+  check(`${p.name}:同じ入力なら同じ結果(${Math.round(a.total).toLocaleString()})`, a.total === a2.total && deepEq(a.sched, a2.sched));
+  check(`${p.name}:入れた順・逆順・混ぜた順の週合計の差が1%以内(${ts.map(t => Math.round(t).toLocaleString()).join(" / ")})`, hi / lo - 1 < 0.01);
+  check(`${p.name}:5体固定の週合計は、最良の編成の週合計以下(どの並び順でも)`, [a, b, c].every(r => r.baseTotal > 0 && r.baseTotal <= r.total * (1 + 1e-9)));
+}
+
 async function testOcrLocate(samples) {
   section("9. OCR:目印の位置(PNG・色の薄いJPEG)");
   const C = Reader.colors;
@@ -803,6 +819,7 @@ async function main() {
     await testBothBaseline(box, patterns);
     await testSleepSync(box, patterns);
     await testWeekPlan(box, patterns);
+    await testOrderStable(box, patterns);
   } catch (err) { fail++; log("ng", "テストの途中で止まりました:" + err.message, err.stack); }
   const s = document.getElementById("summary");
   s.textContent = `成功 ${pass} ・ 失敗 ${fail}`;
