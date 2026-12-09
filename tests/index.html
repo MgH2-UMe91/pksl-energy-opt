@@ -554,8 +554,8 @@ async function testSleepSync(box, patterns) {
   const go = (extra, msg) => runWorker(Object.assign({ candidates: imp.box, cond: Object.assign({}, base, extra), recipeLv: p.recipeLv, stock: p.stock }, msg || {}));
   const days = s => s.split("").map(c => c === "1");
   const nightOf = d => (d - 1) * 3 + 2;
-  // ボックスの子:元気 < 100 で、min(100, 元気 + 切り上げ(スコア × 性格(0.88 / 1 / 1.2) ÷ 20))。チームの子は減らない
-  const boxOk = L => L.up.every(([i, a, b]) => L.team.includes(i) ? b >= a : (a < 100 && [0.88, 1, 1.2].some(f => Math.abs(b - Math.min(100, a + Math.ceil(L.score * f / 20 - 1e-9))) < 1e-9)));
+  // ボックスの子:元気 < 100 で、min(100, 元気 + スコア × 性格(0.88 / 1 / 1.2) ÷ 20)。端数は小数のまま(2026-12-09 本人)。チームの子は減らない
+  const boxOk = L => L.up.every(([i, a, b]) => L.team.includes(i) ? b >= a : (a < 100 && [0.88, 1, 1.2].some(f => Math.abs(b - Math.min(100, a + L.score * f / 20)) < 1e-9)));
   const boxUps = L => L.up.filter(([i]) => !L.team.includes(i)).length;
   const fmt = L => L.map(x => `${PKO.DAY_NAMES[x.d]}${x.night ? "夜" : "昼寝"}@${x.t.toFixed(2)}:${x.score}`).join(" ");
   try {
@@ -563,12 +563,12 @@ async function testSleepSync(box, patterns) {
     const r = await go({}), L = r.syncLog || [];
     check(`既定:火〜日の6回、起床と同時に前の夜の睡眠チームが回復(週間 ${Math.round(r.total).toLocaleString()})`,
       r.sleepSync.night.eff === 100 && r.sleepSync.nap.eff === 0 && L.length === 6 && L.every((x, k) => x.night && x.d === k + 1 && x.t === 0 && x.score === 100 && deepEq(x.team, r.sched[nightOf(x.d)]) && boxOk(x)), fmt(L));
-    // ② ボックスの子:週の初めの元気を50にすると、使われていない候補も火曜の朝に 50 → 55(下がる性格も 4.4 の切り上げで55)か56(上がる性格)
+    // ② ボックスの子:週の初めの元気を50にすると、使われていない候補も火曜の朝に 50 → 55(下がる性格は54.4、上がる性格は56)
     const r2 = await go({ e0: 50 }), L2 = r2.syncLog || [], used = new Set(r2.sched.flat());
     const idle = r2.pokes.map((_, i) => i).filter(i => !used.has(i)), tue2 = L2.find(x => x.d === 1);
     const gain = i => { const u = tue2 && tue2.up.find(y => y[0] === i); return u ? u[2] - u[1] : 0; };
     check(`ボックスの回復(週の初めの元気50):使われていない${idle.length}匹は火曜の朝に +${[...new Set(idle.map(gain))].join("・+")}、ほかのボックスの子も式どおり`,
-      idle.length > 0 && idle.every(i => [5, 6].includes(gain(i))) && L2.every(boxOk) && L2.some(x => boxUps(x) > 0), fmt(L2));
+      idle.length > 0 && idle.every(i => [4.4, 5, 6].some(g => Math.abs(gain(i) - g) < 1e-9)) && L2.every(boxOk) && L2.some(x => boxUps(x) > 0), fmt(L2));
     // ③ ボックスの回復を切る(PKO.SIM_FIX.box = false):ボックスの子は変わらない
     const rb = await go({ e0: 50 }, { simFix: { box: false } });
     check(`ボックスの回復を切る:ボックスの子の元気は変わらない(週の初めの元気50。週間 切る ${Math.round(rb.total).toLocaleString()} / 入れる ${Math.round(r2.total).toLocaleString()})`, (rb.syncLog || []).length === 6 && rb.syncLog.every(x => boxUps(x) === 0));
@@ -589,6 +589,13 @@ async function testSleepSync(box, patterns) {
     const t8 = await go({ bed: "23:00", nightSyncAt: 8 }), t3 = await go({ bed: "23:00", nightSyncAt: 3 });
     check(`同期の時刻:編成替えと同じ8時間後は替える前のチーム、3時間後はその時刻のチーム(${fmt(t8.syncLog.slice(0, 2))} / ${fmt(t3.syncLog.slice(0, 2))})`,
       t8.syncLog.length === 6 && t8.syncLog.every(x => Math.abs(x.t - 8) < 1e-9 && deepEq(x.team, t8.sched[x.d * 3])) && t3.syncLog.length === 6 && t3.syncLog.every(x => x.t >= 3 - 1e-9 && x.t < 3.5 && deepEq(x.team, t3.sched[x.d * 3])));
+    // ⑧ 睡眠中にためたげんき回復は、起きたときの回復のあとに出す(T-002)。寝ていたチームにげんき回復の子がいれば、同期で上限(100か105)より上になる子がいる。
+    //    PKO.SIM_FIX.stored = false で前の計算(睡眠中に足すので、起きたときの回復で上限までに収まる)
+    const healIn = r.sched.some((b, k) => k % 3 === 2 && b.some(i => /げんき(オール|エール|チャージ)/.test(r.pokes[i].skillType || "")));
+    const rs = await go({}, { simFix: { stored: false } });
+    const over = L => L.some(x => x.night && x.up.some(([i, a, b]) => x.team.includes(i) && b > 105 + 1e-9));
+    log("T-002", `寝ていたチームにげんき回復の子 ${healIn ? "あり" : "なし"}・週間 起きてから ${Math.round(r.total).toLocaleString()} / 睡眠中 ${Math.round(rs.total).toLocaleString()}`);
+    check("ためたげんき回復を起きてから出す:同期で上限より上になる子がいる(前の計算ではいない)", healIn ? over(L) && !over(rs.syncLog || []) : !over(L));
     let msg = "";
     try { await go({ bed: "23:00", nightSyncAt: 16 }); } catch (err) { msg = err.message; }
     check("同期の時刻が就寝より後の条件は、計算せずに理由を返す", msg.includes("就寝より前"), msg);

@@ -30,18 +30,25 @@
  *      チームの回復は ★C の式で、その同期の睡眠スコアを使う。チェックを外した同期は、なかったものとする。
  *      1日の睡眠スコアは合計100まで(Wiki「睡眠スコア」):その日に寝始めた順(昼寝 → 夜の睡眠)に、2回目は「100 − 1回目」で止める(js/settings.js の PKO.weekPlanOf)。
  *      昼寝のスコアが18(1時間30分)未満なら、昼寝の同期では何も回復しない(Wiki「睡眠計測の仕様」)。
- *      ボックスの子(その同期で回復するチームにいない候補):元気 < 100 なら min(100, 元気 + 切り上げ(スコア × 5% × 性格の回復補正))。
- *      げんき回復ボーナスは効かない(Wiki「げんき」)。
+ *      ボックスの子(その同期で回復するチームにいない候補):元気 < 100 なら min(100, 元気 + スコア × 5% × 性格の回復補正)。
+ *      端数は丸めず小数のまま(2026-12-09 本人「とりあえず小数点保持で」。前は切り上げ。実機で分かったら見直す)。げんき回復ボーナスは効かない(Wiki「げんき」)。
  *      日曜の夜の睡眠の同期(次の週の月曜)はこの週に入れない。月曜の朝の元気は、週の初めの元気(set.e0)とみなす。
  *   F. 曜日ごとの時刻(T-012):刻み(STEP_LIST)は js/settings.js の PKO.weekStepsOf が作る(js/worker.js が engine の STEP_LIST を差し替える)。
  *      料理の時刻は刻みの cookAt、時間帯の始まりは bs、刻みの時刻を数える起床の日は fd、曜日ごとの合計は gd、睡眠の始まりは sleepStart。
  *      既定の並び(編成替えが起床・中間・就寝)なら、engine の buildSteps と同じ刻み・同じ値になる。
- * PKO.SIM_FIX = { cook, night, wake, box } を false にすると、その点だけ engine(box は T-013 の前)と同じ計算に戻る(テスト用)。
+ *   G. 睡眠中にためたスキルのげんき回復は、毎朝、起きてから出す(T-002。2026-12-09 本人「メインスキルを起きてから出さない朝はないです 発動させてください」)。
+ *      ★D と同じく、睡眠中は足さずに取っておく(睡眠中のタップありなら取っておかない)。育成チームで同期しない夜は、
+ *      その夜の同期(★E の回復のあと)か朝ごはん(同期より前なら)のうち早いほうで出す。同期では取っておいた子みんな、朝ごはんでは場にいる子に出し、
+ *      朝ごはんの刻みのあとに残った分も出す。夜の同期のチェックを外した日は、朝ごはんで出す。
+ *      起きたときの回復(★C)は「上限より少なければ上限まで」なので、睡眠中に足すと回復に埋もれていた分が、起きてからなら上限の上に乗る。
+ *      きのみ・食材・料理チャンスなど、げんき以外のスキルの効果は今までどおり(出す時刻が変わっても同じ値)。
+ * PKO.SIM_FIX = { cook, night, wake, box, stored } を false にすると、その点だけ engine(box は T-013 の前、stored は T-002 の前)と同じ計算に戻る(テスト用)。
+ * box: "ceil" は、ボックスの回復を前の版(切り上げ)にする(テスト・比べる用)。
  * 先に engine/optimizer-core.js・nito/nito-calc.js・js/settings.js を読み込むこと。PKO.useNitoSim() で差し替える(engine の buildEnergyIndexes() のあと)。 */
 "use strict";
 (function (root) {
   const PKO = root.PKO = root.PKO || {}, N = root.NITO;
-  PKO.SIM_FIX = { cook: true, night: true, wake: true, box: true };
+  PKO.SIM_FIX = { cook: true, night: true, wake: true, box: true, stored: true };
 
   // A. にとよんの getEnergyRecoveryForCook(料理の前の げんき → 回復量)
   const cookRecovery = N && N.getEnergyRecoveryForCook ? N.getEnergyRecoveryForCook
@@ -81,12 +88,14 @@
 
   function simulateNito(sched, C, set, track) {
     const fixCook = PKO.SIM_FIX.cook !== false, fixNight = PKO.SIM_FIX.night !== false, fixWake = PKO.SIM_FIX.wake !== false, fixBox = PKO.SIM_FIX.box !== false;
+    const boxCeil = PKO.SIM_FIX.box === "ceil", fixStored = PKO.SIM_FIX.stored !== false;
     const plan = planOf(set), events = plan.events;
     let ei = 0;
     const syncLog = track ? [] : null;   // 結果の表示・テスト用:同期ごとの { d, t, day, no, night, score, team, train, up:[[i, 前, 後]] }(変わった子だけ)
     // ★D 育成チームでの同期
     const anyTrain = events.some(s => s.team === "train") || !!plan.weekEnd;
-    const pend = anyTrain ? new Float64Array(C.length) : null;      // 育成チームで同期する夜にためた げんき回復(朝ごはんか同期で出す)
+    const pend = anyTrain || fixStored ? new Float64Array(C.length) : null;      // 睡眠中にためた げんき回復(朝ごはんか同期で出す。★D・★G)
+    let pendN = false;   // ★G 育成チームで同期しない夜にためた分が残っている
     const rel = anyTrain ? new Float64Array(C.length) : null, relStep = anyTrain ? new Float64Array(C.length) : null;   // その夜から出した げんき回復(表示用)
     const bedE = anyTrain ? new Float64Array(C.length).fill(NaN) : null, wakeE = anyTrain ? new Float64Array(C.length).fill(NaN) : null, mealE = anyTrain ? new Float64Array(C.length).fill(NaN) : null;
     const trainSwap = anyTrain ? [] : null;
@@ -120,7 +129,7 @@
       if (!fixBox || !(score > 0)) return;
       if (team) for (let q = 0; q < team.length; q++) inTeam[team[q]] = 1;
       for (let i = 0; i < C.length; i++) {
-        if (!inTeam[i] && e[i] < 100) e[i] = Math.min(100, e[i] + Math.ceil(score * (C[i].erf ?? 1) / 20 - 1e-9));
+        if (!inTeam[i] && e[i] < 100) { const r = score * (C[i].erf ?? 1) / 20; e[i] = Math.min(100, e[i] + (boxCeil ? Math.ceil(r - 1e-9) : r)); }
       }
       if (team) for (let q = 0; q < team.length; q++) inTeam[team[q]] = 0;
     };
@@ -178,13 +187,20 @@
             judge(sy, team, i => e[i]);
           }
           syncRecover(train ? null : team, sy.score, sy.role === "night");
+          // ★G 育成チームで同期しない夜にためた げんき回復は、起きたときの回復のあとで出す
+          if (!train && pendN && sy.role === "night") { for (let i = 0; i < n; i++) if (pend[i] > 0) { e[i] = Math.min(150, e[i] + pend[i]); pend[i] = 0; } pendN = false; }
           if (syncLog) syncLog.push({ d: st.fd, t: tNow, day: sy.day, no: sy.no, night: sy.role === "night", score: sy.score, team: team.slice(), train, up: pre.map((v, i) => [i, v, e[i]]).filter(x => x[2] !== x[1]) });
         }
       }
       if (st.sleepStart) {
         nightHelps.fill(0); nightTrig.fill(0);
+        // ★G 前の夜の分が残っていれば(同期も朝ごはんもなかったとき)、ここで出す
+        if (pendN) { for (let i = 0; i < n; i++) if (pend[i] > 0) { e[i] = Math.min(150, e[i] + pend[i]); pend[i] = 0; } pendN = false; }
+        // ★G 育成チームで同期しない夜も、ためた げんき回復は起きてから出す
+        deferNight = fixStored && !sleepTap;
+        pendN = deferNight && !(anyTrain && plan.days[st.d].nightTrain);
         if (anyTrain) {   // ★D この夜の睡眠を育成チームで同期するなら、ためた げんき回復は朝ごはんか同期まで取っておく(睡眠中のタップありなら取っておかない)
-          deferNight = !sleepTap && !!plan.days[st.d].nightTrain;
+          deferNight = !sleepTap && (fixStored || !!plan.days[st.d].nightTrain);
           sleepT = plan.days[st.d].nightTrain ? T : null;
           if (sleepT) for (let q = 0; q < T.length; q++) { const i = T[q]; bedE[i] = e[i]; wakeE[i] = NaN; mealE[i] = NaN; rel[i] = 0; }
         }
@@ -202,6 +218,7 @@
       // ★D 朝ごはん:取っておいた げんき回復を、場にいる子に足す
       const morning = anyTrain && st.cookK === 0;
       if (morning) for (let q = 0; q < T.length; q++) { const i = T[q]; relStep[i] = pend[i]; if (pend[i] > 0) { add[i] += pend[i]; rel[i] += pend[i]; pend[i] = 0; } }
+      else if (pendN && st.cookK === 0) for (let q = 0; q < T.length; q++) { const i = T[q]; if (pend[i] > 0) { add[i] += pend[i]; pend[i] = 0; } }   // ★G 朝ごはん(同期より前)
       for (let q = 0; q < T.length; q++) {
         const i = T[q], c = C[i];
         if (track) snap.set(supply);
@@ -272,7 +289,9 @@
         const i = T[q];
         e[i] = Math.min(150, Math.max(0, e[i] - 6 * st.dt + add[i]));
       }
-      if (morning && sleepT) for (let q = 0; q < T.length; q++) mealE[T[q]] = Math.max(0, e[T[q]] - relStep[T[q]]);   // ★D 朝ごはんの刻みのあとの げんき(ためたスキルの分を除く。表示用)
+      if (morning && sleepT) for (let q = 0; q < T.length; q++) mealE[T[q]] = Math.max(0, e[T[q]] - relStep[T[q]]);
+      // ★G 朝ごはんのあとに、場にいなかった子の分が残っていれば出す(育成チームで同期しない夜の分)
+      if (pendN && st.cookK === 0) { for (let i = 0; i < n; i++) if (pend[i] > 0) { e[i] = Math.min(150, e[i] + pend[i]); pend[i] = 0; } pendN = false; }   // ★D 朝ごはんの刻みのあとの げんき(ためたスキルの分を除く。表示用)
       tInBlock += st.dt;
       // 最後の食事（日曜の夜）のあとに集めた食材は、料理に使えないので数えない
       if (st.meal < 0) { for (let k = 0; k < KN; k++) supply[k] = stepSnap[k]; }
