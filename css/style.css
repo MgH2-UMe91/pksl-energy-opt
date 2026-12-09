@@ -509,6 +509,12 @@ label.check { display: inline-flex; align-items: center; gap: 6px; margin: 4px 1
 .cc-base { background: var(--accent); opacity: .75; }
 .cc-stack { background: linear-gradient(90deg, #f09a29, #f7c948); }
 .cc-meter .cc-base, .cc-meter .cc-stack { height: 100%; }
+/* 料理チャンスの目安(T-015)。見た目は後で整える */
+.cc-meter { position: relative; }
+.cc-meter .cc-tgt { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--text); }
+.cc-target { margin-top: 4px; font-size: 12px; }
+.cc-target-hit { border: 1px solid var(--ok); color: var(--ok); font-weight: 700; }
+.cc-hit { border-top-color: var(--ok); }
 .cc-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 3px; vertical-align: middle; }
 
 /* ---- Weekly Hero Summary ---- */

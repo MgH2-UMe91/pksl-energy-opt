@@ -71,9 +71,15 @@
       const baseP = d === 6 ? Math.min(1, baseW + sunAdd) : baseW;
       const basePct = Math.min(100, Math.round(baseP * 1000) / 10);
       const stackPct = Math.min(100 - basePct, Math.round(x.ccStack * 1000) / 10);
-      cc = `<div class="cc-box">
+      // 料理チャンスの目安(T-015):ごはんの前の積み上げ(期待値)が目安に届いたら目印を出す。表示だけで、計算には使わない
+      const tgt = PKO.normCcTarget(S().cond.ccTarget);
+      const hit = tgt !== "" && x.ccStack * 100 >= tgt - 0.05;
+      const tgtPct = tgt === "" ? null : Math.min(100, basePct + tgt);
+      const tgtMark = tgt === "" ? "" : (hit ? `<span class="pill cc-target-hit">目安 ${tgt}% に到達</span>` : `<span class="note cc-target-left">目安 ${tgt}% まで あと ${(tgt - x.ccStack * 100).toFixed(1)}%</span>`);
+      cc = `<div class="cc-box${hit ? " cc-hit" : ""}">
         <div class="cc-row"><span><span class="cc-dot cc-base"></span>基本 ${(baseP * 100).toFixed(0)}% ＋ <span class="cc-dot cc-stack"></span>積み上げ +${(x.ccStack * 100).toFixed(1)}%</span><b>大成功 ${pct(x.p)} <span class="note">(この時間帯 +${(x.ccAdd * 100).toFixed(1)}%)</span></b></div>
-        <div class="cc-meter" aria-hidden="true"><div class="cc-base" style="width:${basePct}%"></div><div class="cc-stack" style="width:${stackPct}%"></div></div>
+        <div class="cc-meter" aria-hidden="true"><div class="cc-base" style="width:${basePct}%"></div><div class="cc-stack" style="width:${stackPct}%"></div>${tgtPct != null ? `<div class="cc-tgt" style="left:${tgtPct}%"></div>` : ""}</div>
+        ${tgtMark ? `<div class="cc-target">${tgtMark}</div>` : ""}
       </div>`;
     }
     return `<div class="meal-row"><div class="meal-head"><span class="meal-when">🍽 ${head}</span></div><div class="meal-body">${body}</div>${cc}</div>`;
@@ -99,6 +105,8 @@
   const POT_SVG = '<img class="pot-ico pot-fire-ico" src="icons/pot-fire.png" alt="鍋を広げる">';
   const HEART_SVG = '<svg class="pot-ico heart-ico" viewBox="0 0 24 24" role="img" aria-label="元気を回復" focusable="false"><path d="M12 20.5C5 15.2 3 12 3 8.9 3 6.3 5 4.5 7.3 4.5c1.8 0 3.5 1 4.7 2.8 1.2-1.8 2.9-2.8 4.7-2.8C19 4.5 21 6.3 21 8.9c0 3.100-2 6.300-9 11.600z" fill="#F9A8C9" stroke="#D9709B" stroke-width="1.4" stroke-linejoin="round"/></svg>';
   const isCc = p => CC_KINDS.includes(p.kind) || !!p.cc, isPot = p => POT_KINDS.includes(p.kind) || !!p.pot, isHeal = p => HEAL_RE.test(p.skillType || "");
+  // 結果のどこかの編成に、大成功の確率を上げる子(料理チャンスなど)がいるか(料理チャンスの目安の欄を出すかどうか。T-015)
+  PKO.resultHasCc = r => !!r && Array.isArray(r.sched) && r.sched.some(b => b.some(i => r.pokes[i] && isCc(r.pokes[i])));
   function marksOf(p) {
     return (isCc(p) ? CC_ICO : "") + (isPot(p) ? POT_SVG : "") + (isHeal(p) ? HEART_SVG : "");
   }

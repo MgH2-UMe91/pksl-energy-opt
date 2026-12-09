@@ -59,6 +59,7 @@
         <label class="field"><span>なべの増加(個)</span><input type="number" min="0" step="1" inputmode="numeric" data-rb="pot" value="${esc(x.pot)}"></label>
       </div>
       <p class="note">ゲームのなべや料理の画面で見られる、今の値を入れます(料理チャンスは最大70%)。最初に作るごはんに足します。</p>
+      ${ccTargetField()}
     </div>
     <div class="panel run-panel">
       <div class="btnrow" style="margin:0;"><button class="btn primary run-cta" id="rbRun" type="button"${st.done ? " disabled" : ""}>立て直す</button><button class="btn hidden" id="rbCancel" type="button">中止</button></div>
@@ -66,6 +67,17 @@
       <div class="msg" id="rbMsg"></div>
     </div>`;
     if (bagHere) $("rbBagSlot").appendChild(bagEl);
+  }
+
+  // 料理チャンスの目安(T-015):条件(cond.ccTarget)に保存する。結果の各ごはんに、積み上げ(期待値)が届いたかの目印を出すだけで、計算と探索には使わない。
+  // 週はじめの予定か立て直しの結果の編成に、大成功の確率を上げる子(料理チャンスなど)がいるときだけ出す
+  let tgtNote = "";
+  function ccTargetField() {
+    const plan = S().result && S().result.result;
+    if (!PKO.resultHasCc(plan) && !PKO.resultHasCc(R().result)) return "";
+    const v = PKO.normCcTarget(S().cond.ccTarget);
+    return `<label class="field" style="margin-top:8px;"><span>ここまで貯めたい料理チャンスの目安(%)</span><input type="number" min="0" max="${PKO.CC_TARGET_MAX}" step="1" inputmode="numeric" data-rbtgt value="${esc(v)}" placeholder="空欄で目安なし"></label>
+      <p class="note" id="rbTgtNote">${tgtNote || `結果の各ごはんで、ごはんの前の積み上げ(期待値)が目安に届いたところに目印を出します。表示だけで、計算は変わりません。上限は${PKO.CC_TARGET_MAX}%です。`}</p>`;
   }
 
   function renderResult() {
@@ -130,6 +142,12 @@
     const host = $("rebuildHost");
     host.addEventListener("change", ev => {
       const t = ev.target, x = R();
+      if ("rbtgt" in t.dataset) {
+        const raw = t.value.trim(), n = Number(raw);
+        S().cond.ccTarget = PKO.normCcTarget(raw);
+        tgtNote = raw !== "" && Number.isFinite(n) && n > PKO.CC_TARGET_MAX ? `料理チャンスの積み上げは${PKO.CC_TARGET_MAX}%までなので、${PKO.CC_TARGET_MAX}%にしました。` : "";
+        PKO.saveCond(); renderForm(); renderResult(); tgtNote = ""; return;
+      }
       if (t.dataset.rbstock) {
         x.stock[t.dataset.rbstock] = t.value === "" ? "" : Math.max(0, Math.floor(Number(t.value) || 0));
         save(); $("rbStockTotal").textContent = `合計 ${fmt(stockTotal())} 個`; return;
@@ -157,5 +175,6 @@
     let last = startOf().m;
     setInterval(() => { if (!R().auto) return; const m = startOf().m; if (m !== last) { last = m; if (!$("rbRun") || !$("rbRun").disabled) renderForm(); } }, 60 * 1000);
     PKO.on("cond", () => { if ($("tab_rebuild").classList.contains("hidden")) renderResult(); });
+    PKO.on("result", () => { if (!$("rbRun") || !$("rbRun").disabled) renderForm(); });   // 週はじめの予定が変わったら、料理チャンスの目安の欄を出すかを決め直す
   };
 })();

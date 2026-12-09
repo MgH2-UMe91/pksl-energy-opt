@@ -30,7 +30,12 @@
     const e = entry || { p: db[0].name, lv: 30, sl: 3, pat: "aaa", nu: "other", nd: "other", subs: ["その他", "その他", "その他", "その他", "その他"], sp: null, nature: null, subsRaw: null, label: "" };
     const opt = (v, l, sel) => `<option value="${esc(v)}"${v === sel ? " selected" : ""}>${esc(l)}</option>`;
     const natures = Object.keys(PKO.NATURE_EFFECT);
-    const subOpts = sel => PKS.SUB_SKILLS.map(s => opt(s, s === "その他" ? "なし・その他" : (PKO.subToFormal(s) || s), sel)).join("");
+    // サブスキルは、ゲームの正式名で全部選べる(経験値ボーナスなど計算に効かないものも。計算用の略称は保存のときに決める)
+    const subCur = i => { const r = e.subsRaw && e.subsRaw[i]; return r || PKO.subToFormal(e.subs[i]); };
+    const subOpts = i => {
+      const cur = subCur(i), list = PKO.SUB_FORMAL.includes(cur) || !cur ? PKO.SUB_FORMAL : [cur].concat(PKO.SUB_FORMAL);
+      return opt("", "なし", cur) + list.map(s => opt(s, s, cur)).join("");
+    };
     $("editForm").innerHTML = `
       <h2 style="margin-top:0;font-size:16px;">${isNew ? "ポケモンを追加" : "ポケモンを編集"}</h2>
       <label class="field"><span>ポケモン</span><select name="p">${db.map(p => opt(p.name, p.name, e.p)).join("")}</select></label>
@@ -46,7 +51,7 @@
         <label class="field"><span>上がる補正</span><select name="nu">${PKS.NATURES_UP.map(([v, l]) => opt(v, l, e.nu)).join("")}</select></label>
         <label class="field"><span>下がる補正</span><select name="nd">${PKS.NATURES_DOWN.map(([v, l]) => opt(v, l, e.nd)).join("")}</select></label>
       </div>
-      ${PKS.SUB_LABELS.map((l, i) => `<label class="field"><span>サブスキル ${l}</span><select name="sub${i}">${subOpts(e.subs[i])}</select></label>`).join("")}
+      ${PKS.SUB_LABELS.map((l, i) => `<label class="field"><span>サブスキル ${l}</span><select name="sub${i}">${subOpts(i)}</select></label>`).join("")}
       <div class="msg" id="editMsg"></div>
       <div class="btnrow">
         <button class="btn primary" type="button" id="editSave">保存</button>
@@ -69,8 +74,8 @@
     f.p.addEventListener("change", fillPat);
     f.nature.addEventListener("change", syncNature);
     $("editSave").addEventListener("click", () => {
-      const subs = [0, 1, 2, 3, 4].map(i => f["sub" + i].value);
-      const subsRaw = subs.map((s, i) => (e.subsRaw && PKO.subToShort(e.subsRaw[i]) === s) ? e.subsRaw[i] : PKO.subToFormal(s));
+      const subsRaw = [0, 1, 2, 3, 4].map(i => f["sub" + i].value);
+      const subs = subsRaw.map(r => PKO.subToShort(r));
       const raw = Object.assign({}, e, {
         p: f.p.value, label: f.label.value.trim(), lv: f.lv.value, sl: f.sl.value, sp: f.sp.value === "" ? null : f.sp.value,
         // 幻のポケモンの3枠の食材(mi)は、ポケモンを変えたら消す(ここでは選べないので、BOXの詳細画面で選び直す)

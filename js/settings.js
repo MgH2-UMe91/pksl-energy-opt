@@ -26,6 +26,7 @@
       // 「毎日同じ」の時刻:料理(朝・昼・夜)・編成替え(3回。null は既定の並び)・就寝。既定は元ツールと同じ(起床の1・7・13時間後に料理、15.5時間後に就寝)
       meals: ["08:00", "14:00", "20:00"], swaps: null, bed: "22:30",
       ccBase: 10,   // 料理の大成功の基本の確率(%)。元ツールのデータは10%(日曜は+20%)
+      ccTarget: "",   // 料理チャンスの目安(%、T-015)。結果の表示に目印を出すだけで、計算には使わない。空欄は目安なし。上限は70%
       // 育成の入れ替え朝(T-001)の曜日のチェックは、同期ごとの「回復するチーム」に置き換えた(T-012)。古い保存データは normalizeCond で読み替え、ここは全部 false にする
       trainSwapDays: [false, false, false, false, false, false, false], trainSwapSleepScore: 100,
       // 「毎日同じ」の睡眠の同期(T-013・T-012):夜の睡眠(その日の夜に寝て翌朝に同期。At は翌日の起床からの時間)と昼寝(At はその日の起床からの時間)。
@@ -60,6 +61,13 @@
         { on: c.napSyncOn, at: c.napSyncAt, score: c.napSyncScore, team: teamOf(c.napSyncTeam) }]
     };
   };
+  // 料理チャンスの目安(T-015):空欄は ""、数なら 0〜70 の整数(料理チャンスの積み上げの上限が70%。攻略Wiki「メインスキル/料理チャンス」)
+  PKO.CC_TARGET_MAX = 70;
+  PKO.normCcTarget = function (v) {
+    if (v === "" || v == null) return "";
+    const n = Math.round(Number(v));
+    return Number.isFinite(n) ? Math.min(PKO.CC_TARGET_MAX, Math.max(0, n)) : "";
+  };
   PKO.normalizeCond = function (o) {
     const d0 = PKO.defaultCond();
     if (!o || typeof o !== "object") return d0;
@@ -76,6 +84,7 @@
     { const cap = PKO.PAPA_MAX || 200, n = Math.round(Number(out.candLimit) || 200); out.candLimit = Math.min(cap, Math.max(5, n)); }
     // 大成功の基本の確率は 0〜10%。保存済みの値が10より大きければ10にそろえる(空欄は10%の扱いのまま)
     if (out.ccBase !== "" && out.ccBase != null && Number.isFinite(Number(out.ccBase))) out.ccBase = Math.min(PKO.CC_BASE_MAX, Math.max(0, Number(out.ccBase)));
+    out.ccTarget = PKO.normCcTarget(out.ccTarget);
     { const n = Math.round(Number(out.trainSwapSleepScore)); out.trainSwapSleepScore = out.trainSwapSleepScore === "" || out.trainSwapSleepScore == null || !Number.isFinite(n) ? 100 : Math.min(100, Math.max(0, n)); }
     // 「毎日同じ」の睡眠の同期:チェックは真偽、時刻は0〜23.5の0.5刻み(昼寝は0.5から)、スコアは0〜100の整数、回復するチーム。空欄・不正は既定値
     out.nightSyncOn = o.nightSyncOn !== false; out.napSyncOn = o.napSyncOn === true;

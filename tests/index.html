@@ -109,6 +109,11 @@ function testNitoMatch() {
     PKO.nitoNature({ nature: "さみしがり" }).name === "Lonely" && (n => n.isSpeedOfHelpUp && n.isMainSkillChanceDown)(PKO.nitoNature({ nu: "speedUp", nd: "skillDown" })) && PKO.nitoNature({ nu: "other", nd: "other" }).name === "Serious");
   const sl = PKO.nitoSubSkills({ subs: ["おてスピM", "その他", "スキル確率S", "その他", "その他"], subsRaw: ["", "げんき回復ボーナス", "", "スキルレベルアップM", ""] });
   check("サブスキルの対応:略称と正式名(げんき回復ボーナス・スキルレベルアップMも)", JSON.stringify(sl.toProps ? Object.values(sl.toProps()).map(x => x && x.name) : []) === JSON.stringify(["Helping Speed M", "Energy Recovery Bonus", "Skill Trigger S", "Skill Level Up M", null]));
+  // BOX の編集で選べるサブスキル名(PKO.SUB_FORMAL)は、読み取りの辞書(SUBSKILLS)と同じ。どれを選んでも計算用の略称に直せて、保存して読み直しても名前が残る
+  check("BOXの編集の選択肢=ゲームの正式名17件(辞書と同じ)。経験値ボーナスなども略称は「その他」、名前は残る",
+    JSON.stringify(PKO.SUB_FORMAL) === JSON.stringify(SUBSKILLS) && PKO.SUB_FORMAL.every(n => PKS.SUB_SKILLS.includes(PKO.subToShort(n))) &&
+    PKO.subToShort("睡眠EXPボーナス") === "その他" && PKO.subToShort("リサーチEXPボーナス") === "その他" && PKO.subToShort("おてつだいスピードM") === "おてスピM" &&
+    (e => e.subsRaw[1] === "睡眠EXPボーナス" && e.subs[1] === "その他" && e.subsRaw[3] === "スキルレベルアップM")(PKO.sanitizeEntry({ p: "ミュウ", lv: 60, sl: 3, pat: "aaa", nu: "other", nd: "other", subs: ["その他", "その他", "その他", "その他", "その他"], subsRaw: ["", "睡眠EXPボーナス", "", "スキルレベルアップM", ""] })));
   const CONF = [
     { lv: 30, nat: "てれや", subs: [], pat: "aab" },
     { lv: 50, nat: "さみしがり", subs: ["おてスピM", "スキル確率S", "食材確率M"], pat: "abb" },
@@ -443,6 +448,7 @@ function testTimes() {
   check("「今」の判定も時刻に合わせる(区切り15:00、14:30は朝〜昼で次は夜ごはん、15:30は昼〜夜)", L.b === 0 && L.nextMeal === 5 && L2.b === 1);
   check("大成功の基本の確率:既定10%・5%・10%より大きい値は10%に丸める・空欄は10%・0は0%", PKO.ccBaseOf(PKO.defaultCond()) === 0.1 && PKO.ccBaseOf({ ccBase: 5 }) === 0.05 && PKO.ccBaseOf({ ccBase: 30 }) === 0.1 && PKO.ccBaseOf({ ccBase: 150 }) === 0.1 && PKO.ccBaseOf({ ccBase: "" }) === 0.1 && PKO.ccBaseOf({ ccBase: 0 }) === 0);
   check("大成功の基本の確率:保存してある値が10より大きければ読み込むときに10にそろえる(30→10・7→7・空欄は空欄のまま)", PKO.normalizeCond({ ccBase: 30 }).ccBase === 10 && PKO.normalizeCond({ ccBase: 7 }).ccBase === 7 && PKO.normalizeCond({ ccBase: "" }).ccBase === "" && PKO.normalizeCond({}).ccBase === 10);
+  check("料理チャンスの目安(T-015):既定は空欄・30→30・90→70(上限)・-5→0・空欄と不正は空欄", PKO.defaultCond().ccTarget === "" && PKO.normalizeCond({ ccTarget: 30 }).ccTarget === 30 && PKO.normalizeCond({ ccTarget: 90 }).ccTarget === 70 && PKO.normalizeCond({ ccTarget: -5 }).ccTarget === 0 && PKO.normalizeCond({ ccTarget: "" }).ccTarget === "" && PKO.normalizeCond({ ccTarget: "x" }).ccTarget === "" && PKO.normalizeCond({}).ccTarget === "");
   const db = pokemonDB;
   const nm = n => (PKO.findPokemonByName(db, n) || {}).name || null;
   check("名前:キュウコン(アローラ) → キュウコン（アローラのすがた）", nm("キュウコン(アローラ)") === "キュウコン（アローラのすがた）" && nm("キュウコン（アローラ）") === "キュウコン（アローラのすがた）");
