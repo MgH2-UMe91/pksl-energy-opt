@@ -13,6 +13,7 @@
   const clock = min => { min = ((Math.round(min) % 1440) + 1440) % 1440; return `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`; };
 
   // date の時点が、どの曜日(月=0)・どの時間帯かを返す。x は条件(cond)か起床時刻(wake)
+  // その日の1回目の編成替えより前(起床の後)は、前の日の3つ目の時間帯(寝ていたチームのまま。月曜は日曜の3つ目)
   PKO.locateNow = function (date, x) {
     const wake = x && x.wake ? x.wake : x;
     const dow = (date.getDay() + 6) % 7;
@@ -26,20 +27,22 @@
       } else { d = dow - 1; h = (nowMin + 1440 - PKO.wakeMin(wake, d)) / 60; }
     }
     const t = PKO.timingOf(x, d);
-    const b = h < t.blockStart[1] ? 0 : h < t.awake ? 1 : 2;
+    let bd = d, b = h < t.blockStart[1] ? 0 : h < t.blockStart[2] ? 1 : 2;
+    if (h < t.blockStart[0] && !preWeek) { bd = (d + 6) % 7; b = 2; }
     let nextMeal = null;
     for (let k = 0; k < 3; k++) if (h < t.mealT[k]) { nextMeal = 3 * d + k; break; }
     if (nextMeal === null && d < 6) nextMeal = 3 * (d + 1);
-    return { d, b, block: 3 * d + b, hours: h, nextMeal, preWeek };
+    return { d: bd, b, block: 3 * bd + b, hours: h, nextMeal, preWeek };
   };
 
-  // ブロックの中で作る料理(起床後の時刻が、その時間帯に入るもの)
+  // ブロックの中で作る料理(時刻が、その時間帯に入るもの。3つ目の時間帯は、翌日の1回目の編成替えまで)
   function mealsInBlock(blk) {
     const d = Math.floor(blk / 3), b = blk % 3;
     const t = T(d);
-    const st = t.blockStart[b], en = b < 2 ? t.blockStart[b + 1] : 24;
+    const st = t.blockStart[b], en = t.blockEnd[b];
     const out = [];
     for (let k = 0; k < 3; k++) if (t.mealT[k] >= st && t.mealT[k] < en) out.push(3 * d + k);
+    if (b === 2 && d < 6) { const t2 = T(d + 1); for (let k = 0; k < 3; k++) { const h = t.nextWakeH + t2.mealT[k]; if (h >= st && h < en) out.push(3 * (d + 1) + k); } }
     return out;
   }
   function nextMealOfBlock(blk) {
@@ -85,16 +88,17 @@
     const nm = nextMealOfBlock(blk);
     return nm != null && r.meals[nm].ccStack > 0.0005;
   }
-  // 名前の後ろの印。✨=大成功の確率を上げる子(料理チャンス・料理アシスト・料理アドバンス)、赤い鍋=鍋を大きくする子(料理パワーアップ・料理アドバンス)、
-  // ピンクのハート=げんきを回復する子(げんきオール・げんきエール・げんきチャージと、その変種)。並びは ✨・鍋・❤️
+  // 名前の後ろの印。料理チャンスの鍋=大成功の確率を上げる子(料理チャンス・料理アシスト・料理アドバンス)、赤い鍋=鍋を大きくする子(料理パワーアップ・料理アドバンス)、
+  // ピンクのハート=げんきを回復する子(げんきオール・げんきエール・げんきチャージと、その変種)。並びは 料理チャンス・鍋・❤️
   // 前の版の結果には pot がないので、スキルの種類(kind)から決める
   const CC_KINDS = ["cc", "assist", "advance"], POT_KINDS = ["pot", "advance"];
   const HEAL_RE = /げんき(オール|エール|チャージ)/;
-  const POT_SVG = '<svg class="pot-ico" viewBox="0 0 24 24" role="img" aria-label="鍋を広げる" focusable="false"><path d="M12 1.6c.5 2.3 3.1 3.5 3.1 6.1a3.1 3.1 0 0 1-6.2 0c0-1.1.5-1.9 1.2-2.6.1 1 .5 1.5 1 1.7C11 5.3 11.4 3.5 12 1.6z" fill="#FF8A1F" stroke="#D96A00" stroke-width="1" stroke-linejoin="round"/><path d="M3 14h2.2M18.8 14H21" fill="none" stroke="#8e1b1b" stroke-width="2" stroke-linecap="round"/><path d="M5 12.6h14v4.6A4.8 4.8 0 0 1 14.200 22h-4.400A4.8 4.8 0 0 1 5 17.200z" fill="#e53935" stroke="#8e1b1b" stroke-width="1.4" stroke-linejoin="round"/><path d="M4.200 12.600h15.600" stroke="#8e1b1b" stroke-width="2" stroke-linecap="round"/><path d="M8 15.400v2.400" stroke="#ffb4ab" stroke-width="1.5" stroke-linecap="round"/></svg>';
+  const CC_ICO = '<img class="pot-ico cc-ico" src="icons/cc-pot.png" alt="大成功の確率アップ">';
+  const POT_SVG = '<img class="pot-ico pot-fire-ico" src="icons/pot-fire.png" alt="鍋を広げる">';
   const HEART_SVG = '<svg class="pot-ico heart-ico" viewBox="0 0 24 24" role="img" aria-label="元気を回復" focusable="false"><path d="M12 20.5C5 15.2 3 12 3 8.9 3 6.3 5 4.5 7.3 4.5c1.8 0 3.5 1 4.7 2.8 1.2-1.8 2.9-2.8 4.7-2.8C19 4.5 21 6.3 21 8.9c0 3.100-2 6.300-9 11.600z" fill="#F9A8C9" stroke="#D9709B" stroke-width="1.4" stroke-linejoin="round"/></svg>';
   const isCc = p => CC_KINDS.includes(p.kind) || !!p.cc, isPot = p => POT_KINDS.includes(p.kind) || !!p.pot, isHeal = p => HEAL_RE.test(p.skillType || "");
   function marksOf(p) {
-    return (isCc(p) ? '<span class="mk-i" role="img" aria-label="大成功の確率アップ">✨</span>' : "") + (isPot(p) ? POT_SVG : "") + (isHeal(p) ? HEART_SVG : "");
+    return (isCc(p) ? CC_ICO : "") + (isPot(p) ? POT_SVG : "") + (isHeal(p) ? HEART_SVG : "");
   }
   function teamList(r, blk) {
     const ch = changes(r, blk);
@@ -105,37 +109,38 @@
     }).join("")}</ul>`;
   }
 
-  // 育成の入れ替え朝:チェックした朝の、睡眠チーム5匹それぞれの元気の見込み(起床 → 朝ごはん → ためたスキルの後)。100未満の子は目立たせる
-  // 結果の形(js/worker.js):r.trainSwap = [{ day: 0〜6(月=0), score, ok, short, members: [{ i: r.pokes の番号, bed, night, wake, meal, heal, genki, ok }] }]
-  //   wake=起床後の元気、meal=朝ごはんの後、heal=ためたスキルの回復、genki=スキルの後(100以上かの判定に使う値)
+  // 育成チームでの同期(T-012):同期ごとの、その直前に場にいるチーム(ふつうは寝ていたチーム)5匹の元気の見込み。100未満の子は目立たせる
+  // 結果の形(js/worker.js):r.trainSwap = [{ day(タブの曜日), mday(同期する暦の曜日。7は次の週の月曜), no, role, clock(分), score, ok, short,
+  //   members: [{ i: r.pokes の番号, bed, wake(起きたとき), meal(朝ごはんの後), heal(ためたスキルの回復), genki(同期の直前), ok }] }]
   const TRAIN_OK = 100;
   function trainSwapCard(r) {
-    const c = S().cond, days = (c.trainSwapDays || []).map((on, d) => on ? d : -1).filter(d => d >= 0);
-    if (!days.length) return "";
-    const data = Array.isArray(r.trainSwap) ? r.trainSwap : null;
-    const head = `<h2 class="withinfo">育成の入れ替え朝</h2>`;
-    if (!data) return `<div class="panel train-card">${head}<p class="note">${days.map(d => PKO.DAY_NAMES[d]).join("・")}曜の朝がチェックされています。この結果には、入れ替え朝の元気の見込みがありません。「最適化する」を押し直してください。</p></div>`;
-    const v = x => Number.isFinite(Number(x)) ? Math.round(Number(x)) : "—";
-    const rows = days.map(d => {
-      const t = data.find(x => x.day === d);
-      const dn = PKO.DAY_NAMES[d];
-      if (!t || !Array.isArray(t.members) || !t.members.length) return `<div class="train-day"><div class="train-dayhead"><span class="day-chip d${d}">${dn}</span><b>${dn}曜の朝</b></div><p class="note">この朝の見込みはありません(前の夜の睡眠チームがいないか、計算していません)</p></div>`;
+    const p = PKO.weekPlanOf(S().cond), has = p.trainDays.some(Boolean);
+    const data = Array.isArray(r.trainSwap) && r.trainSwap.every(t => t.mday != null) ? r.trainSwap : null;
+    if (!has && !(data && data.length)) return "";
+    const head = `<h2 class="withinfo">育成チームでの同期</h2>`;
+    if (!data) return `<div class="panel train-card">${head}<p class="note">「時刻」で育成チームの同期があります。この結果には、その見込みがありません。「最適化する」を押し直してください。</p></div>`;
+    const v = x => Number.isFinite(Number(x)) && x !== null ? Math.round(Number(x)) : "—";
+    const rows = data.map(t => {
+      const md = t.mday % 7, dn = PKO.DAY_NAMES[md];
+      const title = `${t.mday > 6 ? "次の週の" : ""}${dn}曜 ${clock(t.clock)} の同期`;
+      const sub = `${PKO.DAY_NAMES[t.day]}曜の${t.role === "night" ? "夜の睡眠" : "昼寝"}(同期${t.no}回目)・スコア ${esc(t.score)}`;
       const low = t.members.filter(m => !(Number(m.genki) >= TRAIN_OK - 1e-9)).length;
       const items = t.members.map(m => {
-        const p = r.pokes[m.i], g = Number(m.genki), ng = !(g >= TRAIN_OK - 1e-9), pct = Math.max(0, Math.min(100, g));
-        const mk = p ? marksOf(p) : "";
-        return `<li class="train-mem${ng ? " is-low" : ""}"><span class="train-name">${p ? esc(p.label) : "?"}${mk ? ` <span class="mk">${mk}</span>` : ""}</span>${ng ? '<span class="train-flag">100未満</span>' : "<span></span>"}<b class="train-val">${v(g)}</b><span class="train-steps">起床 ${v(m.wake)} → ごはん ${v(m.meal)} → スキル後 ${v(g)}${Number(m.heal) > 0.5 ? `<small>(スキル +${v(m.heal)})</small>` : ""}</span><span class="train-bar" aria-hidden="true"><i style="width:${pct}%"></i></span></li>`;
+        const pk = r.pokes[m.i], g = Number(m.genki), ng = !(g >= TRAIN_OK - 1e-9), pct = Math.max(0, Math.min(100, g));
+        const mk = pk ? marksOf(pk) : "";
+        const steps = [m.wake != null ? `起床 ${v(m.wake)}` : "", m.meal != null ? `ごはん ${v(m.meal)}` : "", `同期の前 ${v(g)}`].filter(Boolean).join(" → ");
+        return `<li class="train-mem${ng ? " is-low" : ""}"><span class="train-name">${pk ? esc(pk.label) : "?"}${mk ? ` <span class="mk">${mk}</span>` : ""}</span>${ng ? '<span class="train-flag">100未満</span>' : "<span></span>"}<b class="train-val">${v(g)}</b><span class="train-steps">${steps}${Number(m.heal) > 0.5 ? `<small>(スキル +${v(m.heal)})</small>` : ""}</span><span class="train-bar" aria-hidden="true"><i style="width:${pct}%"></i></span></li>`;
       }).join("");
       const sum = low ? `<span class="train-flag">${low}匹が100未満</span>` : '<span class="pill pill-gain">全員100以上</span>';
-      return `<div class="train-day"><div class="train-dayhead"><span class="day-chip d${d}">${dn}</span><b>${dn}曜の朝</b><span class="note">睡眠スコア ${esc(t.score ?? c.nightSyncScore ?? 100)}</span>${sum}</div><ul class="train-list">${items}</ul>${t.ok ? "" : `<p class="note">100に足りない分の合計:${v(t.short)}</p>`}</div>`;
+      return `<div class="train-day"><div class="train-dayhead"><span class="day-chip d${md}">${dn}</span><b>${title}</b>${sum}</div><p class="note">${sub}</p><ul class="train-list">${items}</ul>${t.ok ? "" : `<p class="note">100に足りない分の合計:${v(t.short)}</p>`}</div>`;
     }).join("");
-    return `<div class="panel train-card">${head}<p class="note">前の夜の睡眠チーム5匹の、朝ごはんとスキル発動の後の元気の見込みです(起床 → 朝ごはん → ためたスキルの後)。</p>${rows}</div>`;
+    return `<div class="panel train-card">${head}<p class="note">育成チームに替えて同期する直前に場にいるチーム(ふつうは寝ていたチーム)5匹の、朝ごはんとためたスキルの後の元気の見込みです。この同期では、寝ていたチームは回復しません。</p>${rows}</div>`;
   }
 
   function nowCard(r, loc) {
     const blk = loc.block, d = Math.floor(blk / 3), b = blk % 3;
     const t = T(d), w = t.wakeMin;
-    const st = w + t.blockStart[b] * 60, en = w + (b < 2 ? t.blockStart[b + 1] : 24) * 60;
+    const st = w + t.blockStart[b] * 60, en = w + t.blockEnd[b] * 60;
     const ch = changes(r, blk);
     const nm = manual === null ? loc.nextMeal : nextMealOfBlock(blk);
     const opts = [`<option value="">時計で決める</option>`].concat(Array.from({ length: 21 }, (_, i) => `<option value="${i}"${manual === i ? " selected" : ""}>${PKO.DAY_NAMES[Math.floor(i / 3)]}曜 ${PKO.BLOCK_LABELS[i % 3]}</option>`)).join("");
@@ -198,11 +203,12 @@
     }).join("");
     let cum = 0;
     const dayRows = r.dayTot.map((v, d) => { cum += v; return `<div class="kv"><span><span class="day-chip d${d}">${PKO.DAY_NAMES[d]}</span>${PKO.DAY_NAMES[d]}曜</span><b>${fmt(v)} <span class="note">(累計 ${fmt(cum)})</span></b></div>`; }).join("");
-    const timeKey = c => { const n = PKO.normalizeCond(c); return JSON.stringify([n.wake, n.meals, n.bed, PKO.ccBaseOf(n), n.nightSyncOn, n.nightSyncAt, n.nightSyncScore, n.napSyncOn, n.napSyncAt, n.napSyncScore, n.trainSwapDays]); };
-    // 条件タブの時刻・大成功の確率・睡眠の同期・入れ替え朝が変わったとき、またはBOXの候補が計算したときと変わったとき(増減・入れ替え)は、古い結果の注意を出す
+    // 計算に使う時刻・睡眠の同期(回復するチームを含む)・大成功の確率。曜日ごとなら7日分(T-012)
+    const timeKey = c => { const n = PKO.normalizeCond(c); return JSON.stringify([n.wake, n.meals, n.swaps, n.bed, PKO.ccBaseOf(n), n.nightSyncOn, n.nightSyncAt, n.nightSyncScore, n.nightSyncTeam, n.napSyncOn, n.napSyncAt, n.napSyncScore, n.napSyncTeam, n.wake.mode === "perDay" ? n.dayTimes : null]); };
+    // 条件タブの時刻・編成替え・大成功の確率・睡眠の同期(回復するチーム)が変わったとき、またはBOXの候補が計算したときと変わったとき(増減・入れ替え)は、古い結果の注意を出す
     const candStale = (() => { const then = r.pokes.map(p => p.id); if (then.some(x => x == null)) return false; const now = PKO.selectCandidates(S().box, S().cond.candLimit).map(x => x.id); return now.length !== then.length || now.some(x => !then.includes(x)); })();
     const condStale = !!r.condSnapshot && timeKey(r.condSnapshot) !== timeKey(S().cond);
-    const stale = condStale || candStale ? `<div class="panel"><p class="note" style="color:var(--warn);margin:0;">${condStale ? "条件タブの時刻・大成功の確率・睡眠の同期・入れ替え朝のどれかが、計算したときと変わっています(古い結果です)。表示の時刻は今の設定に合わせています。" : ""}${candStale ? "BOXの候補が、計算したときと変わっています(古い結果です)。" : ""}計算に反映するには「最適化する」を押し直してください。</p></div>` : "";
+    const stale = condStale || candStale ? `<div class="panel"><p class="note" style="color:var(--warn);margin:0;">${condStale ? "条件タブの時刻・編成替え・大成功の確率・睡眠の同期のどれかが、計算したときと変わっています(古い結果です)。表示の時刻は今の設定に合わせています。" : ""}${candStale ? "BOXの候補が、計算したときと変わっています(古い結果です)。" : ""}計算に反映するには「最適化する」を押し直してください。</p></div>` : "";
     const old = saved.result.engine !== PKO.ENGINE_VERSION ? `<p class="note" style="color:var(--warn)">この結果は計算の版 ${esc(saved.result.engine)} で出したものです。</p>` : "";
     const bTot = Math.max(1, r.breakdown.berry + r.breakdown.skill + r.breakdown.recipe + r.breakdown.extra);
     const segs = [
@@ -229,7 +235,7 @@
     host.innerHTML = `${stale}${nowCard(r, loc)}${trainSwapCard(r)}
       ${heroSummary}
       <h3 class="sec-title">1週間の編成と料理</h3>
-      <p class="note legend">✨ 大成功の確率を上げる子(料理チャンス・料理アシスト・料理アドバンス) / ${POT_SVG} 鍋を大きくする子(料理パワーアップ・料理アドバンス) / ${HEART_SVG} 元気を回復(げんきオール・エール・チャージ)</p>
+      <p class="note legend">${CC_ICO} 大成功の確率を上げる子(料理チャンス・料理アシスト・料理アドバンス) / ${POT_SVG} 鍋を大きくする子(料理パワーアップ・料理アドバンス) / ${HEART_SVG} 元気を回復(げんきオール・エール・チャージ)</p>
       ${days}
       <details class="fold"><summary>曜日ごとの予想</summary><div class="inner">${dayRows}<p class="note">実績との比較は、下の「実績」にあります。</p></div></details>
       <details class="fold"><summary>食材の集計(1週間)</summary><div class="inner">${ingTable(r)}

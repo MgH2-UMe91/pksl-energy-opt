@@ -1,6 +1,6 @@
 /* 最適化の Worker。engine(元ツールの計算)を読み込み、元ツールの runOptimizer → renderOptResult と同じ手順で計算する。
  * 画面 → Worker: { type:"start", candidates, cond, recipeLv, stock, trainSwapTeam }, { type:"cancel" }(画面側で terminate する)
- *   trainSwapTeam(なくてよい):育成の入れ替え朝の育成チーム(candidates と同じ形、5匹まで)。チェックした曜日の日中の時間帯に固定して計算する
+ *   trainSwapTeam(なくてよい):育成チーム(candidates と同じ形、5匹まで)。育成チームで同期する日の日中の時間帯に固定して計算する(案A。画面からは渡さない)
  *   simFix(なくてよい、テスト用):その計算の間だけ PKO.SIM_FIX を上書きする(例 { box: false } でボックスの回復を切る)
  * Worker → 画面: { type:"progress", p, msg, best }, { type:"done", result }, { type:"error", message } */
 "use strict";
@@ -20,7 +20,7 @@ function loadData() {
     pokemonDB = PKO.buildNitoDb(p, e);   // ポケモンのデータは、にとよんのもの
     PKO.useNito();
     PKO.useNitoSim();   // 1週間の流れ:料理の げんき回復・睡眠中のスキルを、にとよんに合わせる
-    PKO.useTrainSwap();   // 育成の入れ替え朝(チェックした朝に げんき100以上。チェックがなければ何もしない)
+    PKO.useTrainSwap();   // 育成チームでの同期(その前に げんき100以上。育成チームで同期しなければ何もしない)
     PKO.useTeamRule();   // 伝説・幻は1チームに1匹まで(ラティアス+ラティオスは2匹まで)
   })();
   return dataReady;
@@ -47,12 +47,11 @@ function run(msg) {
   const set = PKO.buildSettings(cond, msg.recipeLv, msg.stock, { TYPE_NAMES, ING_NAMES });
   campTicket = !!cond.camp;
   sleepTap = !!cond.sleepTap;
-  applyTimesAndRate(cond);
-  { const er = PKO.sleepSyncError(cond); if (er) throw new Error(er); }   // 睡眠の同期の時刻は起きている間(T-013)
+  applyTimesAndRate(cond, set.plan);   // 時刻・編成替え・睡眠の同期が正しくなければ、ここで理由を返す(T-012)
   if (set.stockTotal > PKO.STOCK_MAX) throw new Error(`週末備蓄の合計が${PKO.STOCK_MAX}個を超えています(${set.stockTotal}個)`);
   if (set.ex.mode !== "normal" && new Set([set.ex.main, set.ex.sub1, set.ex.sub2]).size < 3) throw new Error("EXモードのメイン・サブのきのみは、3つとも違うタイプにしてください");
-  // 育成の入れ替え朝の育成チーム(チェックした曜日があるときだけ使う)。育成チームの子は、探索の候補から外す
-  const trainOn = !!PKO.trainSwapDaysOf(cond);
+  // 育成チーム(育成チームで同期する日があるときだけ使う。画面からは渡さない)。育成チームの子は、探索の候補から外す
+  const trainOn = !!PKO.trainSwapDaysOf(set);
   const trainIn = trainOn && Array.isArray(msg.trainSwapTeam) ? msg.trainSwapTeam.slice(0, set.teamSize) : [];
   const trainIdSet = new Set(trainIn.map(x => x && x.id).filter(x => x != null));
   const candIn = (msg.candidates || []).filter(x => !(x && x.id != null && trainIdSet.has(x.id)));
@@ -129,16 +128,18 @@ function* bothGenBest(C, set, R, effort, out) {
 }
 
 // 条件タブの時刻と料理の大成功の基本の確率を、engine に渡す。
-// engine のファイルは変えず、読み込んだ engine の値(SIM_BLOCKS の長さ・MEAL_T・ENERGY.greatSuccess)をこの Worker の中だけで差し替える。
-// 既定の時刻(起床の1・7・13時間後に料理、15.5時間後に就寝)と10%なら、元ツールと同じ値のまま
-function applyTimesAndRate(cond) {
-  const t = PKO.timingOf(cond);
-  if (!t.ok) throw new Error(t.error);
-  SIM_BLOCKS[0].len = t.blockStart[1];
-  SIM_BLOCKS[1].len = t.awake - t.blockStart[1];
-  SIM_BLOCKS[2].len = 24 - t.awake;
+// engine のファイルは変えず、読み込んだ engine の値(STEP_LIST・ENERGY.greatSuccess)をこの Worker の中だけで差し替える。
+// 刻み(STEP_LIST)は曜日ごとの段取り(js/settings.js の PKO.weekPlanOf・weekStepsOf)から作る(T-012)。
+// 既定の時刻(起床の1・7・13時間後に料理、15.5時間後に就寝、編成替えは起床・中間・就寝)と10%なら、元ツールと同じ値のまま
+function applyTimesAndRate(cond, plan) {
+  plan = plan || PKO.weekPlanOf(cond);
+  if (!plan.ok) throw new Error(plan.error);
+  const t = plan.days[0];   // engine の SIM_BLOCKS・MEAL_T は月曜の値にしておく(計算には STEP_LIST を使う)
+  SIM_BLOCKS[0].len = t.swapT[1] - t.swapT[0];
+  SIM_BLOCKS[1].len = t.swapT[2] - t.swapT[1];
+  SIM_BLOCKS[2].len = t.nextWakeH - t.swapT[2];
   for (let k = 0; k < 3; k++) MEAL_T[k] = t.mealT[k];
-  buildSteps();
+  STEP_LIST = PKO.weekStepsOf(plan);
   const G = ENERGY.greatSuccess, base = PKO.ccBaseOf(cond);
   const sundayAdd = G.sundayRate - G.baseRate;   // 元ツールのデータでは +20%
   G.baseRate = base;
@@ -193,25 +194,36 @@ function buildResult(search, C, Cid, set, R, warnings, cond) {
     hours: sim.onHours[i], genkiAvg: sim.onHours[i] > 0 ? sim.eSum[i] / sim.onHours[i] : 0, helps: sim.helpsTot[i]
   }));
 
-  // 育成の入れ替え朝:チェックした朝ごとの、前の夜の睡眠チームの げんきの見込み
+  // 育成チームでの同期(T-012):同期ごとの、その直前に場にいるチーム(ふつうは寝ていたチーム)の げんきの見込み
+  //  [{ day(タブの曜日), mday(同期する暦の曜日。7は次の週の月曜), no(同期1回目・2回目), role, clock(同期の時刻、分), score, ok, short,
+  //     members:[{ i, bed(寝るとき), wake(起きたとき), meal(朝ごはんの刻みの後), heal(ためたスキルの回復), genki(同期の直前), ok }] }]
   const trainSwap = sim.trainSwap ? sim.trainSwap.map(t => ({
-    day: t.day, score: t.score, ok: t.ok, short: t.short,
-    members: t.members.map(m => ({ i: m.i, bed: m.bed, night: m.night, wake: m.wake, meal: m.meal, heal: m.heal, genki: m.genki, ok: m.ok }))
+    day: t.day, mday: t.mday, no: t.no, role: t.role, clock: t.clock, score: t.score, ok: t.ok, short: t.short,
+    members: t.members.map(m => ({ i: m.i, bed: m.bed, wake: m.wake, meal: m.meal, heal: m.heal, genki: m.genki, ok: m.ok }))
   })) : null;
+  const plan = set.plan, DN = PKO.DAY_NAMES, clockOf = m => PKO.clockStr(m).replace(/^0/, "");
+  const whenOf = t => `${t.mday > 6 ? "次の週の" : ""}${DN[t.mday % 7]}曜 ${clockOf(t.clock)}`;
   if (trainSwap) {
     for (const t of trainSwap) {
       if (t.ok) continue;
       const low = t.members.reduce((a, m) => m.genki < a.genki ? m : a);
-      warnings.push(`育成の入れ替え朝:${PKO.DAY_NAMES[t.day]}曜の朝は、睡眠チームの全員を元気${PKO.TRAIN_OK}以上にできる編成が見つかりませんでした(いちばん低い子:${CA[low.i].label} ${Math.floor(low.genki)})`);
+      warnings.push(`育成チームでの同期:${whenOf(t)}(${DN[t.day]}曜の${t.role === "night" ? "夜の睡眠" : "昼寝"})の前に、場にいるチームの全員を元気${PKO.TRAIN_OK}以上にできる編成が見つかりませんでした(いちばん低い子:${CA[low.i].label} ${Math.floor(low.genki)})`);
     }
-    if (!set.trainTeam) warnings.push("育成の入れ替え朝:入れ替えた日の日中も、ふだんどおり最適な編成で計算しているため、実際より高めの見込みです");
+    if (!set.trainTeam) warnings.push("育成チームでの同期:育成チームを入れている時間(10〜30分)は、点とみなして計算しています");
   }
-  // 睡眠の同期(T-013):計算に使ったスコアと、その理由
+  // 睡眠の同期(T-013・T-012):計算に使ったスコアと、その理由。「毎日同じ」なら前の版と同じ文、曜日ごとなら曜日をつける
   const SS = PKO.sleepSyncOf(set);
-  if (SS.nap.on && SS.nap.eff === 0) warnings.push(`昼寝の睡眠スコアが${PKO.NAP_MIN_SCORE}未満(1時間30分より短い睡眠)のため、昼寝の同期では元気が回復しない計算です`);
-  if (SS.night.on && SS.night.eff < SS.night.score) warnings.push(`睡眠スコアは1日100までのため、夜の睡眠のスコアは、昼寝(${SS.nap.eff})の残りの${SS.night.eff}で計算しています`);
-  if (trainSwap && SS.night.on && SS.night.at > 0) warnings.push("育成の入れ替え朝:チェックした日は、夜の睡眠を起床と同時に同期したとして計算しています");
-  if (trainSwap && !SS.night.on) warnings.push("育成の入れ替え朝:夜の睡眠の同期を外しているため、チェックした朝は睡眠の回復なしで判定しています");
+  const dayList = f => plan.days.map((t, d) => f(t, d) ? DN[d] : null).filter(Boolean);
+  const napOf = t => t.syncs.find(s => s.role === "nap"), nightOf = t => t.syncs.find(s => s.role === "night");
+  const lowNap = dayList(t => { const x = napOf(t); return x && x.score === 0; });
+  const capped = dayList(t => { const x = nightOf(t); return x && x.score < x.raw; });
+  if (!plan.perDay) {
+    if (lowNap.length) warnings.push(`昼寝の睡眠スコアが${PKO.NAP_MIN_SCORE}未満(1時間30分より短い睡眠)のため、昼寝の同期では元気が回復しない計算です`);
+    if (capped.length) warnings.push(`睡眠スコアは1日100までのため、夜の睡眠のスコアは、昼寝(${SS.nap.eff})の残りの${SS.night.eff}で計算しています`);
+  } else {
+    if (lowNap.length) warnings.push(`${lowNap.join("・")}曜:昼寝の睡眠スコアが${PKO.NAP_MIN_SCORE}未満(1時間30分より短い睡眠)のため、昼寝の同期では元気が回復しない計算です`);
+    if (capped.length) warnings.push(`${capped.join("・")}曜:睡眠スコアは1日100までのため、夜の睡眠(同期2回目)のスコアは「100 − 昼寝」で計算しています`);
+  }
 
   return {
     engine: PKO.ENGINE_VERSION, seed: 20261110, at: Date.now(),
@@ -227,9 +239,9 @@ function buildResult(search, C, Cid, set, R, warnings, cond) {
     trainSwap, trainTeam: CA === C ? null : CA.map((_, i) => i).filter(i => i >= C.length),
     // 「両方試す」のとき:2つの探索の5体固定の週合計と、比べる元に使ったほう("core" / "all")。ほかの範囲では null
     fixedTotals: search.fixedTotals || null, baseFrom: search.baseFrom || null,
-    // 睡眠の同期:{ night, nap } それぞれ { on, at(起床からの時間), score(入れた値), eff(計算に使ったスコア) }
+    // 「毎日同じ」の睡眠の同期:{ night, nap } それぞれ { on, at, score(入れた値), eff(計算に使ったスコア) }
     sleepSync: SS,
-    // 同期ごとの回復(最良の編成で):[{ d(曜日), t(起床からの時間), night(夜の睡眠か), score, team(回復したチームの番号), up:[[番号, 前, 後]](元気が変わった子) }]
+    // 同期ごとの回復(最良の編成で):[{ d(刻みの日), t(その日の起床からの時間), day(タブの曜日), no(同期1回目・2回目), night(夜の睡眠か), score, team(直前に場にいたチーム), train(育成チームで同期), up:[[番号, 前, 後]](元気が変わった子) }]
     syncLog: sim.syncLog || null,
     condSnapshot: cond
   };

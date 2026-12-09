@@ -5,13 +5,39 @@
   const opt = (v, l, sel) => `<option value="${esc(v)}"${String(v) === String(sel) ? " selected" : ""}>${esc(l)}</option>`;
 
   // 数の欄の範囲 [最小, 最大, 整数にする]
-  const NUM_RANGE = { pot: [15, Infinity, true], field: [0, Infinity, false], e0: [0, 150, false], carryBoost: [0, Infinity, false], carryPot: [0, Infinity, true], carryCC: [0, 100, false], nightSyncScore: [0, 100, true], napSyncScore: [0, 100, true] };
+  const NUM_RANGE = { pot: [15, Infinity, true], field: [0, Infinity, false], e0: [0, 150, false], carryBoost: [0, Infinity, false], carryPot: [0, Infinity, true], carryCC: [0, 100, false] };
+  let activeDay = 0;   // 「曜日ごと」のときに表示中の曜日(月=0〜日=6)
+  let copyMsg = "";    // 「この日を全曜日にコピー」を押したあとの一言
   function numField(k, label, attrs, note) {
     return `<label class="field"><span>${label}</span><input type="number" data-k="${k}" value="${esc(S().cond[k] ?? "")}" ${attrs || ""} inputmode="decimal">${note ? `<span class="note">${note}</span>` : ""}</label>`;
   }
   function selField(k, label, options) {
     return `<label class="field"><span>${label}</span><select data-k="${k}">${options.map(([v, l]) => opt(v, l, S().cond[k])).join("")}</select></label>`;
   }
+
+  // 表示中のタブ(「毎日同じ」または曜日 0〜6)の1日分の時刻(dayTimes の形。「毎日同じ」は写し)
+  function currentDay(c) {
+    return c.wake.mode === "perDay" ? c.dayTimes[activeDay] : PKO.sameDayOf(c);
+  }
+  // 表示中のタブの1日分を書き換える(「毎日同じ」なら、条件の「毎日同じ」の項目に書き戻す)
+  function editDay(c, fn) {
+    if (c.wake.mode === "perDay") {
+      const day = c.dayTimes[activeDay];
+      fn(day);
+      c.wake.days[activeDay] = day.wake;
+      return;
+    }
+    const day = PKO.sameDayOf(c);
+    fn(day);
+    c.wake.same = day.wake; c.meals = day.meals; c.swaps = day.swaps; c.bed = day.bed;
+    const [ni, na] = day.sync;
+    Object.assign(c, { nightSyncOn: ni.on, nightSyncAt: ni.at, nightSyncScore: ni.score, nightSyncTeam: ni.team, napSyncOn: na.on, napSyncAt: na.at, napSyncScore: na.score, napSyncTeam: na.team });
+  }
+  // 表示中のタブの段取り(js/settings.js の PKO.weekPlanOf の1日分)。「毎日同じ」は月曜の分(7日とも同じ)
+  const planDay = c => { const p = PKO.weekPlanOf(c); return { p, t: p.days[c.wake.mode === "perDay" ? activeDay : 0] }; };
+  // 夜の睡眠の同期は翌日の起床から数える。翌日の起床時刻(分)
+  const nextWakeMin = c => PKO.clockMin(c.wake.mode === "perDay" ? c.dayTimes[(activeDay + 1) % 7].wake : c.wake.same) ?? 420;
+  const hm = m => PKO.clockStr(m).replace(/^0/, "");
 
   // 食材の画面の読み取り(js/ui/scan.js の #scanBagHost)を、備蓄の欄の中に置く。描き直す前にいったん外へ出して、消えないようにする
   function parkBag() { const b = $("scanBagHost"); if (b) $("condHost").before(b); }
@@ -83,16 +109,14 @@
       <div class="btnrow"><button class="btn small" type="button" id="evAdd">+ 効果を追加</button></div>
     </div>
 
-    <div class="panel">
+    <div class="panel" id="timePanel">
       <h2>時刻</h2>
-      <label class="field"><span>起床時刻</span><select data-wake="mode">${opt("same", "毎日同じ", c.wake.mode)}${opt("perDay", "曜日ごと", c.wake.mode)}</select></label>
-      <div class="${c.wake.mode === "same" ? "" : "hidden"}"><label class="field"><span>毎日</span><input type="time" data-wake="same" value="${esc(c.wake.same)}"></label></div>
-      <div class="grid2 ${c.wake.mode === "perDay" ? "" : "hidden"}">${PKO.DAY_NAMES.map((d, i) => `<label class="field"><span>${d}曜</span><input type="time" data-wake="${i}" value="${esc(c.wake.days[i])}"></label>`).join("")}</div>
-      <div class="grid2">
-        ${PKO.MEAL_NAMES.map((n, k) => `<label class="field"><span>${n}ごはんを作る時刻</span><input type="time" data-time="${k}" value="${esc(c.meals[k])}"></label>`).join("")}
-        <label class="field"><span>就寝時刻</span><input type="time" data-time="bed" value="${esc(c.bed)}"></label>
+      <label class="switch-row"><span>曜日ごとに設定する</span><input type="checkbox" class="sw-input" data-time-mode${c.wake.mode === "perDay" ? " checked" : ""}><span class="sw-track" aria-hidden="true"></span></label>
+      <div class="time-tabs" role="tablist" aria-label="時刻を設定する曜日">
+        <button type="button" class="time-tab is-same${c.wake.mode !== "perDay" ? " active" : ""}" role="tab" aria-selected="${c.wake.mode !== "perDay"}" data-time-tab="same">毎日同じ</button>
+        ${PKO.DAY_NAMES.map((d, i) => `<button type="button" class="time-tab${c.wake.mode === "perDay" && activeDay === i ? " active" : ""}" role="tab" aria-selected="${c.wake.mode === "perDay" && activeDay === i}" data-time-tab="${i}"${c.wake.mode !== "perDay" ? " disabled" : ""}>${d}</button>`).join("")}
       </div>
-      <p class="note" id="timeInfo"></p>
+      ${timeTabBody(c)}
     </div>
 
     <div class="panel">
@@ -100,67 +124,116 @@
       ${selField("effort", "探索の細かさ", [["fast", "速い(目安)"], ["normal", "標準"], ["deep", "じっくり(時間がかかります)"]])}
       ${selField("scope", "探索の範囲", [["both", "両方試して、よいほうを採用(おすすめ)"], ["core", "主要な役から始める → そのあと全候補で入れ替え"], ["all", "全候補から探す"]])}
       ${numField("candLimit", "候補の上限(匹)", 'min="5" max="200" step="1"', "BOXの「候補」でチェックを付けた個体 → レベルの高い順に、この数まで候補にします。")}
-      <h3 class="withinfo">睡眠の同期<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="syncInfo">i</button></h3>
-      <div class="infotip hidden" id="syncInfo" role="note">
-        <p><b>夜の睡眠</b>:同期した時刻の編成が、睡眠スコアの分だけ元気を回復します(性格とげんき回復ボーナスの補正つき)。編成を替える時刻と同じなら、替える前の編成が回復します。</p>
-        <p><b>昼寝</b>:睡眠スコアは1日の合計100までなので、夜は「100 − 昼寝」までになります。スコア18(1時間30分)未満の昼寝では回復しません。</p>
-        <p><b>ボックスの子</b>:同期のたびに睡眠スコアの5%回復します(性格の補正あり、上限100、げんき回復ボーナスは効きません)。</p>
-        <p><b>月曜</b>:月曜の朝の回復は、週の初めの元気に入っているものとします。</p>
-        <p><b>入れ替え朝</b>:チェックした日は、夜の睡眠を起床と同時に同期し、夜の睡眠のスコアで判定します。</p>
-      </div>
-      ${syncRow("night", "夜の睡眠")}
-      ${syncRow("nap", "昼寝")}
-      <p class="note" id="syncNote" aria-live="polite"></p>
-      <h3 class="withinfo">育成の入れ替え朝<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="trainInfo">i</button></h3>
-      <div class="infotip hidden" id="trainInfo" role="note">チェックした曜日の朝、睡眠チームの5匹全員が、朝ごはんとスキル発動の後に元気100以上になる編成を探します。そのあと育成チームへ入れ替える使い方を想定しています。</div>
-      <div class="daychecks" role="group" aria-label="育成の入れ替えをする朝">${PKO.DAY_NAMES.map((d, i) => `<label class="daycheck"><input type="checkbox" data-train-day="${i}"${(S().cond.trainSwapDays || [])[i] ? " checked" : ""}><span>${d}</span></label>`).join("")}</div>
+      <p class="note">育成チームへの入れ替えは、「時刻」の睡眠の同期で、回復するチームを「育成チーム」にします(曜日ごとにも決められます)。</p>
     </div>`;
     updateStockTotal();
-    updateTimeInfo();
     updateSync();
     placeBag();
   }
 
-  // 睡眠の同期(夜の睡眠・昼寝)の1組。時刻の選択肢と薄い表示は updateSync で入れる
-  function syncRow(k, label) {
-    return `<div class="sync" data-sync="${k}">
-      <label class="switch-row"><span>${label}:回復させる</span><input type="checkbox" class="sw-input" data-bool="${k}SyncOn"${S().cond[k + "SyncOn"] ? " checked" : ""}><span class="sw-track" aria-hidden="true"></span></label>
-      <div class="sync-fields">
-        <label class="field"><span>${label}を同期する時刻</span><select data-k="${k}SyncAt"></select></label>
-        ${numField(k + "SyncScore", "睡眠スコア", 'min="0" max="100" step="1"')}
-      </div></div>`;
-  }
-  function updateSync() {
-    const note = $("syncNote");
-    if (!note) return;
-    const c = S().cond, t = PKO.timingOf(c), s = PKO.sleepSyncOf(c);
-    for (const k of ["night", "nap"]) {
-      const box = document.querySelector(`#condHost [data-sync="${k}"]`), cur = Number(c[k + "SyncAt"]) || 0;
-      const list = [];
-      for (let h = k === "nap" ? 0.5 : 0; h < t.awake; h += 0.5) list.push(h);
-      if (!list.includes(cur)) list.push(cur);   // 就寝より後になった保存値も、消さずに見せる
-      box.querySelector("select").innerHTML = list.map(h => opt(h, `${PKO.clockStr(t.wakeMin + h * 60)}(${h ? `起床${h}時間後` : "起床と同時"})`, cur)).join("");
-      box.querySelector(".sync-fields").classList.toggle("is-off", !c[k + "SyncOn"]);
-    }
-    const night = s.night.on ? `夜の睡眠は ${s.night.eff} で計算します` : "夜の睡眠の回復はなしです";
-    const nap = !s.nap.on ? "" : s.nap.eff ? `。昼寝は ${s.nap.eff} です(合わせて1日100まで)` : `。昼寝は${PKO.NAP_MIN_SCORE}未満のため回復しません`;
-    const err = PKO.sleepSyncError(c);
-    note.textContent = night + nap + "。" + (err ? ` ⚠ ${err}(直すまで最適化できません)` : "");
-    note.style.color = err ? "var(--ng)" : "";
+  // 「時刻」カードのタブの中身(上から: その日の段取り → 起床 → ごはん3回 → 編成替え3回 → 就寝 → 睡眠の同期)
+  function timeTabBody(c) {
+    const isPerDay = c.wake.mode === "perDay", cur = currentDay(c), { t } = planDay(c);
+    const dayBar = isPerDay ? `<div class="time-daybar">
+      <span class="time-daylabel">${PKO.DAY_NAMES[activeDay]}曜日の時刻</span>
+      <button type="button" class="btn small" id="copyDayTimes">この日を全曜日にコピー</button>
+    </div>${copyMsg ? `<p class="msg ok" id="copyDayMsg">${esc(copyMsg)}</p>` : ""}` : "";
+    // 編成替え:既定の並び(null)なら、起床・中間・就寝の時刻を見せる
+    const swapVals = cur.swaps || t.swapT.map(h => PKO.clockStr(t.wakeMin + h * 60));
+    // 睡眠の同期は、その日に寝始めた順(昼寝をした日は 昼寝=1回目・夜の睡眠=2回目、昼寝なしなら夜の睡眠=1回目)
+    const napOn = cur.sync[1].on;
+    const rows = napOn ? [[1, "同期1回目(昼寝)"], [0, "同期2回目(夜の睡眠)"]] : [[0, "同期1回目(夜の睡眠)"], [1, "同期2回目(昼寝)"]];
+    return `${dayBar}
+      <div class="day-plan-wrap"><div class="time-sec">${isPerDay ? `${PKO.DAY_NAMES[activeDay]}曜の段取り` : "毎日の段取り"}</div><ol class="day-plan" id="dayPlan"></ol><p class="note" id="timeInfo"></p></div>
+      <label class="field"><span>起床時刻</span><input type="time" data-tf="wake" value="${esc(cur.wake)}"></label>
+      <div class="time-sec">ごはん(3回)</div>
+      <div class="grid3">${PKO.MEAL_NAMES.map((n, k) => `<label class="field"><span>${n}ごはん</span><input type="time" data-tf="meal:${k}" value="${esc(cur.meals[k])}"></label>`).join("")}</div>
+      <div class="time-sec">編成替え(3回)<span class="note">${cur.swaps ? `<button type="button" class="linkbtn" id="swapAuto">既定に戻す</button>` : "既定: 起床・起床と就寝の中間・就寝(起床・就寝についてきます)"}</span></div>
+      <div class="grid3">${["1回目", "2回目", "3回目"].map((n, k) => `<label class="field"><span>${n}</span><input type="time" data-tf="swap:${k}" value="${esc(swapVals[k])}"></label>`).join("")}</div>
+      <label class="field"><span>就寝時刻</span><input type="time" data-tf="bed" value="${esc(cur.bed)}"></label>
+      <h3 class="withinfo">睡眠の同期<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="syncInfo">i</button></h3>
+      <div class="infotip hidden" id="syncInfo" role="note">
+        <p><b>1回目・2回目</b>:その日に寝始めた順です(ゲームの1日は朝4時区切り。睡眠は寝始めた日に入ります)。夜の睡眠は、翌日の朝などに同期する時刻を入れます。</p>
+        <p><b>寝ていたチーム</b>:同期した時刻の編成が、睡眠スコアの分だけ元気を回復します(性格とげんき回復ボーナスの補正つき)。編成を替える時刻と同じなら、替える前の編成が回復します。</p>
+        <p><b>育成チーム</b>:育成チームに替えて同期します(入れている時間は点とみなします)。寝ていたチームは回復せず、同期の直前(朝ごはんとためたスキルの後)に5匹全員が元気100以上になる編成を探します。</p>
+        <p><b>2回目</b>:睡眠スコアは1日の合計100までなので、2回目は「100 − 1回目」までになります。スコア18(1時間30分)未満の昼寝では回復しません。</p>
+        <p><b>ボックスの子</b>:同期のたびに睡眠スコアの5%回復します(性格の補正あり、上限100、げんき回復ボーナスは効きません)。</p>
+        <p><b>月曜の朝</b>:日曜の夜の睡眠の回復は、週の初めの元気に入っているものとします。</p>
+      </div>
+      ${rows.map(([idx, label]) => syncRow(c, idx, label, cur)).join("")}
+      <p class="note" id="syncNote" aria-live="polite"></p>`;
   }
 
-  // 計算に使う時刻のまとめ(起床からの時間)
-  function updateTimeInfo() {
-    const el = $("timeInfo");
-    if (!el) return;
-    const c = S().cond, t = PKO.timingOf(c);
-    if (!t.ok) { el.textContent = "⚠ " + t.error + "(直すまで最適化できません)"; el.style.color = "var(--ng)"; return; }
-    const at = h => PKO.clockStr(t.wakeMin + h * 60).replace(/^0/, "");
+  // 睡眠の同期の1組(idx 0 = 夜の睡眠、1 = 昼寝)
+  function syncClock(c, cur, idx) {
+    const sy = cur.sync[idx];
+    return idx === 0 ? PKO.clockStr(nextWakeMin(c) + sy.at * 60) : PKO.clockStr((PKO.clockMin(cur.wake) ?? 420) + sy.at * 60);
+  }
+  function syncRow(c, idx, label, cur) {
+    const sy = cur.sync[idx], clock = syncClock(c, cur, idx), night = idx === 0;
+    const toggle = night ? `${label}:回復させる` : (sy.on ? `${label}:回復させる` : "昼寝もした日(同期を2回)");
+    return `<div class="sync" data-sync="${idx}">
+      <label class="switch-row"><span>${toggle}</span><input type="checkbox" class="sw-input" data-sync-on="${idx}"${sy.on ? " checked" : ""}><span class="sw-track" aria-hidden="true"></span></label>
+      <div class="sync-fields${sy.on ? "" : " is-off"}${!night && !sy.on ? " hidden" : ""}">
+        <label class="field"><span>同期の時刻${night ? "(翌日)" : ""}</span><input type="time" data-sync-time="${idx}" value="${esc(clock)}"><span class="note" data-sync-round="${idx}">計算では ${night ? "翌 " : ""}${esc(hm(PKO.clockMin(clock)))} として扱います</span></label>
+        <label class="field"><span>睡眠スコア</span><input type="number" data-sync-score="${idx}" value="${esc(sy.score)}" min="0" max="100" step="1" inputmode="numeric"></label>
+        <label class="field sync-team"><span>回復するチーム</span><select data-sync-team="${idx}">${opt("sleep", "寝ていたチーム", sy.team)}${opt("train", "育成チーム(寝ていたチームは回復なし)", sy.team)}</select></label>
+        ${!night ? `<p class="note sync-low${sy.score < PKO.NAP_MIN_SCORE ? "" : " hidden"}" data-sync-low>1時間30分未満の睡眠は回復しません</p>` : ""}
+      </div></div>`;
+  }
+  function updateSync(syncTimeInputs) {
+    const note = $("syncNote");
+    if (!note) return;
+    const c = S().cond, cur = currentDay(c), { t } = planDay(c);
+    for (const idx of [0, 1]) {
+      const box = document.querySelector(`#condHost [data-sync="${idx}"]`);
+      if (!box) continue;
+      const sy = cur.sync[idx], clock = syncClock(c, cur, idx);
+      box.querySelector(".sync-fields").classList.toggle("is-off", !sy.on);
+      const rEl = box.querySelector(`[data-sync-round="${idx}"]`);
+      if (rEl) rEl.textContent = `計算では ${idx === 0 ? "翌 " : ""}${hm(PKO.clockMin(clock))} として扱います`;
+      if (syncTimeInputs) { const ti = box.querySelector(`[data-sync-time="${idx}"]`); if (ti) ti.value = clock; }
+    }
+    // 2回目(昼寝をした日の夜の睡眠)は「100 − 昼寝」まで
+    const napEff = cur.sync[1].on && cur.sync[1].score >= PKO.NAP_MIN_SCORE ? cur.sync[1].score : 0;
+    const inpN = document.querySelector('#condHost [data-sync-score="0"]');
+    if (inpN) inpN.max = String(cur.sync[1].on ? 100 - napEff : 100);
+    const lowEl = document.querySelector("#condHost [data-sync-low]");
+    if (lowEl) lowEl.classList.toggle("hidden", !(cur.sync[1].score < PKO.NAP_MIN_SCORE));
+    const parts = t.syncs.map(s => `同期${s.no}回目(${s.role === "night" ? "夜の睡眠" : "昼寝"})は ${s.score} で計算します${s.team === "train" ? "(育成チーム)" : ""}`);
+    note.textContent = (parts.length ? parts.join("。") : "睡眠の同期による回復はなしです") + "。";
+    updateDayPlan();
+  }
+
+  // その日の段取り(時刻の順)と、時刻の誤り
+  function updateDayPlan() {
+    const el = $("dayPlan"), info = $("timeInfo");
+    if (!el || !info) return;
+    const c = S().cond, { p, t } = planDay(c), cur = currentDay(c);
+    const items = [];
+    const at = (h, k, label, sub) => items.push({ h, k, label, sub });
+    at(0, 0, "起床");
+    t.swapT.forEach((h, k) => at(h, 2, `編成替え${k + 1}`, t.swapAuto ? "既定" : ""));
+    t.mealT.forEach((h, k) => at(h, 3, `${PKO.MEAL_NAMES[k]}ごはん`));
+    at(t.awake, 4, "就寝");
+    for (const s of t.syncs) {
+      const h = s.role === "night" ? t.nextWakeH + s.at : s.at;
+      const team = s.team === "train" ? "育成チームに替えて同期(寝ていたチームは回復なし・直前に元気100以上か判定)" : "寝ていたチームが回復";
+      at(h, 1, `同期${s.no}回目(${s.role === "night" ? "夜の睡眠" : "昼寝"})`, `スコア${s.score}・${team}`);
+    }
+    items.sort((a, b) => a.h - b.h || a.k - b.k);
+    el.innerHTML = items.map(x => {
+      const next = x.h >= t.nextWakeH - 1e-9;
+      return `<li class="${x.k === 1 ? "is-sync" : ""}"><span class="dp-time">${next ? "翌 " : ""}${hm(t.wakeMin + x.h * 60)}</span><span class="dp-what">${esc(x.label)}${x.sub ? `<small>${esc(x.sub)}</small>` : ""}</span></li>`;
+    }).join("");
+    if (!t.ok || !p.ok) {
+      info.textContent = "⚠ " + (t.ok ? p.error : t.error) + "(直すまで最適化できません)";
+      info.style.color = "var(--ng)";
+      return;
+    }
+    info.style.color = "";
     const hh = h => (Math.round(h * 100) / 100).toString();
-    el.style.color = "";
-    el.innerHTML = `料理は 朝 ${at(t.mealT[0])}(起床+${hh(t.mealT[0])}時間)・昼 ${at(t.mealT[1])}(+${hh(t.mealT[1])})・夜 ${at(t.mealT[2])}(+${hh(t.mealT[2])})、起きている時間は${hh(t.awake)}時間です。` +
-      `編成の入れ替えは、起床 ${at(0)}・${at(t.blockStart[1])}(起床と就寝の中間)・就寝 ${at(t.awake)} の3回です。` +
-      (c.wake.mode === "perDay" ? `<br>曜日ごとの起床のときは、計算では${PKO.DAY_NAMES[t.d]}曜の起床時刻を使い、結果の表示は曜日ごとの起床に合わせます。` : "");
+    info.textContent = `起きている時間は${hh(t.awake)}時間、睡眠は${hh(t.nextWakeH - t.awake)}時間です。` + (c.wake.mode === "perDay" ? "計算は曜日ごとの時刻で行います。" : "");
   }
 
   function evRow(e, i) {
@@ -199,17 +272,11 @@
       // 数の欄は、範囲の外の数を入れたら収めた値を欄にも書き戻す(空欄は「既定の値」のまま)。なべの容量はゲームの最小の15
       const R = NUM_RANGE[k];
       if (R && t.value !== "") { const n = Number(t.value); c[k] = Math.min(R[1], Math.max(R[0], R[2] ? Math.round(n) : n)); if (!Number.isFinite(c[k])) c[k] = R[0]; t.value = c[k]; }
-      if (/SyncAt$/.test(k)) c[k] = Number(t.value);
-      if (/Sync(At|Score)$/.test(k)) updateSync();
       rerender = ["mode", "stockInput"].includes(k);
     } else if (t.dataset.fav !== undefined) {
       c.favs = [...document.querySelectorAll("#condHost [data-fav]:checked")].map(x => x.value);
-    } else if (t.dataset.trainDay !== undefined) {
-      const days = Array.isArray(c.trainSwapDays) ? c.trainSwapDays.slice() : []; while (days.length < 7) days.push(false);
-      days[Number(t.dataset.trainDay)] = t.checked; c.trainSwapDays = days;
     } else if (t.dataset.bool) {
       c[t.dataset.bool] = t.checked;
-      if (/SyncOn$/.test(t.dataset.bool)) updateSync();
     } else if (t.dataset.evon !== undefined) {
       c.events.on = t.checked;
     } else if (t.dataset.evf) {
@@ -222,16 +289,71 @@
         if (t.value !== "" && Number.isFinite(n)) { n = Math.max(mult ? K.step : 0, n); t.value = n; }
         c.events.list[i].value = n;
       } else c.events.list[i][f] = t.value;
-    } else if (t.dataset.wake) {
-      const w = t.dataset.wake;
-      if (w === "mode") { c.wake.mode = t.value; rerender = true; }
-      else if (w === "same") c.wake.same = t.value;
-      else c.wake.days[Number(w)] = t.value;
-      updateTimeInfo(); updateSync();
-    } else if (t.dataset.time) {
+    } else if (t.dataset.timeMode !== undefined) {
+      c.wake.mode = t.checked ? "perDay" : "same";
+      copyMsg = "";
+      if (t.checked) toPerDay(c);
+      rerender = true;
+    } else if (t.dataset.tf) {
       if (PKO.clockMin(t.value) == null) return;
-      if (t.dataset.time === "bed") c.bed = t.value; else c.meals[Number(t.dataset.time)] = t.value;
-      updateTimeInfo(); updateSync();
+      copyMsg = "";
+      const f = t.dataset.tf;
+      if (f === "wake") editDay(c, d => { d.wake = t.value; });
+      else if (f === "bed") editDay(c, d => { d.bed = t.value; });
+      else if (f.startsWith("meal:")) editDay(c, d => { d.meals[Number(f.slice(5))] = t.value; });
+      else if (f.startsWith("swap:")) {
+        // 編成替えを1つ変えたら、3つとも入れた時刻にする(既定の並びだったときは、見えていた時刻を残す)
+        const vals = [0, 1, 2].map(k => document.querySelector(`#condHost [data-tf="swap:${k}"]`).value);
+        vals[Number(f.slice(5))] = t.value;
+        editDay(c, d => { d.swaps = vals.every(v => PKO.clockMin(v) != null) ? vals : d.swaps; });
+        rerender = !!(currentDay(c).swaps);   // 「既定に戻す」を出す
+      }
+      if (f === "wake" || f === "bed") rerender = true;   // 既定の編成替え・夜の睡眠の同期の時刻が動く
+      else updateSync();
+    } else if (t.dataset.syncOn !== undefined) {
+      const idx = Number(t.dataset.syncOn);
+      copyMsg = "";
+      editDay(c, d => {
+        d.sync[idx].on = t.checked;
+        // 昼寝をした日:夜の睡眠は2回目になり、スコアは「100 − 昼寝」を入れる(上限も同じ)
+        if (idx === 1 && t.checked && d.sync[0].on) d.sync[0].score = Math.max(0, 100 - (d.sync[1].score >= PKO.NAP_MIN_SCORE ? d.sync[1].score : 0));
+      });
+      rerender = true;   // 1回目・2回目の並びが変わる
+    } else if (t.dataset.syncTeam !== undefined) {
+      const idx = Number(t.dataset.syncTeam);
+      copyMsg = "";
+      editDay(c, d => { d.sync[idx].team = t.value === "train" ? "train" : "sleep"; });
+      updateSync();
+    } else if (t.dataset.syncTime !== undefined) {
+      const m = PKO.clockMin(t.value);
+      if (m == null) return;
+      const idx = Number(t.dataset.syncTime), cur = currentDay(c);
+      // 夜の睡眠は翌日の起床から、昼寝はその日の起床から数える(0.5時間刻み)
+      const base = idx === 0 ? nextWakeMin(c) : (PKO.clockMin(cur.wake) ?? 420);
+      let rounded = Math.round((((m - base) % 1440) + 1440) % 1440 / 60 * 2) / 2;
+      if (rounded >= 24) rounded = 0;
+      if (idx === 1 && rounded < 0.5) rounded = 0.5;
+      copyMsg = "";
+      editDay(c, d => { d.sync[idx].at = rounded; });
+      updateSync(true);
+    } else if (t.dataset.syncScore !== undefined) {
+      const idx = Number(t.dataset.syncScore), cur = currentDay(c);
+      copyMsg = "";
+      let n = Math.round(Number(t.value));
+      if (t.value === "" || !Number.isFinite(n)) n = 0;
+      n = Math.min(100, Math.max(0, n));
+      const napOn = cur.sync[1].on, napEff = s => s >= PKO.NAP_MIN_SCORE ? s : 0;
+      if (idx === 1) {
+        // 昼寝(1回目)を変えたら、夜の睡眠(2回目)に「100 − 昼寝」を入れる
+        editDay(c, d => { d.sync[1].score = n; if (d.sync[0].on) d.sync[0].score = 100 - napEff(n); });
+        const inpN = document.querySelector('#condHost [data-sync-score="0"]');
+        if (inpN && cur.sync[0].on) inpN.value = 100 - napEff(n);
+      } else {
+        if (napOn) n = Math.min(n, 100 - napEff(cur.sync[1].score));   // 2回目は「100 − 1回目」まで
+        editDay(c, d => { d.sync[0].score = n; });
+      }
+      t.value = n;
+      updateSync();
     } else if (t.dataset.stock) {
       S().stock[t.dataset.stock] = t.value === "" ? "" : Math.max(0, Math.floor(Number(t.value) || 0));
       PKO.saveStock(); updateStockTotal(); return;
@@ -239,8 +361,45 @@
     PKO.saveCond();
     if (rerender) render();
   }
+  // 「曜日ごと」に切り替えたとき:曜日ごとの時刻をまだ分けていなければ(7日とも同じなら)、「毎日同じ」の値を7日に写す
+  function toPerDay(c) {
+    const key = d => JSON.stringify(d);
+    if (c.dayTimes.every(d => key(d) === key(c.dayTimes[0]))) {
+      for (let i = 0; i < 7; i++) { c.dayTimes[i] = PKO.sameDayOf(c); c.wake.days[i] = c.wake.same; }
+      copyMsg = "「毎日同じ」の時刻を7日に写しました";
+    }
+  }
   function onClick(ev) {
     const c = S().cond;
+    const tabBtn = ev.target.closest("[data-time-tab]");
+    if (tabBtn && !tabBtn.disabled) {
+      const val = tabBtn.dataset.timeTab;
+      copyMsg = "";
+      if (val === "same") {
+        if (c.wake.mode !== "same") { c.wake.mode = "same"; PKO.saveCond(); render(); }
+      } else {
+        activeDay = Number(val);
+        render();
+      }
+      return;
+    }
+    if (ev.target.id === "swapAuto") {
+      editDay(c, d => { d.swaps = null; });
+      copyMsg = "";
+      PKO.saveCond(); render();
+      return;
+    }
+    if (ev.target.id === "copyDayTimes") {
+      const src = c.dayTimes[activeDay];
+      for (let i = 0; i < 7; i++) {
+        c.dayTimes[i] = PKO.copyDay(src);
+        c.wake.days[i] = src.wake;
+      }
+      copyMsg = `${PKO.DAY_NAMES[activeDay]}曜日の設定を全曜日にコピーしました`;
+      PKO.saveCond();
+      render();
+      return;
+    }
     if (ev.target.id === "evAdd") { c.events.list.push(newEffect("dishMult")); PKO.saveCond(); render(); }
     else if (ev.target.closest("[data-evdel]")) { c.events.list.splice(Number(ev.target.closest("[data-ev]").dataset.ev), 1); PKO.saveCond(); render(); }
   }

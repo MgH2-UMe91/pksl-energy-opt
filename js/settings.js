@@ -6,6 +6,13 @@
   const PKO = root.PKO = root.PKO || {};
 
   PKO.CC_BASE_MAX = 10;   // 料理の大成功の基本の確率の上限(%)
+  // 1日分の時刻の既定(曜日ごとの dayTimes の1日分と同じ形)。swaps が null なら「起床・起床と就寝の中間・就寝」(就寝や起床を変えるとついてくる)。
+  // sync[0] = 夜の睡眠(その日の夜に寝て、翌朝に同期。at は翌日の起床からの時間)、sync[1] = 昼寝(at はその日の起床からの時間)。
+  // team は同期で回復するチーム:"sleep"(寝ていたチーム=同期の直前に場にいるチーム)/ "train"(育成チーム。寝ていたチームは回復せず、ボックスの回復だけ)
+  const defDay = () => ({
+    wake: "07:00", meals: ["08:00", "14:00", "20:00"], swaps: null, bed: "22:30",
+    sync: [{ on: true, at: 0, score: 100, team: "sleep" }, { on: false, at: 6, score: 30, team: "sleep" }]
+  });
   PKO.defaultCond = function () {
     return {
       mode: "normal", favs: [], main: "", sub1: "", sub2: "", exBuff: "berry",
@@ -16,46 +23,105 @@
       events: { on: false, list: [] },
       effort: "normal", scope: "both", candLimit: 200,
       wake: { mode: "same", same: "07:00", days: ["07:00", "07:00", "07:00", "07:00", "07:00", "07:00", "07:00"] },
-      // 料理の時刻(朝・昼・夜)と就寝時刻。毎日同じ。既定は元ツールと同じ(起床の1・7・13時間後、起床の15.5時間後に就寝)
-      meals: ["08:00", "14:00", "20:00"], bed: "22:30",
+      // 「毎日同じ」の時刻:料理(朝・昼・夜)・編成替え(3回。null は既定の並び)・就寝。既定は元ツールと同じ(起床の1・7・13時間後に料理、15.5時間後に就寝)
+      meals: ["08:00", "14:00", "20:00"], swaps: null, bed: "22:30",
       ccBase: 10,   // 料理の大成功の基本の確率(%)。元ツールのデータは10%(日曜は+20%)
-      // 育成の入れ替え朝:チェックした曜日(月〜日)の朝、睡眠チームの5匹全員が、朝ごはんとスキル発動の後も元気100以上になる編成を探す。睡眠スコアは0〜100
+      // 育成の入れ替え朝(T-001)の曜日のチェックは、同期ごとの「回復するチーム」に置き換えた(T-012)。古い保存データは normalizeCond で読み替え、ここは全部 false にする
       trainSwapDays: [false, false, false, false, false, false, false], trainSwapSleepScore: 100,
-      // 睡眠の同期(T-013):夜の睡眠と昼寝。At は起床からの時間(0.5時間刻み)、Score は睡眠スコア(0〜100)。毎日同じ。
-      // 既定は今までと同じ(夜の睡眠を起床と同時に同期、スコア100、昼寝なし)。trainSwapSleepScore は使わなくなった(夜の睡眠のスコアにまとめた)
-      nightSyncOn: true, nightSyncAt: 0, nightSyncScore: 100,
-      napSyncOn: false, napSyncAt: 6, napSyncScore: 30
+      // 「毎日同じ」の睡眠の同期(T-013・T-012):夜の睡眠(その日の夜に寝て翌朝に同期。At は翌日の起床からの時間)と昼寝(At はその日の起床からの時間)。
+      // 0.5時間刻み、Score は睡眠スコア(0〜100)、Team は回復するチーム。既定は今までと同じ(夜の睡眠を翌朝の起床と同時に同期、スコア100、昼寝なし)
+      nightSyncOn: true, nightSyncAt: 0, nightSyncScore: 100, nightSyncTeam: "sleep",
+      napSyncOn: false, napSyncAt: 6, napSyncScore: 30, napSyncTeam: "sleep",
+      // 曜日ごとの時刻(月〜日の7日分。ゲームの1日=朝4時区切り、睡眠は寝始めた日に入る)。1日分の形は defDay
+      dayTimes: Array.from({ length: 7 }, defDay)
+    };
+  };
+  PKO.defaultSwaps = function (wakeStr, bedStr) {
+    const wm = clockMin(wakeStr) ?? 420;
+    const bm = clockMin(bedStr);
+    const awakeMin = bm == null ? 15.5 * 60 : (((bm - wm) % 1440) + 1440) % 1440;
+    return [clockStr(wm), clockStr(wm + awakeMin / 2), clockStr(wm + awakeMin)];
+  };
+  const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
+  const teamOf = v => v === "train" ? "train" : "sleep";
+  const okClocks = (a, n) => Array.isArray(a) && a.length === n && a.every(x => clockMin(x) != null);
+  // 睡眠の同期の時刻(0〜23.5の0.5刻み。昼寝は0.5から)とスコア(0〜100の整数)。空欄・不正は既定値
+  const normAt = (v, def, min) => { const x = Number(v); return v === "" || v == null || !Number.isFinite(x) ? def : Math.min(23.5, Math.max(min, Math.round(x * 2) / 2)); };
+  const normSc = (v, def) => { const x = Math.round(Number(v)); return v === "" || v == null || !Number.isFinite(x) ? def : Math.min(100, Math.max(0, x)); };
+  const normSync = (s, def, min) => isObj(s) ? { on: typeof s.on === "boolean" ? s.on : def.on, at: normAt(s.at, def.at, min), score: normSc(s.score, def.score), team: "team" in s ? teamOf(s.team) : def.team } : Object.assign({}, def);
+  // 編成替えの時刻:3つとも時刻で、起床・就寝から作る既定の並びと同じなら null(既定の並び)にする
+  const normSwaps = (sw, wake, bed) => okClocks(sw, 3) && sw.join() !== PKO.defaultSwaps(wake, bed).join() ? sw.slice() : null;
+  PKO.copyDay = d => ({ wake: d.wake, meals: d.meals.slice(), swaps: d.swaps ? d.swaps.slice() : null, bed: d.bed, sync: d.sync.map(s => Object.assign({}, s)) });
+  // 「毎日同じ」の時刻を、1日分の形にする(起床は wake を指定すればそれ)
+  PKO.sameDayOf = function (c, wake) {
+    return {
+      wake: wake || c.wake.same, meals: c.meals.slice(), swaps: c.swaps ? c.swaps.slice() : null, bed: c.bed,
+      sync: [{ on: c.nightSyncOn, at: c.nightSyncAt, score: c.nightSyncScore, team: teamOf(c.nightSyncTeam) },
+        { on: c.napSyncOn, at: c.napSyncAt, score: c.napSyncScore, team: teamOf(c.napSyncTeam) }]
     };
   };
   PKO.normalizeCond = function (o) {
-    const d = PKO.defaultCond();
-    if (!o || typeof o !== "object") return d;
-    const out = Object.assign(d, o);
+    const d0 = PKO.defaultCond();
+    if (!o || typeof o !== "object") return d0;
+    const out = Object.assign(PKO.defaultCond(), o);
     out.events = Object.assign({ on: false, list: [] }, o.events || {});
     if (!Array.isArray(out.events.list)) out.events.list = [];
-    out.wake = Object.assign(d.wake, o.wake || {});
-    if (!Array.isArray(out.wake.days) || out.wake.days.length !== 7) out.wake.days = d.wake.days.slice();
+    out.wake = Object.assign(PKO.defaultCond().wake, o.wake || {});
+    if (out.wake.mode !== "perDay") out.wake.mode = "same";
+    if (!Array.isArray(out.wake.days) || out.wake.days.length !== 7) out.wake.days = d0.wake.days.slice();
+    else out.wake.days = out.wake.days.map((x, i) => clockMin(x) != null ? x : d0.wake.days[i]);
+    if (clockMin(out.wake.same) == null) out.wake.same = d0.wake.same;
     if (!Array.isArray(out.favs)) out.favs = [];
     // 候補の上限は 5〜200匹(元ツールの保存上限 PAPA_MAX まで)。保存済みの値が外れていたら収める
     { const cap = PKO.PAPA_MAX || 200, n = Math.round(Number(out.candLimit) || 200); out.candLimit = Math.min(cap, Math.max(5, n)); }
     // 大成功の基本の確率は 0〜10%。保存済みの値が10より大きければ10にそろえる(空欄は10%の扱いのまま)
     if (out.ccBase !== "" && out.ccBase != null && Number.isFinite(Number(out.ccBase))) out.ccBase = Math.min(PKO.CC_BASE_MAX, Math.max(0, Number(out.ccBase)));
-    // 育成の入れ替え朝:曜日は7つの真偽、睡眠スコアは0〜100の整数(空欄・不正は100)
-    out.trainSwapDays = Array.from({ length: 7 }, (_, i) => Array.isArray(o.trainSwapDays) ? o.trainSwapDays[i] === true : false);
     { const n = Math.round(Number(out.trainSwapSleepScore)); out.trainSwapSleepScore = out.trainSwapSleepScore === "" || out.trainSwapSleepScore == null || !Number.isFinite(n) ? 100 : Math.min(100, Math.max(0, n)); }
-    // 睡眠の同期:チェックは真偽、時刻は0〜23.5の0.5刻み(昼寝は0.5から)、スコアは0〜100の整数。空欄・不正は既定値
-    {
-      const at = (v, def, min) => { const x = Number(v); return v === "" || v == null || !Number.isFinite(x) ? def : Math.min(23.5, Math.max(min, Math.round(x * 2) / 2)); };
-      const sc = (v, def) => { const x = Math.round(Number(v)); return v === "" || v == null || !Number.isFinite(x) ? def : Math.min(100, Math.max(0, x)); };
-      const d0 = PKO.defaultCond();   // d は o を重ねたあとなので、既定値はここから取る
-      out.nightSyncOn = o.nightSyncOn !== false; out.napSyncOn = o.napSyncOn === true;
-      out.nightSyncAt = at(o.nightSyncAt, d0.nightSyncAt, 0); out.napSyncAt = at(o.napSyncAt, d0.napSyncAt, 0.5);
-      out.nightSyncScore = sc(o.nightSyncScore, d0.nightSyncScore); out.napSyncScore = sc(o.napSyncScore, d0.napSyncScore);
-    }
+    // 「毎日同じ」の睡眠の同期:チェックは真偽、時刻は0〜23.5の0.5刻み(昼寝は0.5から)、スコアは0〜100の整数、回復するチーム。空欄・不正は既定値
+    out.nightSyncOn = o.nightSyncOn !== false; out.napSyncOn = o.napSyncOn === true;
+    out.nightSyncAt = normAt(o.nightSyncAt, d0.nightSyncAt, 0); out.napSyncAt = normAt(o.napSyncAt, d0.napSyncAt, 0.5);
+    out.nightSyncScore = normSc(o.nightSyncScore, d0.nightSyncScore); out.napSyncScore = normSc(o.napSyncScore, d0.napSyncScore);
+    out.nightSyncTeam = teamOf(o.nightSyncTeam); out.napSyncTeam = teamOf(o.napSyncTeam);
     // 時刻の項目がない古い保存データは、元ツールと同じ並び(起床の1・7・13時間後、15.5時間後に就寝)にする
     const wm = clockMin(out.wake.mode === "perDay" ? out.wake.days[PKO.repWakeDay(out.wake)] : out.wake.same);
-    if (!Array.isArray(o.meals) || o.meals.length !== 3 || o.meals.some(x => clockMin(x) == null)) out.meals = PKO.MEAL_T.map(h => clockStr((wm ?? 420) + h * 60));
+    if (!okClocks(o.meals, 3)) out.meals = PKO.MEAL_T.map(h => clockStr((wm ?? 420) + h * 60));
+    else out.meals = o.meals.slice();
     if (clockMin(o.bed) == null) out.bed = clockStr((wm ?? 420) + 15.5 * 60);
+    out.swaps = normSwaps(o.swaps, out.wake.same, out.bed);
+    // 曜日ごとの時刻(dayTimes)。ない日・欠けた項目は「毎日同じ」の値から作る。起床は wake.days を正とし、dayTimes[i].wake とそろえる。
+    // 前の版の「曜日ごとの起床」(dayTimes なし)は、計算に使っていた曜日の起床からの間隔のまま、料理・就寝を各曜日の起床に合わせてずらす
+    const bw = wm ?? 420;
+    const shifted = (day, w) => { const k = (clockMin(w) ?? bw) - bw; if (k) { day.meals = day.meals.map(x => clockStr(clockMin(x) + k)); day.bed = clockStr(clockMin(day.bed) + k); if (day.swaps) day.swaps = day.swaps.map(x => clockStr(clockMin(x) + k)); } return day; };
+    const hasWakeDays = !!(o.wake && Array.isArray(o.wake.days) && o.wake.days.length === 7);
+    out.dayTimes = Array.from({ length: 7 }, (_, i) => {
+      const src = Array.isArray(o.dayTimes) && isObj(o.dayTimes[i]) ? o.dayTimes[i] : null;
+      const wake = (hasWakeDays && clockMin(o.wake.days[i]) != null) ? o.wake.days[i]
+        : (src && clockMin(src.wake) != null ? src.wake : out.wake.same);
+      out.wake.days[i] = wake;
+      const seed = shifted(PKO.sameDayOf(out, wake), wake);
+      if (!src) { seed.swaps = normSwaps(seed.swaps, wake, seed.bed); return seed; }
+      const meals = okClocks(src.meals, 3) ? src.meals.slice() : seed.meals;
+      const bed = clockMin(src.bed) != null ? src.bed : seed.bed;
+      const swaps = normSwaps("swaps" in src ? src.swaps : seed.swaps, wake, bed);
+      const sy = Array.isArray(src.sync) ? src.sync : [];
+      return { wake, meals, swaps, bed, sync: [normSync(sy[0], seed.sync[0], 0), normSync(sy[1], seed.sync[1], 0.5)] };
+    });
+    // 前の版の「育成の入れ替え朝」(trainSwapDays:入れ替える朝の曜日)を、前の夜の睡眠の同期の「回復するチーム:育成チーム」に読み替える。
+    // 7日ともなら「毎日同じ」のまま。一部の曜日なら「曜日ごと」にする(「毎日同じ」だった場合は、その値を7日に写す)
+    const tsd = Array.from({ length: 7 }, (_, i) => Array.isArray(o.trainSwapDays) && o.trainSwapDays[i] === true);
+    if (tsd.some(Boolean)) {
+      if (tsd.every(Boolean)) {
+        out.nightSyncTeam = "train";
+        out.dayTimes.forEach(x => { x.sync[0].team = "train"; });
+      } else {
+        if (out.wake.mode !== "perDay") {
+          out.wake.mode = "perDay";
+          out.dayTimes = out.dayTimes.map((x, i) => { const s = PKO.sameDayOf(out, out.wake.same); s.swaps = normSwaps(s.swaps, s.wake, s.bed); out.wake.days[i] = s.wake; return s; });
+        }
+        tsd.forEach((on, m) => { if (on) out.dayTimes[(m + 6) % 7].sync[0].team = "train"; });   // 月曜の朝 = 日曜の夜の睡眠
+      }
+    }
+    out.trainSwapDays = [false, false, false, false, false, false, false];
     return out;
   };
 
@@ -68,7 +134,7 @@
   function clockStr(min) { min = ((Math.round(min) % 1440) + 1440) % 1440; return `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}`; }
   PKO.clockMin = clockMin; PKO.clockStr = clockStr;
 
-  // 曜日ごとの起床のとき、計算に使う曜日(いちばん多い起床時刻の曜日。同数なら早い曜日)
+  // 前の版で「曜日ごとの起床」のときに計算に使っていた曜日(いちばん多い起床時刻の曜日)。古い保存データの読み替えにだけ使う
   PKO.repWakeDay = function (wake) {
     if (!wake || wake.mode !== "perDay" || !Array.isArray(wake.days)) return 0;
     const n = {}; wake.days.forEach(x => { n[x] = (n[x] || 0) + 1; });
@@ -77,30 +143,134 @@
     return best;
   };
 
-  // 起床からの時間(時間単位)にした、料理の時刻と時間帯の区切り。
-  // x は条件(cond)か起床時刻(wake)。d は曜日(月=0)。省略すると計算に使う曜日
-  // 返り値 { wakeMin, mealT:[朝,昼,夜], awake(起きている時間), blockStart:[0, 起床と就寝の中間, 就寝], ok, error }
-  PKO.timingOf = function (x, d) {
-    const cond = x && x.wake ? x : { wake: x };
-    const wake = cond.wake || PKO.defaultCond().wake;
-    if (d == null) d = PKO.repWakeDay(wake);
-    const wm = clockMin(wake.mode === "perDay" ? wake.days[d] : wake.same) ?? 420;
+  // 1日分の時刻(dayTimes の形)を、起床からの時間(時間単位)にする。
+  // 返り値 { wakeMin, mealT:[朝,昼,夜], awake(起きている時間), swapT:[編成替え1〜3], swapAuto(既定の並びか), ok, error }
+  function dayTimingOf(v) {
+    const wm = clockMin(v.wake) ?? 420;
     const rel = s => { const m = clockMin(s); return m == null ? null : (((m - wm) % 1440) + 1440) % 1440 / 60; };
-    let mealT = Array.isArray(cond.meals) ? cond.meals.map(rel) : PKO.MEAL_T.slice();
-    let awake = cond.bed != null ? rel(cond.bed) : PKO.BLOCK_START[2];
+    let mealT = Array.isArray(v.meals) ? v.meals.map(rel) : PKO.MEAL_T.slice();
+    let awake = v.bed != null ? rel(v.bed) : PKO.BLOCK_START[2];
     let error = "";
-    if (mealT.some(v => v == null) || awake == null) error = "時刻の書き方が正しくありません";
+    if (mealT.some(x => x == null) || awake == null) error = "時刻の書き方が正しくありません";
     else if (!(mealT[0] < mealT[1] && mealT[1] < mealT[2])) error = "料理の時刻は、起床 → 朝 → 昼 → 夜 の順になるようにしてください";
     else if (!(mealT[2] <= awake)) error = "夜の料理は、就寝より前にしてください";
     else if (awake < 6 || awake > 22) error = "起きている時間(起床〜就寝)は6〜22時間にしてください";
+    const swapAuto = !okClocks(v.swaps, 3);
+    let swapT = null;
+    if (!error) {
+      swapT = swapAuto ? [0, awake / 2, awake] : v.swaps.map(rel);
+      if (!(swapT[0] <= swapT[1] && swapT[1] <= swapT[2] && swapT[2] <= awake)) error = "編成替えの時刻は、起床 → 1回目 → 2回目 → 3回目 → 就寝 の順にしてください(同じ時刻は可)";
+    }
     const ok = !error;
-    if (!ok) { mealT = PKO.MEAL_T.slice(); awake = PKO.BLOCK_START[2]; }
-    return { wakeMin: wm, mealT, awake, blockStart: [0, awake / 2, awake], ok, error, d };
+    if (!ok) { mealT = PKO.MEAL_T.slice(); awake = PKO.BLOCK_START[2]; swapT = PKO.BLOCK_START.slice(); }
+    return { wakeMin: wm, mealT, awake, swapT, swapAuto, ok, error };
+  }
+
+  // 起床からの時間(時間単位)にした、料理の時刻と時間帯の区切り。x は条件(cond)か起床時刻(wake)。d は曜日(月=0。省略すると月曜)。
+  // 返り値 { wakeMin, mealT:[朝,昼,夜], awake(起きている時間), blockStart:[編成替え1〜3], blockEnd:[時間帯の終わり](3つ目は翌日の1回目の編成替え), ok, error, d }
+  PKO.timingOf = function (x, d) {
+    const c = PKO.normalizeCond(x && x.wake ? x : { wake: x || undefined });
+    if (d == null) d = 0;
+    const p = PKO.weekPlanOf(c), day = p.days[d];
+    return { wakeMin: day.wakeMin, mealT: day.mealT, awake: day.awake, blockStart: day.swapT.slice(), blockEnd: [day.swapT[1], day.swapT[2], day.blockEnd2], nextWakeH: day.nextWakeH, ok: day.ok, error: day.error, d };
   };
-  // 睡眠の同期(T-013)。x は set(sleepSync を持つ)か条件(nightSync・napSync の項目)。どちらもなければ今までどおり(夜の睡眠だけ、起床と同時、スコア100)。
-  // 返り値 { night, nap } それぞれ { on, at(起床からの時間), score(入れた値), eff(計算に使うスコア) }。
-  // 1日の睡眠スコアは合計100まで(昼寝とその夜の睡眠を同じ日とみなし、夜は「100 − 昼寝」で止める)。昼寝が18(1時間30分)未満なら回復しない(eff 0)
+
+  // 1週間の段取り(T-012)。曜日のタブはゲームの1日(朝4時区切り、睡眠は寝始めた日に入る)。「毎日同じ」なら7日とも同じ時刻。
+  // 返り値 { ok, error, perDay, days:[7日分], events:[同期(時刻の順)], weekEnd(日曜の夜の睡眠を育成チームで同期するとき、その判定), trainDays:[同期を育成チームでする暦の曜日] }
+  //  days[d] = { wakeMin, mealT, awake, swapT, swapAuto, nextWakeH(翌日の起床、その日の起床からの時間), blockEnd2(3つ目の時間帯の終わり=翌日の1回目の編成替え), nightTrain(その夜の睡眠を育成チームで同期), syncs:[その日の同期(寝始めた順)], ok, error }
+  //  同期 = { day(タブの曜日), role("nap" 昼寝 / "night" 夜の睡眠), no(1回目・2回目), at(入れた時刻:昼寝はその日の起床から、夜の睡眠は翌日の起床から), raw(入れたスコア), score(計算に使うスコア), team, mday(同期する暦の曜日。7は次の週の月曜), clock(同期の時刻、分), fd・x(計算の刻みの中の位置) }
+  //  1日の睡眠スコアは合計100まで(Wiki「睡眠スコア」):その日に寝始めた順に、2回目は「100 − 1回目」で止める。昼寝が18(1時間30分)未満なら回復しない(Wiki「睡眠計測の仕様」)
   PKO.NAP_MIN_SCORE = 18;
+  PKO.weekPlanOf = function (cond) {
+    const c = PKO.normalizeCond(cond), perDay = c.wake.mode === "perDay";
+    const vals = perDay ? c.dayTimes : Array.from({ length: 7 }, () => PKO.sameDayOf(c));
+    const days = vals.map(v => dayTimingOf(v));
+    const events = [], trainDays = [false, false, false, false, false, false, false];
+    let weekEnd = null, error = "";
+    days.forEach((t, d) => {
+      const v = vals[d], nx = days[(d + 1) % 7];
+      t.nextWakeH = 24 + (nx.wakeMin - t.wakeMin) / 60;
+      t.blockEnd2 = d < 6 ? t.nextWakeH + nx.swapT[0] : t.nextWakeH;
+      if (t.ok && t.nextWakeH - t.awake < 2 - 1e-9) { t.ok = false; t.error = "就寝から翌日の起床までを2時間以上にしてください"; }
+      const night = v.sync[0], nap = v.sync[1];
+      const napEff = nap.on && nap.score >= PKO.NAP_MIN_SCORE ? nap.score : 0;
+      const nightEff = night.on ? Math.min(night.score, 100 - napEff) : 0;
+      t.syncs = [];
+      if (nap.on) t.syncs.push({ role: "nap", at: Math.max(0.5, nap.at), raw: nap.score, score: napEff, team: nap.team });
+      if (night.on) t.syncs.push({ role: "night", at: night.at, raw: night.score, score: nightEff, team: night.team });
+      t.syncs.forEach((s, k) => {
+        s.day = d; s.no = k + 1;
+        s.mday = s.role === "night" ? d + 1 : d;
+        s.clock = s.role === "night" ? (nx.wakeMin + s.at * 60) % 1440 : (t.wakeMin + s.at * 60) % 1440;
+      });
+      t.nightTrain = night.on && night.team === "train";
+      if (t.ok && nap.on && !(Math.max(0.5, nap.at) < t.awake)) { t.ok = false; t.error = "昼寝の同期は、就寝より前の時刻にしてください"; t.syncError = true; }
+      if (t.ok && night.on && !(night.at < nx.awake)) { t.ok = false; t.error = "夜の睡眠の同期は、翌日の就寝より前の時刻にしてください"; t.syncError = true; }
+      if (!t.ok && !error) error = (perDay ? `${PKO.DAY_NAMES ? PKO.DAY_NAMES[d] + "曜:" : ""}` : "") + t.error;
+    });
+    // 同期を、計算の刻みの中の位置(fd = どの日の起床から数えるか、x = その起床からの時間)に置く。
+    // その日の1回目の編成替えより前の時刻は、前の日の3つ目の時間帯(寝ていたチームのまま)に入る
+    const place = (D, h) => (D > 0 && h < days[D].swapT[0] - 1e-9) ? { fd: D - 1, x: days[D - 1].nextWakeH + h } : { fd: D, x: h };
+    days.forEach((t, d) => t.syncs.forEach(s => {
+      if (s.role === "nap") { if (s.score > 0) events.push(Object.assign(s, place(d, s.at))); }
+      else if (d < 6) events.push(Object.assign(s, place(d + 1, s.at)));
+      else if (s.team === "train") weekEnd = Object.assign(s, { fd: 7, x: s.at });   // 日曜の夜の睡眠:同期は次の週の月曜(この週の計算には入れず、判定だけする)
+      if (s.team === "train" && (s.role === "night" || s.score > 0)) trainDays[s.mday % 7] = true;
+    }));
+    events.sort((a, b) => a.fd - b.fd || a.x - b.x || (b.role === "night") - (a.role === "night"));
+    return { ok: !error, error, perDay, days, events, weekEnd, trainDays };
+  };
+
+  // 1週間の計算の刻み(engine の STEP_LIST と同じ形に、刻みの時刻などを足したもの)。js/worker.js が engine の STEP_LIST をこれに差し替える。
+  // engine の buildSteps と同じく、時間帯ごとに0.5時間以下の等しい刻みにする(既定の並びなら buildSteps と同じ刻み)。時間帯 b は編成替え b から次の編成替えまで。
+  // 3つ目の時間帯は、就寝で睡眠に入り、翌日の起床から1回目の編成替えまで続く。月曜の起床から1回目の編成替えまでは、日曜の3つ目の時間帯(週の初めに置く)。
+  // 足した項目:fd(刻みの時刻を数える起床の日)・bs(時間帯の始まり、fd の起床からの時間)・gd(ゲームの1日。曜日ごとの合計に使う)・
+  //   cookAt(料理の時刻、fd の起床から)・cookM(料理の番号 0〜20)・sleepStart(睡眠の最初の刻み)・pb(前の時間帯の番号。なければ -1)
+  PKO.weekStepsOf = function (plan) {
+    const days = plan.days, out = [];
+    let pb = -1;
+    // fd の起床から数えた料理の時刻と番号(その日の3食と、翌日の3食)
+    const mealsOf = fd => {
+      const L = days[fd].mealT.map((t, k) => ({ t, k, m: 3 * fd + k }));
+      if (fd < 6) days[fd + 1].mealT.forEach((t, k) => L.push({ t: days[fd].nextWakeH + t, k, m: 3 * (fd + 1) + k }));
+      return L;
+    };
+    const block = (d, bi, fd, t0, segs) => {
+      const L = mealsOf(fd), bs = t0;
+      let first = true;
+      for (const g of segs) {
+        if (!(g.len > 1e-9)) continue;
+        const n = Math.ceil(g.len / 0.5), dt = g.len / n;
+        for (let s = 0; s < n; s++) {
+          const start = t0 + s * dt, mid = start + dt / 2;
+          const nm = L.find(x => mid < x.t);
+          const meal = nm ? nm.m : (fd + 2 <= 6 ? 3 * (fd + 2) : -1);
+          let cookK = -1, cookAt = null, cookM = -1;
+          for (const x of L) if (x.t >= start - 1e-9 && x.t < start + dt - 1e-9) { cookK = x.k; cookAt = x.t; cookM = x.m; }
+          out.push({ d, bi, dt, sleep: g.sleep, meal, cookK, first, fd, bs, gd: g.gd, cookAt, cookM, sleepStart: g.sleep && s === 0, pb });
+          first = false;
+        }
+        t0 += g.len;
+      }
+      if (!first) pb = d * 3 + bi;
+      return t0;
+    };
+    // 月曜の起床から1回目の編成替えまで(日曜の3つ目の時間帯のチーム)
+    block(6, 2, 0, 0, [{ len: days[0].swapT[0], sleep: false, gd: 0 }]);
+    for (let d = 0; d < 7; d++) {
+      const t = days[d], s = t.swapT;
+      let t0 = s[0];
+      t0 = block(d, 0, d, t0, [{ len: s[1] - s[0], sleep: false, gd: d }]);
+      t0 = block(d, 1, d, t0, [{ len: s[2] - s[1], sleep: false, gd: d }]);
+      const segs = [{ len: t.awake - s[2], sleep: false, gd: d }, { len: t.nextWakeH - t.awake, sleep: true, gd: d }];
+      if (d < 6) segs.push({ len: days[d + 1].swapT[0], sleep: false, gd: d + 1 });
+      block(d, 2, d, t0, segs);
+    }
+    return out;
+  };
+
+  // 前の版の形の睡眠の同期({ night, nap })。x は set(sleepSync を持つ)か条件(nightSync・napSync の項目)。「毎日同じ」の値の確かめと表示に使う。
+  // 返り値 { night, nap } それぞれ { on, at, score(入れた値), eff(計算に使うスコア) }。昼寝(1回目)とその夜の睡眠(2回目)で合計100まで、昼寝18未満は回復しない
   PKO.sleepSyncOf = function (x) {
     x = x || {};
     const s = x.sleepSync || ("nightSyncOn" in x || "napSyncOn" in x ? { night: { on: x.nightSyncOn, at: x.nightSyncAt, score: x.nightSyncScore }, nap: { on: x.napSyncOn, at: x.napSyncAt, score: x.napSyncScore } } : {});
@@ -114,12 +284,11 @@
     night.eff = night.on ? Math.min(night.score, 100 - nap.eff) : 0;
     return { night, nap };
   };
-  // 睡眠の同期の時刻が、起きている間(起床〜就寝)にあるか。だめなら理由の文、よければ ""
+  // 睡眠の同期の時刻が正しいか。だめなら理由の文(曜日ごとなら「X曜:」つき)、よければ ""(料理・就寝などの時刻の誤りは timingOf・weekPlanOf の error)
   PKO.sleepSyncError = function (cond) {
-    const c = PKO.normalizeCond(cond), t = PKO.timingOf(c);
-    if (c.nightSyncOn && !(c.nightSyncAt < t.awake)) return "夜の睡眠の同期は、就寝より前の時刻にしてください";
-    if (c.napSyncOn && !(c.napSyncAt < t.awake)) return "昼寝の同期は、就寝より前の時刻にしてください";
-    return "";
+    const p = PKO.weekPlanOf(cond);
+    const k = p.days.findIndex(t => t.syncError);
+    return k < 0 ? "" : (p.perDay ? `${PKO.DAY_NAMES ? PKO.DAY_NAMES[k] + "曜:" : ""}` : "") + p.days[k].error;
   };
   // 料理の大成功の基本の確率(0〜1)。日曜は元ツールのデータと同じく +20%
   PKO.ccBaseOf = cond => {
@@ -176,8 +345,10 @@
       stockMode: cond.stockMode || "all",
       recipeLvMap,
       teamSize: 5,
-      trainSwapDays: cond.trainSwapDays.slice(), trainSwapSleepScore: cond.trainSwapSleepScore,   // 育成の入れ替え朝(月〜日の真偽。睡眠スコアは計算に使わない)
-      sleepSync: { night: { on: cond.nightSyncOn, at: cond.nightSyncAt, score: cond.nightSyncScore }, nap: { on: cond.napSyncOn, at: cond.napSyncAt, score: cond.napSyncScore } },   // 睡眠の同期(T-013)
+      // 1週間の段取り(T-012:曜日ごとの時刻・編成替え・睡眠の同期と回復するチーム)。js/nito-sim.js が使う
+      plan: PKO.weekPlanOf(cond),
+      // 「毎日同じ」の睡眠の同期(前の版の形。表示と確かめ用)
+      sleepSync: { night: { on: cond.nightSyncOn, at: cond.nightSyncAt, score: cond.nightSyncScore }, nap: { on: cond.napSyncOn, at: cond.napSyncAt, score: cond.napSyncScore } },
       scope: cond.scope || "both",
       ex, effects: list,
       dishMul: prod("dishMult"), potAdd: sum("potAdd"), potMult: prod("potMult"), cookHeal: sum("cookHeal"),

@@ -428,7 +428,7 @@ function testTimes() {
   check("夜の料理が就寝より後はエラー", !PKO.timingOf(Object.assign(PKO.defaultCond(), { bed: "19:30" })).ok);
   check("順番が逆(昼が朝より前)はエラー", !PKO.timingOf(Object.assign(PKO.defaultCond(), { meals: ["12:00", "09:00", "20:00"] })).ok);
   const pd = Object.assign(PKO.defaultCond(), { wake: { mode: "perDay", same: "07:00", days: ["07:00", "07:00", "06:00", "07:00", "07:00", "09:00", "09:00"] } });
-  check("曜日ごとの起床:計算はいちばん多い起床(月曜7:00)、表示は曜日ごと(水曜は6:00起床なので朝ごはんは2時間後)", PKO.repWakeDay(pd.wake) === 0 && PKO.timingOf(pd, 2).mealT[0] === 2);
+  check("曜日ごとの起床:計算も表示も曜日ごとの起床から数える(水曜は6:00起床なので朝ごはんは2時間後)", PKO.timingOf(pd, 2).mealT[0] === 2 && PKO.timingOf(pd, 0).mealT[0] === 1);
   const L = PKO.locateNow(new Date(2026, 11, 1, 14, 30), c);
   const L2 = PKO.locateNow(new Date(2026, 11, 1, 15, 30), c);
   check("「今」の判定も時刻に合わせる(区切り15:00、14:30は朝〜昼で次は夜ごはん、15:30は昼〜夜)", L.b === 0 && L.nextMeal === 5 && L2.b === 1);
@@ -468,7 +468,7 @@ async function testBothBaseline(box, patterns) {
   const imp = PKO.importText([], JSON.stringify(box), pokemonDB);
   const p = patterns[0];
   try {
-    for (const [lab, extra] of [["チェックなし", {}], ["火曜にチェック", { trainSwapDays: [false, true, false, false, false, false, false] }]]) {
+    for (const [lab, extra] of [["チェックなし", {}], ["前の版の火曜の入れ替え朝(月曜の夜を育成チームで同期)", { trainSwapDays: [false, true, false, false, false, false, false] }]]) {
       const cond = Object.assign({}, PKO.defaultCond(), { effort: "fast", scope: "both" }, extra);
       const r = await runWorker({ candidates: imp.box, cond, recipeLv: p.recipeLv, stock: p.stock });
       const f = r.fixedTotals || {}, hi = Math.max(f.core, f.all);
@@ -480,39 +480,42 @@ async function testBothBaseline(box, patterns) {
   } catch (err) { check("実行", false, err.message); }
 }
 
-// 3e. 育成の入れ替え朝(js/nito-sim.js の ★D、js/train-swap.js)
+// 3e. 育成チームでの同期(T-012。js/nito-sim.js の ★D、js/train-swap.js。T-001 の「育成の入れ替え朝」を置き換えた)
 async function testTrainSwap(box, patterns) {
-  section("3e. 育成の入れ替え朝(チェックした朝に、睡眠チームの全員が朝ごはんとスキルの後で元気100以上)");
+  section("3e. 育成チームでの同期(同期の直前に、寝ていたチームの全員が朝ごはんとためたスキルの後で元気100以上。寝ていたチームは回復しない)");
   if (document.getElementById("skipOracle").checked) { log("skip", "飛ばしました"); return; }
   const imp = PKO.importText([], JSON.stringify(box), pokemonDB);
   const p = patterns[0], base = Object.assign({}, p.cond, { effort: "fast" });
-  const days = s => s.split("").map(c => c === "1");
   const go = (cond, cands, extra) => runWorker(Object.assign({ candidates: cands || imp.box, cond, recipeLv: p.recipeLv, stock: p.stock }, extra || {}));
-  const nightOf = d => d === 0 ? 20 : (d - 1) * 3 + 2;
+  const sorted = a => a.slice().sort((x, y) => x - y);
+  // 本人の使い方:起床6:30 → 6:50 朝ごはん → 7:00 育成チームに替えて同期(翌日の起床から0.5時間)・日中のチームへ(編成替え1回目 7:00)
+  const flow = { wake: { mode: "same", same: "06:30", days: [] }, meals: ["06:50", "13:00", "19:00"], swaps: ["07:00", "14:45", "22:30"], bed: "22:30", nightSyncAt: 0.5 };
   try {
-    // ① チェックなし:使わなくなった trainSwapSleepScore(T-013 で夜の睡眠のスコアにまとめた)を変えても結果は同じで、trainSwap は null
+    // ① 育成チームの同期がない:使わなくなった trainSwapSleepScore を変えても同じで、trainSwap は null
     const r0 = await go(base), r0b = await go(Object.assign({}, base, { trainSwapSleepScore: 40 }));
-    check(`チェックなし:trainSwapSleepScore 100 と 40 で同じ結果・見込みなし(週間 ${Math.round(r0.total).toLocaleString()})`, r0.total === r0b.total && deepEq(r0.sched, r0b.sched) && r0.trainSwap === null && r0b.trainSwap === null && !r0.warnings.some(w => w.includes("育成の入れ替え朝")));
-    // ② box-a(サーナイト・プクリン=げんきオール、カイリュー・バンギラス=げんきチャージ)で火・木をチェック:夜の睡眠のスコア100と70
-    for (const sc of [100, 70]) {
-      const r = await go(Object.assign({}, base, { trainSwapDays: days("0101000"), nightSyncScore: sc }));
-      const rn0 = sc === 100 ? r0 : await go(Object.assign({}, base, { nightSyncScore: sc }));   // 同じスコアのチェックなし
-      const ts = r.trainSwap || [];
-      const okShape = ts.length === 2 && ts.map(t => t.day).join() === "1,3" && ts.every(t => t.score === sc && t.members.length === 5 && deepEq(t.members.map(m => m.i).sort(), r.sched[nightOf(t.day)].slice().sort()));
-      const okAll = ts.every(t => t.ok && t.members.every(m => m.ok && m.genki >= 100));
-      const heal = ts.every(t => t.members.some(m => m.heal > 0));
-      check(`火・木 睡眠スコア${sc}:2つの朝とも睡眠チーム5匹全員が100以上(${ts.map(t => PKO.DAY_NAMES[t.day] + " " + t.members.map(m => Math.floor(m.genki)).join("/")).join("、")}、週間 ${Math.round(r.total).toLocaleString()} / チェックなし比 ${((r.total / r0.total - 1) * 100).toFixed(1)}%)`,
-        okShape && okAll && heal && Number.isFinite(r.total) && r.total > 0, JSON.stringify(ts.map(t => ({ day: t.day, m: t.members.map(m => [r.pokes[m.i].label, Math.round(m.genki), Math.round(m.heal)]) }))));
-      // 「5体固定の最良」は減点なしで探すので、チェックなしと同じ5体(比べる元の値が、入れ替え朝の条件で下がらない)
-      check(`火・木 睡眠スコア${sc}:5体固定の最良はチェックなしと同じ5体(固定最良 ${Math.round(r.baseTotal).toLocaleString()} / チェックなし ${Math.round(rn0.baseTotal).toLocaleString()})`, deepEq(r.baselineSched.slice().sort(), rn0.baselineSched.slice().sort()) && r.baseTotal > rn0.baseTotal * 0.97);
-    }
-    // ③ 月曜をチェック:日曜の夜の睡眠チームで判定(次の週の月曜の朝)
-    const rm = await go(Object.assign({}, base, { trainSwapDays: days("1000000") }));
-    check("月曜をチェック:日曜の夜の睡眠チーム5匹で判定し、全員100以上", (rm.trainSwap || []).length === 1 && rm.trainSwap[0].day === 0 && deepEq(rm.trainSwap[0].members.map(m => m.i).sort(), rm.sched[20].slice().sort()) && rm.trainSwap[0].ok);
-    // ④ ヒーラーのいない候補:満たせず、注意が出る(エラーにはならない)
+    check(`育成チームの同期なし:trainSwapSleepScore 100 と 40 で同じ結果・見込みなし(週間 ${Math.round(r0.total).toLocaleString()})`, r0.total === r0b.total && deepEq(r0.sched, r0b.sched) && r0.trainSwap === null && r0b.trainSwap === null && !r0.warnings.some(w => w.includes("育成")));
+    // ② 毎日同じで、夜の睡眠を育成チームで同期:火〜日と次の週の月曜の7回。判定するのは寝ていたチーム、その同期では寝ていたチームは回復しない
+    const rs = await go(Object.assign({}, base, flow)), r = await go(Object.assign({}, base, flow, { nightSyncTeam: "train" }));
+    const ts = r.trainSwap || [], L = (r.syncLog || []).filter(x => x.night);
+    const okShape = ts.length === 7 && ts.map(t => t.mday).join() === "1,2,3,4,5,6,7" && ts.every(t => t.role === "night" && t.clock === 7 * 60 && t.members.length === 5 && deepEq(sorted(t.members.map(m => m.i)), sorted(r.sched[(t.mday - 1) * 3 + 2])));
+    const okAll = ts.every(t => t.ok && t.members.every(m => m.ok && m.genki >= 100 && m.meal != null && m.wake != null));
+    const noWake = L.length === 6 && L.every(x => x.train && x.up.every(([i, a, b]) => !x.team.includes(i) || b === a || (a < 100 && b <= 100)));
+    check(`毎日同じ・夜の睡眠を育成チームで同期(7:00):7回とも寝ていたチーム5匹が100以上、寝ていたチームは睡眠の回復なし(${ts.slice(0, 2).map(t => PKO.DAY_NAMES[t.mday % 7] + " " + t.members.map(m => Math.floor(m.genki)).join("/")).join("、")}、週間 ${Math.round(r.total).toLocaleString()} / 寝ていたチームで同期 ${Math.round(rs.total).toLocaleString()})`,
+      okShape && okAll && noWake && rs.trainSwap === null && r.total < rs.total && r.warnings.some(w => w.includes("点とみなして")), JSON.stringify(ts.slice(0, 2)));
+    // 「5体固定の最良」は減点なしで探す(育成チームの同期では寝ていたチームが回復しないので、固定最良の値そのものは寝ていたチームで同期するときより下がる)
+    check(`5体固定比:固定最良は減点なし・判定なしの値(育成チームの同期では寝ていたチームが回復しないので下がる。判定を満たす最適化の結果より高いこともある)(週間 ${Math.round(r.total).toLocaleString()} / 固定最良 ${Math.round(r.baseTotal).toLocaleString()}、寝ていたチームで同期するときの固定最良 ${Math.round(rs.baseTotal).toLocaleString()})`, Number.isFinite(r.baseTotal) && r.baseTotal > 0 && r.baseTotal < rs.baseTotal && Math.abs(r.gain - (r.total / r.baseTotal - 1) * 100) < 1e-9);
+    // ③ 前の版の保存データ(火曜の朝にチェック)は、月曜の夜の睡眠を育成チームで同期する「曜日ごと」に読み替える
+    const rm = await go(Object.assign({}, base, { trainSwapDays: [false, true, false, false, false, false, false] }));
+    check("前の版の「火曜の朝」:月曜の夜の睡眠(火曜の朝に同期)を育成チームで判定する1回だけ", (rm.trainSwap || []).length === 1 && rm.trainSwap[0].day === 0 && rm.trainSwap[0].mday === 1 && deepEq(sorted(rm.trainSwap[0].members.map(m => m.i)), sorted(rm.sched[2])) && rm.condSnapshot.wake.mode === "perDay");
+    // ④ 日曜の夜の睡眠(同期は次の週の月曜):日曜の夜の睡眠チームで、判定だけする
+    const sun = PKO.normalizeCond(Object.assign({}, base, flow)); sun.wake.mode = "perDay"; sun.dayTimes = sun.dayTimes.map(() => PKO.sameDayOf(sun)); sun.dayTimes[6].sync[0].team = "train";
+    const rw = await go(sun);
+    check("日曜の夜の睡眠を育成チームで同期:次の週の月曜として、日曜の夜の睡眠チームで判定だけする", (rw.trainSwap || []).length === 1 && rw.trainSwap[0].mday === 7 && deepEq(sorted(rw.trainSwap[0].members.map(m => m.i)), sorted(rw.sched[20])) && (rw.syncLog || []).every(x => !x.train));
+    // ⑤ ヒーラーのいない候補:満たせず、注意が出る(エラーにはならない)
     const noHeal = imp.box.filter(x => !["サーナイト", "プクリン", "カイリュー", "バンギラス"].includes(x.p));
-    const rn = await go(Object.assign({}, base, { trainSwapDays: days("0100000") }), noHeal);
-    check("ヒーラーのいない候補で火をチェック:満たせない朝の注意が出る(元気の回復スキルがないと、朝ごはんの後は100に届かない)", rn.trainSwap && rn.trainSwap[0].ok === false && rn.warnings.some(w => w.includes("火曜の朝は")), rn.warnings.join(String.fromCharCode(10)));
+    const tue = PKO.normalizeCond(Object.assign({}, base)); tue.wake.mode = "perDay"; tue.dayTimes = tue.dayTimes.map(() => PKO.sameDayOf(tue)); tue.dayTimes[0].sync[0].team = "train";
+    const rn = await go(tue, noHeal);
+    check("ヒーラーのいない候補で、月曜の夜を育成チームで同期(火 7:00):満たせない注意が出る", rn.trainSwap && rn.trainSwap[0].ok === false && rn.warnings.some(w => w.includes("育成チームでの同期:火曜 7:00")), rn.warnings.join(String.fromCharCode(10)));
   } catch (err) { check("実行", false, err.message); }
 }
 
@@ -574,14 +577,74 @@ async function testSleepSync(box, patterns) {
     let msg = "";
     try { await go({ bed: "23:00", nightSyncAt: 16 }); } catch (err) { msg = err.message; }
     check("同期の時刻が就寝より後の条件は、計算せずに理由を返す", msg.includes("就寝より前"), msg);
-    // ⑧ 入れ替え朝:チェックした朝は、夜の睡眠を起床と同時に同期する。その朝の睡眠スコアは夜の睡眠のスコア。夜の睡眠を外すと回復なしで判定
-    const s1 = await go({ trainSwapDays: days("0100000"), nightSyncAt: 3 });
-    const tue = s1.syncLog.find(x => x.d === 1), others = s1.syncLog.filter(x => x.d !== 1);
-    check(`入れ替え朝(火)+夜の睡眠を3時間後:火曜だけ起床と同時に前の夜の睡眠チーム、ほかの日は3時間後・注意が出る(${fmt(s1.syncLog.slice(0, 3))})`,
-      tue && tue.t === 0 && deepEq(tue.team, s1.sched[2]) && others.length === 5 && others.every(x => x.t >= 3 - 1e-9 && deepEq(x.team, s1.sched[x.d * 3])) && s1.trainSwap[0].score === 100 && s1.warnings.some(w => w.includes("起床と同時に同期したとして")));
-    const s2 = await go({ trainSwapDays: days("0100000"), nightSyncScore: 70 }), s3 = await go({ trainSwapDays: days("0100000"), nightSyncOn: false });
-    check(`入れ替え朝(火):夜の睡眠のスコア70がその朝のスコアになる / 夜の睡眠を外すと、起きる前と同じ元気で判定(${s3.trainSwap[0].members.map(m => Math.floor(m.wake)).join("/")})`,
-      s2.trainSwap[0].score === 70 && s3.trainSwap[0].score === 0 && s3.trainSwap[0].members.every(m => m.wake === m.night) && s3.warnings.some(w => w.includes("回復なしで判定")));
+  } catch (err) { check("実行", false, err.message); }
+}
+
+// 3h. 曜日ごとの段取り(T-012。js/settings.js の PKO.weekPlanOf・weekStepsOf、計算は js/nito-sim.js の ★E・★F)
+async function testWeekPlan(box, patterns) {
+  section("3h. 曜日ごとの段取り(時刻・編成替え・同期1回目/2回目・回復するチーム)");
+  const dc = PKO.defaultCond();
+  const perDayOf = c => { const x = PKO.normalizeCond(c); x.wake.mode = "perDay"; x.dayTimes = x.dayTimes.map(() => PKO.sameDayOf(x)); x.wake.days = x.wake.days.map(() => x.wake.same); return x; };
+  // 設定:既定は編成替えが「起床・中間・就寝」(null)。同じ時刻を入れても null にそろえる
+  const p0 = PKO.weekPlanOf(dc), st0 = PKO.weekStepsOf(p0);
+  check("既定:7日とも同じ・夜の睡眠の同期は火〜日の朝の6回(日曜の夜は次の週)・編成替えは既定の並び",
+    p0.ok && !p0.perDay && p0.events.length === 6 && p0.events.every((e, k) => e.role === "night" && e.fd === k + 1 && e.x === 0 && e.score === 100 && e.team === "sleep") && p0.days.every(t => t.swapAuto && deepEq(t.swapT, [0, 7.75, 15.5])) && PKO.normalizeCond({ swaps: ["07:00", "14:45", "22:30"] }).swaps === null && deepEq(PKO.normalizeCond({ swaps: ["07:00", "15:00", "22:30"] }).swaps, ["07:00", "15:00", "22:30"]));
+  // 既定の並びなら engine の buildSteps と同じ刻み(ブラウザでは engine を読み込んでいるので、その場で比べる)
+  if (typeof buildSteps === "function") {
+    const keep = SIM_BLOCKS.map(b => b.len), keepM = MEAL_T.slice();
+    buildSteps();
+    const keys = ["d", "bi", "dt", "sleep", "meal", "cookK", "first"];
+    check(`既定の刻み:engine の buildSteps と同じ(${st0.length}刻み)`, st0.length === STEP_LIST.length && STEP_LIST.every((x, i) => keys.every(k => x[k] === st0[i][k])));
+    SIM_BLOCKS.forEach((b, i) => { b.len = keep[i]; }); keepM.forEach((v, k) => { MEAL_T[k] = v; });
+  }
+  check("刻みの合計は1週間(168時間)", Math.abs(st0.reduce((a, x) => a + x.dt, 0) - 168) < 1e-9);
+  // 2回測る日:昼寝(1回目)30 → 夜の睡眠(2回目)は70まで。昼寝は同じ日、夜の睡眠は翌日に同期
+  const nap = PKO.weekPlanOf(Object.assign({}, dc, { napSyncOn: true, napSyncAt: 8, napSyncScore: 30 })), d1 = nap.days[1];
+  check("2回測る日:同期1回目=昼寝(その日の15:00)30、同期2回目=夜の睡眠(翌7:00)70",
+    d1.syncs.length === 2 && d1.syncs[0].role === "nap" && d1.syncs[0].no === 1 && d1.syncs[0].score === 30 && d1.syncs[0].clock === 15 * 60 && d1.syncs[0].mday === 1 && d1.syncs[1].role === "night" && d1.syncs[1].no === 2 && d1.syncs[1].score === 70 && d1.syncs[1].mday === 2);
+  // 時刻の確かめ
+  const bad = [
+    ["編成替えが逆", Object.assign({}, dc, { swaps: ["07:00", "16:00", "15:00"] }), "編成替え"],
+    ["編成替えが就寝より後", Object.assign({}, dc, { swaps: ["07:00", "14:00", "23:00"] }), "編成替え"],
+    ["夜の睡眠の同期が翌日の就寝より後", Object.assign({}, dc, { nightSyncAt: 16 }), "就寝より前"]
+  ];
+  const sh = perDayOf(dc); sh.dayTimes[1].bed = "03:30"; sh.dayTimes[2].wake = "05:00"; sh.wake.days[2] = "05:00";
+  bad.push(["曜日ごと:火曜の就寝3:30・水曜の起床5:00(睡眠1.5時間)", sh, "火曜:就寝から翌日の起床までを2時間以上"]);
+  check("時刻の誤りは計算せずに理由を返す(" + bad.map(b => b[0]).join("・") + ")", bad.every(([, c, w]) => { const x = PKO.weekPlanOf(c); return !x.ok && x.error.includes(w); }), bad.map(([n, c]) => n + ":" + PKO.weekPlanOf(c).error).join(" / "));
+  // 前の版の保存データの読み替え
+  const m1 = PKO.normalizeCond({ trainSwapDays: [false, true, false, false, false, false, false] }), m7 = PKO.normalizeCond({ trainSwapDays: [true, true, true, true, true, true, true] });
+  const lp = PKO.normalizeCond({ wake: { mode: "perDay", same: "07:00", days: ["07:00", "07:00", "07:00", "07:00", "07:00", "09:00", "09:00"] }, meals: ["08:00", "14:00", "20:00"], bed: "22:30" });
+  check("読み替え:入れ替え朝の火曜 → 曜日ごと・月曜の夜を育成チーム / 7日とも → 毎日同じのまま育成チーム / 曜日ごとの起床 → 料理・就寝を起床に合わせてずらす(土曜は9:00起床で10:00・16:00・22:00、就寝0:30)",
+    m1.wake.mode === "perDay" && m1.dayTimes.map(d => d.sync[0].team).join() === "train,sleep,sleep,sleep,sleep,sleep,sleep" && m1.trainSwapDays.every(v => v === false) &&
+    m7.wake.mode === "same" && m7.nightSyncTeam === "train" && deepEq(lp.dayTimes[5].meals, ["10:00", "16:00", "22:00"]) && lp.dayTimes[5].bed === "00:30" && deepEq(lp.dayTimes[0].meals, ["08:00", "14:00", "20:00"]) && PKO.weekPlanOf(lp).ok);
+  // 起床より後に1回目の編成替えがある日:それまでは前の日の3つ目の時間帯(寝ていたチーム)。朝ごはん・同期もそこに入る
+  const late = perDayOf(dc); late.dayTimes[1].swaps = ["07:30", "14:45", "22:30"]; late.dayTimes[1].meals = ["07:20", "14:00", "20:00"];
+  const lp2 = PKO.weekPlanOf(late), ls = PKO.weekStepsOf(lp2), ev = lp2.events.find(e => e.day === 0);
+  const pre = ls.filter(x => x.fd === 0 && x.gd === 1);
+  check("火曜の1回目の編成替えが7:30(起床7:00):7:00〜7:30 は月曜の3つ目の時間帯のまま、朝ごはん(7:20)もそこ、月曜の夜の睡眠の同期(火 7:00)もそこに入る",
+    lp2.ok && pre.length === 1 && pre[0].d === 0 && pre[0].bi === 2 && pre[0].cookM === 3 && Math.abs(pre[0].cookAt - 24 - 1 / 3) < 1e-9 && ev && ev.fd === 0 && ev.x === 24 && Math.abs(ls.reduce((a, x) => a + x.dt, 0) - 168) < 1e-9);
+  if (document.getElementById("skipOracle").checked) { log("skip", "1週間の計算は飛ばしました"); return; }
+  const imp = PKO.importText([], JSON.stringify(box), pokemonDB);
+  const p = patterns[0];
+  const go = cond => runWorker({ candidates: imp.box, cond: Object.assign({ effort: "fast" }, cond), recipeLv: p.recipeLv, stock: p.stock });
+  const key = r => JSON.stringify([r.total, r.sched, r.meals.map(m => m.energy), r.dayTot, r.syncLog]);
+  try {
+    // 「曜日ごと」で7日とも「毎日同じ」と同じなら、結果も同じ
+    const same = PKO.normalizeCond(Object.assign({}, p.cond, { napSyncOn: true, napSyncScore: 30, bed: "23:00", nightSyncAt: 1 }));
+    const ra = await go(same), rb = await go(perDayOf(same));
+    check(`曜日ごと(7日とも同じ時刻)と毎日同じは同じ結果(週間 ${Math.round(ra.total).toLocaleString()})`, key(ra) === key(rb));
+    // 曜日ごとの例:火曜の夜を育成チーム(水 7:00)、木曜は昼寝30(15:00)+夜の睡眠70、土曜は起床9:00・就寝0:30
+    const c = perDayOf(p.cond);
+    c.dayTimes[1].sync[0].team = "train";
+    c.dayTimes[3].sync[1] = { on: true, at: 8, score: 30, team: "sleep" }; c.dayTimes[3].sync[0].score = 70;
+    c.dayTimes[5] = { wake: "09:00", meals: ["10:00", "15:00", "20:00"], swaps: null, bed: "00:30", sync: [{ on: true, at: 0, score: 100, team: "sleep" }, { on: false, at: 6, score: 30, team: "sleep" }] }; c.wake.days[5] = "09:00";
+    const r = await go(c), L = r.syncLog || [];
+    const thu = L.filter(x => x.day === 3), tr = r.trainSwap || [];
+    check(`曜日ごとの例:同期は7回(木曜は昼寝1回目30・夜の睡眠2回目70)、水 7:00 は育成チーム(${L.map(x => PKO.DAY_NAMES[x.d] + (x.night ? "夜" : "昼") + x.no + ":" + x.score + (x.train ? "育" : "")).join(" ")}、週間 ${Math.round(r.total).toLocaleString()})`,
+      L.length === 7 && thu.length === 2 && thu[0].night === false && thu[0].no === 1 && thu[0].score === 30 && thu[1].night && thu[1].no === 2 && thu[1].score === 70 && tr.length === 1 && tr[0].mday === 2 && deepEq(tr[0].members.map(m => m.i).sort((a, b) => a - b), r.sched[5].slice().sort((a, b) => a - b)) && L.filter(x => x.train).length === 1);
+    // 土曜は起床9:00・就寝0:30(起きている15.5時間):金曜の夜の睡眠の同期は土 9:00(土曜の起床と同時)
+    const fri = L.find(x => x.day === 4);
+    check("土曜の起床9:00:金曜の夜の睡眠の同期は、土曜の起床と同時(土曜の刻みの始まり)", fri && fri.d === 5 && fri.t === 0 && fri.night);
   } catch (err) { check("実行", false, err.message); }
 }
 
@@ -596,6 +659,31 @@ async function ocrSamples() {
     if (t.nature) { const e = PKO.NATURE_EFFECT[t.nature] || []; t.effUp = e[0] || null; t.effDown = e[1] || null; }
     return { file: f, truth: t, jpg: /\.jpe?g$/i.test(f) };
   });
+}
+
+// 3i. げんき回復スキルの性格の補正(T-016、js/nito-prep.js の scaleRecovery):攻略Wiki に合わせる
+function testNatureHeal() {
+  section("3i. げんき回復スキルの性格の補正(げんきオール・エールは受け取る子、きのみジュースは↑だけ、つきのひかりは使った子)");
+  const set = PKO.buildSettings(PKO.defaultCond(), {}, {}, { TYPE_NAMES, ING_NAMES });
+  const mk = (name, nature) => { const nn = PKO.natureToNuNd(nature); return prepCandidate(PKO.sanitizeEntry({ p: name, lv: 60, sl: 3, pat: "aaa", nu: nn.nu, nd: nn.nd, nature, subs: Array(5).fill("その他") }), set); };
+  const juice = mk("ツボツボ", "がんばりや"), all = mk("プクリン", "がんばりや");
+  check("性格の補正の値:ずぶとい 1.2・せっかち 0.88・がんばりや 1", mk("プクリン", "ずぶとい").erf === 1.2 && mk("プクリン", "せっかち").erf === 0.88 && all.erf === 1);
+  check("きのみジュース(ツボツボ)だけに「↑だけ」の印が付く", juice.erfUpOnly === true && all.erfUpOnly === false);
+  // 受け取る子:使う子(補正なし)・↑・↓・補正なし。1回 18 を受けたときの増え方
+  const heal = (user, val) => {
+    const C = [user, { erf: 1.2 }, { erf: 0.88 }, { erf: 1 }], T = [0, 1, 2, 3], X = { add: [0, 0, 0, 0], skillE: 0 };
+    applySkill(Object.assign({}, user, { val }), 1, 0, T, C, { meal: -1 }, set, X);
+    return X.add.map(v => Math.round(v * 1000) / 1000);
+  };
+  const near = (a, b) => a.length === b.length && a.every((v, k) => Math.abs(v - b[k]) < 1e-6);
+  const ra = heal(all, 18), rj = heal(juice, 18);
+  check("げんきオールS 18:↑ 21.6・↓ 15.84・補正なし 18(受け取る子の補正を1回)", near(ra, [18, 21.6, 15.84, 18]), JSON.stringify(ra));
+  check("きのみジュース 18:↑ 21.6・↓ 18(↓はかけない)・補正なし 18(例:せっかちのカイリューが受けると 18)", near(rj, [18, 21.6, 18, 18]), JSON.stringify(rj));
+  // つきのひかり:自分に val、ほかの3匹に 0.5×val÷3 ずつ。補正は使った子のもの(受け取る子の性格は見ない)
+  const rmDown = heal(mk("ブラッキー", "せっかち"), 12), rmUp = heal(mk("ブラッキー", "ずぶとい"), 12), rmN = heal(mk("ブラッキー", "がんばりや"), 12);
+  check("つきのひかり 12(使った子が↓):自分 10.56、ほかは受け取る子の性格によらず 2×0.88=1.76", near(rmDown, [10.56, 1.76, 1.76, 1.76]), JSON.stringify(rmDown));
+  check("つきのひかり 12(使った子が↑):自分 14.4、ほかは 2×1.2=2.4", near(rmUp, [14.4, 2.4, 2.4, 2.4]), JSON.stringify(rmUp));
+  check("つきのひかり 12(使った子が補正なし):受け取る子が↑・↓でも、自分 12・ほかは 2", near(rmN, [12, 2, 2, 2]), JSON.stringify(rmN));
 }
 
 async function testOcrLocate(samples) {
@@ -701,6 +789,7 @@ async function main() {
     testRecipeAvg();
     testLocate();
     testTimes();
+    testNatureHeal();
     const samples = await ocrSamples();
     await testOcrLocate(samples);
     testOcrDraft();
@@ -713,6 +802,7 @@ async function main() {
     await testTrainSwap(box, patterns);
     await testBothBaseline(box, patterns);
     await testSleepSync(box, patterns);
+    await testWeekPlan(box, patterns);
   } catch (err) { fail++; log("ng", "テストの途中で止まりました:" + err.message, err.stack); }
   const s = document.getElementById("summary");
   s.textContent = `成功 ${pass} ・ 失敗 ${fail}`;

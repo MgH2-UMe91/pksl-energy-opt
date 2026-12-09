@@ -5,7 +5,7 @@
  *  ・それ以外(tests/ など)は保存しない
  * 版を上げるときは VERSION を変える(古い保存は消える。読み取りの部品は OCR_VERSION を変えたときだけ消す) */
 "use strict";
-const VERSION = "pkopt-shell-2026-12-08a";
+const VERSION = "pkopt-shell-2026-12-08b";
 const OCR_VERSION = "pkopt-ocr-2026-12-02e";
 // vendor/yumekui/ は BOX の表示 v2 の部品(ポケスリUIカタログ v1 の写し。約220KB)。テストが JSON として読むので、配列の中にコメントを書かない
 const SHELL = [
@@ -14,7 +14,7 @@ const SHELL = [
   "js/defs.js", "js/settings.js", "js/store.js", "js/candidates.js", "js/convert.js", "js/runner.js", "js/actual.js", "js/worker.js", "js/app.js",
   "js/ui/box.js", "js/ui/box-v2.js", "js/ui/menu.js", "js/ui/ocr.js", "js/ui/conditions.js", "js/ui/recipes.js", "js/ui/result.js", "js/ui/scan.js",
   "engine/calc.js", "engine/optimizer-core.js", "engine/pokemon_data.json", "engine/energy_data.json",
-  "icons/icon.svg", "icons/icon-32.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png",
+  "icons/icon.svg", "icons/icon-32.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png", "icons/cc-pot.png", "icons/pot-fire.png",
   "vendor/yumekui/THIRD-PARTY-LICENSES.txt", "vendor/yumekui/v1/yumekui.js",
   "vendor/yumekui/v1/css/base.css", "vendor/yumekui/v1/css/buttons.css", "vendor/yumekui/v1/css/overlay.css", "vendor/yumekui/v1/css/tabs.css",
   "vendor/yumekui/v1/css/form.css", "vendor/yumekui/v1/css/pokemon.css", "vendor/yumekui/v1/css/box.css",
