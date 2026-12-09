@@ -134,7 +134,7 @@
       const sum = low ? `<span class="train-flag">${low}匹が100未満</span>` : '<span class="pill pill-gain">全員100以上</span>';
       return `<div class="train-day"><div class="train-dayhead"><span class="day-chip d${md}">${dn}</span><b>${title}</b>${sum}</div><p class="note">${sub}</p><ul class="train-list">${items}</ul>${t.ok ? "" : `<p class="note">100に足りない分の合計:${v(t.short)}</p>`}</div>`;
     }).join("");
-    return `<div class="panel train-card">${head}<p class="note">育成チームに替えて同期する直前に場にいるチーム(ふつうは寝ていたチーム)5匹の、朝ごはんとためたスキルの後の元気の見込みです。この同期では、寝ていたチームは回復しません。</p>${rows}</div>`;
+    return `<div class="panel train-card">${head}<p class="note">育成チームに替えて同期する直前に場にいるチーム(ふつうは夜の編成)5匹の、朝ごはんとためたスキルの後の元気の見込みです。この同期では、夜の編成は回復しません。</p>${rows}</div>`;
   }
 
   function nowCard(r, loc) {

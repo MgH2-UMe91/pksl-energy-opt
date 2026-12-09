@@ -154,8 +154,8 @@
       <h3 class="withinfo">睡眠の同期<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="syncInfo">i</button></h3>
       <div class="infotip hidden" id="syncInfo" role="note">
         <p><b>1回目・2回目</b>:その日に寝始めた順です(ゲームの1日は朝4時区切り。睡眠は寝始めた日に入ります)。夜の睡眠は、翌日の朝などに同期する時刻を入れます。</p>
-        <p><b>寝ていたチーム</b>:同期した時刻の編成が、睡眠スコアの分だけ元気を回復します(性格とげんき回復ボーナスの補正つき)。編成を替える時刻と同じなら、替える前の編成が回復します。</p>
-        <p><b>育成チーム</b>:育成チームに替えて同期します(入れている時間は点とみなします)。寝ていたチームは回復せず、同期の直前(朝ごはんとためたスキルの後)に5匹全員が元気100以上になる編成を探します。</p>
+        <p><b>夜の編成</b>:同期した時刻に場にいる編成(ふつうは夜に置いておいた編成)が、睡眠スコアの分だけ元気を回復します(性格とげんき回復ボーナスの補正つき)。編成を替える時刻と同じなら、替える前の編成が回復します。</p>
+        <p><b>育成チーム</b>:育成チームに替えて同期します(入れている時間は点とみなします)。夜の編成は回復せず、同期の直前(朝ごはんとためたスキルの後)に夜の編成の5匹全員が元気100以上になる編成を探します。</p>
         <p><b>2回目</b>:睡眠スコアは1日の合計100までなので、2回目は「100 − 1回目」までになります。スコア18(1時間30分)未満の昼寝では回復しません。</p>
         <p><b>ボックスの子</b>:同期のたびに睡眠スコアの5%回復します(性格の補正あり、上限100、げんき回復ボーナスは効きません)。</p>
         <p><b>月曜の朝</b>:日曜の夜の睡眠の回復は、週の初めの元気に入っているものとします。</p>
@@ -177,7 +177,7 @@
       <div class="sync-fields${sy.on ? "" : " is-off"}${!night && !sy.on ? " hidden" : ""}">
         <label class="field"><span>同期の時刻${night ? "(翌日)" : ""}</span><input type="time" data-sync-time="${idx}" value="${esc(clock)}"><span class="note" data-sync-round="${idx}">計算では ${night ? "翌 " : ""}${esc(hm(PKO.clockMin(clock)))} として扱います</span></label>
         <label class="field"><span>睡眠スコア</span><input type="number" data-sync-score="${idx}" value="${esc(sy.score)}" min="0" max="100" step="1" inputmode="numeric"></label>
-        <label class="field sync-team"><span>回復するチーム</span><select data-sync-team="${idx}">${opt("sleep", "寝ていたチーム", sy.team)}${opt("train", "育成チーム(寝ていたチームは回復なし)", sy.team)}</select></label>
+        <label class="field sync-team"><span>回復するチーム</span><select data-sync-team="${idx}">${opt("sleep", "夜の編成", sy.team)}${opt("train", "育成チーム(夜の編成は回復なし)", sy.team)}</select></label>
         ${!night ? `<p class="note sync-low${sy.score < PKO.NAP_MIN_SCORE ? "" : " hidden"}" data-sync-low>1時間30分未満の睡眠は回復しません</p>` : ""}
       </div></div>`;
   }
@@ -218,7 +218,7 @@
     at(t.awake, 4, "就寝");
     for (const s of t.syncs) {
       const h = s.role === "night" ? t.nextWakeH + s.at : s.at;
-      const team = s.team === "train" ? "育成チームに替えて同期(寝ていたチームは回復なし・直前に元気100以上か判定)" : "寝ていたチームが回復";
+      const team = s.team === "train" ? "育成チームに替えて同期(夜の編成は回復なし・直前に元気100以上か判定)" : "夜の編成が回復";
       at(h, 1, `同期${s.no}回目(${s.role === "night" ? "夜の睡眠" : "昼寝"})`, `スコア${s.score}・${team}`);
     }
     items.sort((a, b) => a.h - b.h || a.k - b.k);
