@@ -150,6 +150,15 @@ function testNitoMatch() {
     ["デデンネ", c => c.kind === "cc" && c.val === N.getSkillValue("Tasty Chance S", 5) / 100], ["ダークライ", c => c.kind === "badDreams" && c.val === Math.ceil(N.getSkillValue("Charge Strength M (Bad Dreams)", 5))],
     ["ラッキー", c => c.kind === "all" && c.val === N.getSkillValue("Energy for Everyone S", 5)], ["ムウマージ", c => c.kind === "advance" && c.val === N.getSkillValue("Cooking Advance S (Mystical Fire)", 5) && c.great === N.getSkillSubValue("Cooking Advance S (Mystical Fire)", 5) / 100 && c.skTab.slice(1).every((t, l) => t.kind === "advance" && t.val === N.getSkillValue("Cooking Advance S (Mystical Fire)", l + 1) && t.great === N.getSkillSubValue("Cooking Advance S (Mystical Fire)", l + 1) / 100)], ["ミミッキュ", c => c.kind === "bb" && c.bbOwn === N.getSkillValue("Berry Burst (Disguise)", 5) && c.bbGreat > 1 && c.bbGreat < 1 + N.disguiseSuccessRate + 1e-9]];
   for (const [nm, f] of chk) { const c = one(nm); check(`スキルの値:${nm}(${c && c.skillType})Lv5`, !!c && f(c), c && JSON.stringify({ kind: c.kind, val: c.val, great: c.great, bbOwn: c.bbOwn, bbGreat: c.bbGreat })); }
+  // ヒスイガーディ・ヒスイウインディ(おてつだいカバーS。T-019):おてつだいサポートSと同じ回数のおてつだいとして計算する(Lv5は5回。メインスキル発動可能ボーナスは入れない)
+  for (const nm of ["ガーディ (ヒスイ)", "ウインディ (ヒスイ)"]) { const c = one(nm); check(`スキルの値:${nm}(${c && c.skillType})Lv5 = おてつだい${N.getSkillValue("Skillful Help S", 5)}回`, !!c && c.kind === "helpSup" && c.val === N.getSkillValue("Skillful Help S", 5) && c.val === 5 && c.skillType === "おてつだいカバーS", c && JSON.stringify({ kind: c.kind, val: c.val })); }
+  const hs = ["ガーディ (ヒスイ)", "ウインディ (ヒスイ)"].map(n => pokemonDB.find(p => p.name === n));
+  check("ヒスイガーディ・ヒスイウインディ:にとよんの値(おてつだい時間 4400・2600、いわタイプ、スキルがとくい、食材 ハーブ・キノコ・ジンジャー)", hs.every(Boolean) && hs[0].helpTime === 4400 && hs[1].helpTime === 2600 && hs.every(p => p.type === "いわ" && p.category === "スキル" && p.ingredientA === "げきからハーブ" && p.ingredientC === "あったかジンジャー"), JSON.stringify(hs));
+  // 名前の書き方(「ガーディ(ヒスイ)」「ガーディ (ヒスイ)」)と、読み取り・BOXの取り込み
+  const hj = JSON.stringify({ app: "pokesleep-ingredient-simulator", version: 1, pokemon: [{ id: "h1", label: "H1", p: "ガーディ(ヒスイ)", lv: 40, pat: "aab", nu: "other", nd: "other", subs: [], sl: 4 }, { id: "h2", label: "H2", p: "ウインディ (ヒスイ)", lv: 50, pat: "aab", nu: "other", nd: "other", subs: [], sl: 5 }] });
+  const hi = PKO.importText([], hj, pokemonDB);
+  check("名前:ヒスイ(かっこの前の空白あり・なし)を、BOXの取り込み・読み取り(OCR_NAME_MAP)・名前の突き合わせのどれでも同じポケモンにする", hi.box.length === 2 && hi.box.every(b => /^(ガーディ|ウインディ) \(ヒスイ\)$/.test(b.p)) && PKO.OCR_NAME_MAP["ガーディ(ヒスイ)"] === "ガーディ (ヒスイ)" && PKO.engineOptions("ウインディ(ヒスイ)", pokemonDB).list[0] === "ウインディ (ヒスイ)" && PKO.findPokemonByName(pokemonDB, "ガーディ(ヒスイ)").name === "ガーディ (ヒスイ)", JSON.stringify(hi.box.map(b => b.p)));
+  check("読み取りのデータ:ヒスイの2匹が、種族・メインスキル(おてつだいカバーS)・進化・四角アイコンにある(ocr/data)", ["ガーディ(ヒスイ)", "ウインディ(ヒスイ)"].every(n => POKEMON.some(p => p.name === n) && MAIN_SKILLS[n] === "おてつだいカバーS" && POKE_ICONS[n]) && EVOLVES_TO["ガーディ(ヒスイ)"].includes("ウインディ(ヒスイ)"));
 }
 
 // 3d. 編成のルール:伝説・幻は1チームに1匹まで(ラティアス+ラティオスだけ2匹まで)

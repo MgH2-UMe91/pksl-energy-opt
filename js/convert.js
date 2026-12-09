@@ -263,7 +263,11 @@
     const out = box.slice();
     let added = 0, dup = 0, unknown = 0, over = 0;
     for (const e of r.entries) {
-      if (db.length && !db.some(p => p.name === e.p)) { unknown++; continue; }
+      if (db.length && !db.some(p => p.name === e.p)) {
+        const f = PKO.findPokemonByName(db, e.p);   // 「ガーディ(ヒスイ)」のように、かっこや空白の書き方だけ違う名前は、データの名前に直す
+        if (!f) { unknown++; continue; }
+        e.p = f.name;
+      }
       if (out.some(x => PKS.sameContent(x, e))) { dup++; continue; }
       if (out.length >= PKO.BOX_MAX) { over++; continue; }
       if (out.some(x => x.id === e.id)) e.id = PKS.newSavedId();

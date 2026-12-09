@@ -55,7 +55,7 @@
   if (PKO.swEnabled) navigator.serviceWorker.register("sw.js").catch(e => console.warn("Service Worker を登録できませんでした", e));
 
   // 読み取りの部品を、通信なしでも使えるように保存する
-  const OCR_CACHE = "pkopt-ocr-2026-12-02e";   // sw.js の OCR_VERSION と同じ名前
+  const OCR_CACHE = "pkopt-ocr-2026-12-09a";   // sw.js の OCR_VERSION と同じ名前
   PKO.ocrCacheStatus = async function () {
     if (!("caches" in window)) return "この端末では保存できません";
     try {
