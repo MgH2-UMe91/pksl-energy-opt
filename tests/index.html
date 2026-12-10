@@ -710,7 +710,7 @@ function testNatureHeal() {
 
 // 3j. 候補の並び順(T-016、js/worker.js の multiOrderGen):並び順を変えて何回か探し、いちばんよい編成を採る
 async function testOrderStable(box, patterns) {
-  section("3j. 候補の並び順を変えても結果がほぼ同じ(並び順を変えて何回か探し、いちばんよい編成を採る)");
+  section("3j. 候補の並び順を変えても結果が同じ(決まった順に並べ直し、きのみ順・レベル順・スキル順で探して、並び順ごとに仕上げる。T-016・T-005)");
   if (document.getElementById("skipOracle").checked) { log("skip", "飛ばしました"); return; }
   const imp = PKO.importText([], JSON.stringify(box), pokemonDB);
   const mix = imp.box.slice();
@@ -721,6 +721,9 @@ async function testOrderStable(box, patterns) {
   const ts = [a, b, c].map(r => r.total), lo = Math.min(...ts), hi = Math.max(...ts);
   check(`${p.name}:同じ入力なら同じ結果(${Math.round(a.total).toLocaleString()})`, a.total === a2.total && deepEq(a.sched, a2.sched));
   check(`${p.name}:入れた順・逆順・混ぜた順の週合計の差が1%以内(${ts.map(t => Math.round(t).toLocaleString()).join(" / ")})`, hi / lo - 1 < 0.01);
+  // T-005:候補を決まった順に並べ直してから探すので、入れた順によらず、まったく同じ編成・同じ週合計になる
+  const idsOf = r => JSON.stringify(r.sched.map(blk => blk.map(i => r.pokes[i].id).sort()));
+  check(`${p.name}:入れた順・逆順・混ぜた順で、まったく同じ編成と週合計(T-005)`, a.total === b.total && a.total === c.total && idsOf(a) === idsOf(b) && idsOf(a) === idsOf(c), ts.join(" / "));
   check(`${p.name}:5体固定の週合計は、最良の編成の週合計以下(どの並び順でも)`, [a, b, c].every(r => r.baseTotal > 0 && r.baseTotal <= r.total * (1 + 1e-9)));
 }
 
@@ -746,7 +749,10 @@ async function testRebuild(box, patterns) {
   const w2 = await rb({ meal: 7, cc: 30, pot: 20 });
   const tk = cond.camp ? 1.5 : 1;
   check(`料理チャンス30%・なべ+20を入れると、水曜の昼ごはんに効く(積み上げ ${(w.meals[7].ccStack * 100).toFixed(1)}% → ${(w2.meals[7].ccStack * 100).toFixed(1)}%・なべ ${w.meals[7].cap} → ${w2.meals[7].cap})`, Math.abs(w2.meals[7].ccStack - w.meals[7].ccStack - 0.3) < 1e-9 && Math.abs(w2.meals[7].cap - w.meals[7].cap - Math.round(20 * tk)) <= 1);
-  check(`料理チャンス・なべの増加で、残りの合計が増える(${Math.round(w.total).toLocaleString()} → ${Math.round(w2.total).toLocaleString()})`, w2.total > w.total);
+  // 別々に探した週合計どうしは探索のぶれで逆になることがあるので、水曜の昼からの編成を同じにして比べる(予定のままの見込みの欄を使う)
+  const wSched = w.sched.map(b => b.map(i => w.pokes[i].id));
+  const w2s = await rb({ meal: 7, cc: 30, pot: 20, planSched: wSched });
+  check(`料理チャンス・なべの増加で、同じ編成の残りの合計が増える(${Math.round(w.total).toLocaleString()} → ${Math.round(w2s.rebuild.planTotal || 0).toLocaleString()})`, w2s.rebuild.planTotal > w.total);
   const w3 = await rb({ meal: 7, cooked: true });
   check("「このごはんはもう作った」:水曜の昼ごはんも作らず、夜ごはんから", w3.rebuild.startMeal === 8 && !w3.meals[7].recipe && !w3.meals[7].cap && w3.meals[8].cap > 0);
 }

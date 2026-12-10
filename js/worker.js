@@ -72,6 +72,8 @@ function run(msg) {
   const C = [], Cid = [];
   const Ckey = [];   // 並び順を決めるための中身の印(番号と更新時刻は入れない。T-016)
   saved.forEach((s, i) => { const c = s && prepCandidate(s, set); if (c) { C.push(c); Cid.push(ids[i]); Ckey.push(candKey(s)); } });
+  // 候補を決まった順(レベルの高い順、同じなら中身の印の順)に並べ直す(T-005)。画面から届いた順によらず、同じ候補なら同じ結果になる
+  if (ORDER_CFG.canon) { const o = canonOrder(C, Ckey), c2 = o.map(i => C[i]), i2 = o.map(i => Cid[i]), k2 = o.map(i => Ckey[i]); C.splice(0, C.length, ...c2); Cid.splice(0, Cid.length, ...i2); Ckey.splice(0, Ckey.length, ...k2); }
   const trainC = [], trainId = [];
   trainIn.forEach(x => { const s = PKS.sanitizeSaved(x), c = s && prepCandidate(s, set); if (c) { trainC.push(c); trainId.push(x.id); } });
   set.trainTeam = trainC.length ? trainC : null;
@@ -129,43 +131,94 @@ function run(msg) {
   finally { PKO.teamRuleOff(false); PKO.trainSwapOff(false); }
 }
 
-// 候補の並び順を変えて何回か探す(T-016)。engine の探索は乱数の種が決まっているので、同じ入力なら同じ結果になるが、
+// 候補の並び順を変えて何回か探す(T-016・T-005)。engine の探索は乱数の種が決まっているので、同じ入力なら同じ結果になるが、
 // 候補の並び順が変わるだけで週合計が数%〜十数%動き、よい編成を取りこぼすことがある。そこで:
 //  ①並び順を何通りか変えて、engine の fullGen と同じ探索(固定の5体 → 時間帯ごとの入れ替え)を、仕上げの手前まで行う。
 //    「両方試す」なら、並び順ごとに主要な役から始める探索と全候補から始める探索の両方を行う
-//  ②できた編成を厳しい評価(strictTotal。engine の bothGen がよいほうを選ぶのと同じ評価)で並べ、上位と、届いた順(1回目)でできた編成に仕上げ(refineGen)をかけて、いちばん高いものを採る
-//    (仕上げは1回で探索全体の6割ほどの時間がかかるので、全部にはかけない)
+//  ②できた編成を厳しい評価(strictTotal。engine の bothGen がよいほうを選ぶのと同じ評価)で並べ、並び順ごとによいほうに仕上げ(refineGen)をかけて、いちばん高いものを採る
 //  ③5体固定の最良(比べる元)は、①でできた固定の5体のうち、結果と同じ評価で週合計がいちばん高いものを採る
-// 並び順:1回目は画面から届いた順(今までの探索と同じ)、2回目は決まった順(canonOrder)、3回目はその逆順、そのあとは固定の種で混ぜた順。
-// 同じ入力なら同じ結果になる。届いた順が変わっても、2回目からは同じなので、結果の差は小さくなる
-// runs:並び順の数、top:届いた順の編成のほかに仕上げをかける上位の数
-const ORDER_PLAN = { fast: { runs: 3, top: 1 }, normal: { runs: 3, top: 1 }, deep: { runs: 3, top: 2 } };
-// 候補が多いと、1回の探索が重くなるうえ、決まった順・逆順を足しても週合計が上がりにくい(100匹で測ると、時間は2.4倍で週合計は同じ)。
-// そこで、候補の数で並び順の数を減らす:60匹まではそのまま、61〜89匹は2通り(届いた順・決まった順)、90匹からは1通り(届いた順だけ。今までの探索と同じ)
+// 並び順(T-005、2026-12-10):候補は run で決まった順(レベルの高い順)に並べ直してある。そのうえで、
+//   きのみ順(1匹だけで1週間動かしたときのきのみのエナジー)・レベル順(決まった順のまま)・スキル順(スキルのエナジーの換算。orderKeys)の順に、runs 通り試す。
+//   届いた順は使わない。同じ候補なら、届いた順によらず同じ結果になる。
+// 仕上げ(refineGen)は、並び順ごとに、2つの探索(主要な役から・全候補から)のよいほうにかけ、いちばん高いものを採る
+//   (前は上位とも届いた順の編成だけにかけていたので、仕上げの前の評価が低かった並び順のよい編成を取りこぼしていた。2026-12-09 の測定)
+// runs:並び順の数
+const ORDER_PLAN = { fast: { runs: 3 }, normal: { runs: 3 }, deep: { runs: 3 } };
+// 候補が多いと、1回の探索が重くなる。候補の数で並び順の数を減らす(ORDER_N:[この数まで, 並び順の数])。それより多ければ1通り(きのみ順)。
+// 2026-12-10 の測定(本人の設定):100匹は、じっくりなら1通りでも3通りと同じ週合計(157秒・447秒)、ふつうは1通りで 6,469,259・2通りで 6,527,703(155秒・296秒)。
+// 54匹は、レベル順がないと固定の5体がよくならない(1通り 5,902,179、3通り 6,397,878)
 const ORDER_N = [[60, 3], [89, 2]];
+// 測る・試す用の切り替え(テストと測定のスクリプトが上書きする)。canon:決まった順に並べ直す、refineAll:並び順ごとに仕上げる、
+// kinds:並び順の種類と順番、old:前の版(届いた順・決まった順・逆順、仕上げは上位 top と届いた順)、orderN:ORDER_N の代わり、restarts(effort):固定の5体を探す回数
+const ORDER_CFG = { canon: true, refineAll: true, kinds: ["berry", "level", "skill"], old: false, top: { fast: 1, normal: 1, deep: 2 } };
 function orderPlanOf(effortName, n, teamSize) {
   const p = ORDER_PLAN[effortName] || ORDER_PLAN.normal;
-  if (n <= (teamSize || TEAM_SIZE)) return { runs: 1, top: 1 };   // 候補が5体以下なら、並び順で結果は変わらない
-  const lim = ORDER_N.find(([max]) => n <= max);
-  return { runs: Math.min(p.runs, lim ? lim[1] : 1), top: p.top };
+  const top = ORDER_CFG.top[effortName] || 1;
+  if (n <= (teamSize || TEAM_SIZE)) return { runs: 1, top };   // 候補が5体以下なら、並び順で結果は変わらない
+  const lim = (ORDER_CFG.orderN || ORDER_N).find(([max]) => n <= max);
+  return { runs: Math.min(p.runs, lim ? lim[1] : 1), top };
 }
 // 決まった順:レベルの高い順、同じなら中身の印の順。画面から届いた並び順によらず、同じ候補なら同じ順になる
 function candKey(s) { const o = Object.assign({}, s); delete o.id; delete o.updatedAt; delete o.createdAt; delete o.pin; return JSON.stringify(o); }
 function canonOrder(C, Ckey) {
   return C.map((_, i) => i).sort((a, b) => (C[b].level - C[a].level) || (Ckey[a] < Ckey[b] ? -1 : Ckey[a] > Ckey[b] ? 1 : a - b));
 }
-function orderPerms(base, runs) {
+// 前の版の並び順(届いた順・決まった順・逆順・固定の種で混ぜた順)。ORDER_CFG.old のときだけ使う(比べる用)
+function orderPermsOld(base, runs) {
   const n = base.length, perms = [], seen = new Set();
   const add = p => { const k = p.join(","); if (!seen.has(k)) { seen.add(k); perms.push(p); } };
-  add(Array.from({ length: n }, (_, i) => i));   // 画面から届いた順(今までの探索と同じ。今までより下がらないように残す)
-  add(base.slice());   // 決まった順
-  add(base.slice().reverse());   // その逆順
-  for (let k = 2; perms.length < runs && k < runs + 20; k++) {   // 固定の種で混ぜた順
+  add(Array.from({ length: n }, (_, i) => i));
+  add(base.slice());
+  add(base.slice().reverse());
+  for (let k = 2; perms.length < runs && k < runs + 20; k++) {
     const rnd = makeRng(20261110 + k), a = base.slice();
     for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
     add(a);
   }
   return perms.slice(0, runs);
+}
+// 並び順の物差し(T-005)。どれも C の番号ごとの値(大きいほど先)
+//   berry:その子だけで1週間(21の時間帯ずっと)動かしたときのきのみのエナジー
+//   skill:その子だけで動かしたときの、スキルのエナジー + スキルで増えた食材 × 食材の基礎エナジー
+//         + 料理チャンスの積み上げ × (大成功の倍率 − 1) × そのごはんで作れるいちばん高い料理のエナジーの目安(レシピLvとフィールドボーナス込み、食材の数は見ない)。
+//         チームに効くスキル(げんきオール・エール・いやしのはどう・おてつだいブースト/サポート・きのみバースト・りゅうせいぐん・料理パワーアップ・コピー)は、
+//         1匹では見えないので、きのみ順の上位4匹(自分を除く)と組ませた5体固定の週合計の、スキルあり・なしの差にする
+const TEAM_SKILLS = new Set(["all", "cheer", "heal2", "boost", "helpSup", "bb", "bbGroup", "pot", "copy"]);
+function orderKeys(C, set, R) {
+  const n = C.length, berry = new Float64Array(n), skill = new Float64Array(n), G = ENERGY.greatSuccess;
+  const one = (i, CC) => simulate(Array.from({ length: 21 }, () => [i]), CC, set, false);
+  const off = i => { const C0 = C.slice(); C0[i] = Object.assign({}, C[i], { kind: null }); return C0; };
+  const caps = mealCapacities(new Float64Array(21), set);
+  const lvB = r => ENERGY.recipeLevelBonusPercent[Math.min(ENERGY.recipeLevelBonusPercent.length, Math.max(1, (set.recipeLvMap && set.recipeLvMap[r.jp] != null ? set.recipeLvMap[r.jp] : set.recipeLv))) - 1] / 100;
+  const refMeal = Array.from(caps, cap => { let v = 0; for (const r of R) if (r.count <= cap) v = Math.max(v, r.lv0 + Math.round(r.lv0 * lvB(r))); return v * (1 + set.field) * (set.dishMul || 1); });
+  const sims = [];
+  for (let i = 0; i < n; i++) { sims[i] = one(i, C); berry[i] = sims[i].berryE; }
+  const byBerry = Array.from({ length: n }, (_, i) => i).sort((a, b) => berry[b] - berry[a] || a - b);
+  for (let i = 0; i < n; i++) {
+    const c = C[i];
+    if (!c.kind) continue;
+    if (TEAM_SKILLS.has(c.kind)) {
+      const t = [i].concat(byBerry.filter(j => j !== i).slice(0, Math.max(0, (set.teamSize || TEAM_SIZE) - 1)));
+      const sc = Array.from({ length: 21 }, () => t.slice());
+      skill[i] = evaluatePlan(sc, C, set, R).total - evaluatePlan(sc, off(i), set, R).total;
+      continue;
+    }
+    const s1 = sims[i], s0 = one(i, off(i));
+    let v = s1.skillE + (s1.berryE - s0.berryE);
+    for (let k = 0; k < KN; k++) v += (s1.supply[k] - s0.supply[k]) * ING_BASE[k];
+    for (let m = 0; m < 21; m++) v += (s1.acc[m] - s0.acc[m]) * ((Math.floor(m / 3) === 6 ? G.sundayMultiplier : G.multiplier) - 1) * refMeal[m];
+    skill[i] = v;
+  }
+  return { berry, skill };
+}
+function orderPerms(C, set, R, runs) {
+  const n = C.length, level = Array.from({ length: n }, (_, i) => i);
+  const kinds = ORDER_CFG.kinds.slice(0, Math.max(1, runs));
+  const keys = kinds.some(k => k !== "level") ? orderKeys(C, set, R) : null;
+  const by = k => level.slice().sort((a, b) => keys[k][b] - keys[k][a] || a - b);
+  const perms = [], seen = new Set();
+  for (const k of kinds) { const p = k === "level" ? level.slice() : by(k), s = p.join(","); if (!seen.has(s)) { seen.add(s); perms.push(p); } }
+  return perms;
 }
 // engine の fullGen(optimizer-core.js 1191行目)の写しから、最後の仕上げ(refineGen)を抜いたもの。探し方・乱数の種は engine と同じ
 function* searchGen(C, set, R, effort, out) {
@@ -185,7 +238,9 @@ function* searchGen(C, set, R, effort, out) {
     team = base.slice(0, size);
     teamV = evalTeam(team);
   } else {
-    const restarts = Math.max(1, Math.round(2 * effort));
+    // 固定の5体を探す回数(T-005):週合計は固定の5体のよさで大きく変わる(本人の BOX で、ふつうの2回は 5,146,061、6回は 6,117,609)。
+    // ふつうもじっくりと同じ6回、速いは2回にする。時間帯ごとの入れ替え(createSearch)の回数は、探索の細かさのまま
+    const restarts = ORDER_CFG.restarts ? ORDER_CFG.restarts(effort) : effort >= 1 ? Math.max(6, Math.round(2 * effort)) : 2;
     const est = restarts * 4 * (n - size) * size + (nAll - size) * size;
     for (let r = 0; r < restarts; r++) {
       const idx = base.slice();
@@ -232,7 +287,7 @@ function* searchGen(C, set, R, effort, out) {
   out.done = true;
 }
 function* multiOrderGen(C, set, R, effort, plan, base0, out) {
-  const n = C.length, perms = orderPerms(base0, plan.runs);
+  const n = C.length, perms = ORDER_CFG.old ? orderPermsOld(base0, plan.runs) : orderPerms(C, set, R, plan.runs);
   const scopes = set.scope === "both" ? ["core", "all"] : [set.scope];
   const jobs = perms.length * scopes.length, P1 = 0.65;   // 進み具合:①に65%、②に35%
   const sameSched = (a, b) => a.length === b.length && a.every((blk, i) => blk.length === b[i].length && blk.every((v, q) => v === b[i][q]));
@@ -255,16 +310,17 @@ function* multiOrderGen(C, set, R, effort, plan, base0, out) {
       const best = back(o.best);
       const dup = found.find(f => sameSched(f.best, best));
       if (dup) dup.first = dup.first || k === 0;
-      else found.push({ best, v: strictTotal(best, C, set, R), scope: scopes[s], coreCount: o.coreCount, first: k === 0 });
+      else found.push({ best, v: strictTotal(best, C, set, R), scope: scopes[s], coreCount: o.coreCount, first: k === 0, k });
       const bs = back(o.baselineSched), bv = fixedTotal(bs);
       if (!(fixedBy[scopes[s]] >= bv)) fixedBy[scopes[s]] = bv;
       if (!base || bv > base.v) base = { sched: bs, v: bv, scope: scopes[s], coreCount: o.coreCount };
     }
   }
-  // ② 上位だけに仕上げをかけて、いちばん高いものを採る
+  // ② 仕上げをかけて、いちばん高いものを採る
   found.sort((a, b) => b.v - a.v);
-  // 届いた順(1回目)の編成には必ず仕上げをかける(今までの探索がすることを全部含むので、今までより下がらない)
-  const top = found.filter((f, i) => i < Math.max(1, plan.top) || f.first);
+  // 並び順ごとに、よいほう(仕上げの前の評価)に仕上げをかける。前の版(ORDER_CFG.old)は上位 top と届いた順(1回目)の編成
+  const top = ORDER_CFG.old || !ORDER_CFG.refineAll ? found.filter((f, i) => i < Math.max(1, plan.top) || f.first)
+    : found.filter((f, i) => found.findIndex(g => g.k === f.k) === i);
   let win = null;
   for (let t = 0; t < top.length; t++) {
     const f = top[t], s = { best: f.best.map(b => b.slice()) };
