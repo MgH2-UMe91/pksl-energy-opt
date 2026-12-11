@@ -727,6 +727,26 @@ async function testOrderStable(box, patterns) {
   check(`${p.name}:5体固定の週合計は、最良の編成の週合計以下(どの並び順でも)`, [a, b, c].every(r => r.baseTotal > 0 && r.baseTotal <= r.total * (1 + 1e-9)));
 }
 
+// 3l. 画面の週合計での仕上げ(T-022、js/worker.js の tlRefineGen):探索のあと、前の時間帯の子に戻す・ほかの候補に替えるを試し、週合計が下がらないものだけ残す
+async function testTlRefine(box, patterns) {
+  section("3l. 画面の週合計での仕上げ(T-022):週合計を下げない(同じなら入れ替えを減らす)");
+  if (document.getElementById("skipOracle").checked) { log("skip", "飛ばしました"); return; }
+  const imp = PKO.importText([], JSON.stringify(box), pokemonDB);
+  const p = patterns[0];
+  const cond = Object.assign({}, p.cond, { effort: "fast" });
+  const r = await runWorker({ candidates: imp.box, cond, recipeLv: p.recipeLv, stock: p.stock });
+  const t = r.tlRefine;
+  const sw = r.sched.reduce((a, b, i) => a + (i ? b.filter(x => !r.sched[i - 1].includes(x)).length : 0), 0);
+  check("仕上げの記録が結果にある", !!t && t.checks >= 0 && t.screens >= t.checks, JSON.stringify(t));
+  if (!t) return;
+  check(`仕上げで週合計が下がらない(${Math.round(t.before).toLocaleString()} → ${Math.round(t.after).toLocaleString()})`, t.after >= t.before - 1e-6);
+  check(`週合計が同じなら、入れ替えは減っている(入れ替え ${t.swapsBefore} → ${t.swapsAfter}、残した替え方 ${t.kept})`, t.after > t.before + 1e-6 || t.swapsAfter < t.swapsBefore || t.kept === 0);
+  check(`画面の週合計は、仕上げのあとの値と同じ(${Math.round(r.total).toLocaleString()})`, Math.abs(r.total - t.after) <= 1e-6 * Math.max(1, r.total));
+  check(`画面の入れ替えの回数は、仕上げのあとの回数と同じ(${sw})`, sw === t.swapsAfter);
+  const r2 = await runWorker({ candidates: imp.box, cond, recipeLv: p.recipeLv, stock: p.stock });
+  check("同じ入力なら、仕上げのあとも同じ編成・同じ週合計", r2.total === r.total && deepEq(r2.sched, r.sched) && r2.tlRefine.kept === t.kept);
+}
+
 async function testRebuild(box, patterns) {
   section("3k. 立て直し(T-014):週の途中から、今の在庫で日曜まで計算し直す");
   if (document.getElementById("skipOracle").checked) { log("skip", "飛ばしました"); return; }
@@ -875,6 +895,7 @@ async function main() {
     await testSleepSync(box, patterns);
     await testWeekPlan(box, patterns);
     await testOrderStable(box, patterns);
+    await testTlRefine(box, patterns);
     await testRebuild(box, patterns);
   } catch (err) { fail++; log("ng", "テストの途中で止まりました:" + err.message, err.stack); }
   const s = document.getElementById("summary");

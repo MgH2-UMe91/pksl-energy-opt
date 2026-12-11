@@ -98,6 +98,12 @@ function run(msg) {
       postMessage({ type: "progress", p: r.p, msg: r.msg });
     }
   }
+  // 画面の週合計での仕上げ(T-022)
+  last = 0;
+  for (const r of tlRefineGen(search, C, set, R, cond.effort)) {
+    const now = Date.now();
+    if (now - last > 150) { last = now; postMessage({ type: "progress", p: r.p, msg: r.msg }); }
+  }
   postMessage({ type: "progress", p: 1, msg: "献立を仕上げています…" });
   // 編成のルール(伝説・幻は1チームに1匹まで。ラティアス+ラティオスは2匹まで)
   const excess = PKO.schedRuleExcess(search.best, C);
@@ -341,6 +347,59 @@ function* multiOrderGen(C, set, R, effort, plan, base0, out) {
   out.done = true;
 }
 
+// 画面の週合計での仕上げ(T-022、2026-12-11)。
+// 探索は時間を考えない週の見積もり(evaluatePlan)で編成を選ぶが、画面の週合計は食材の届く時刻を考えた献立(timelinePlan)で出す。
+// この2つが食い違い、画面の週合計を上げない入れ替え(例:カモネギでネギを足して、ミルクを集める子の枠を減らす)が残る。
+// そこで探索のあとに、時間帯ごと・子ごとに次の2つを試し、画面と同じ計算(timelinePlan、iters 回)で週合計が下がらないものだけ残す。
+//   ①前の時間帯の子に戻す(その時間帯で入れ替わった子を、前の時間帯にいて今はいない子にする)
+//   ②ほかの候補に替える(週のどこかで場にいる子のうち、evaluatePlan で上位 others 匹)
+// 残す条件:週合計が上がる、または週合計が同じで入れ替えの回数が減る。
+// 先に安い回数(screenIters)で当たりをつけ、今の値から screenTol 以上は下がらないものだけ iters 回で確かめる。確かめる回数は maxCheck まで。
+// 減点つきの評価(伝説・幻のルール、育成チームでの同期)で比べるので、ルールを破る替え方は残らない。timelinePlan の乱数の種は決まっているので、同じ入力なら同じ結果になる
+const TL_REFINE = { on: true, iters: 30000, screenIters: 3000, screenTol: 0.001, others: 2, passes: 1, maxCheck: { fast: 40, normal: 80, deep: 160 } };
+function schedSwaps(s, from) { let n = 0; for (let b = Math.max(1, from + 1); b < s.length; b++) for (const x of s[b]) if (!s[b - 1].includes(x)) n++; return n; }
+function* tlRefineGen(search, C, set, R, effortName) {
+  const cfg = TL_REFINE, s0 = search.best;
+  search.tlRefine = null;
+  if (!cfg.on || !s0 || C.length <= (set.teamSize || TEAM_SIZE)) return;
+  const t0 = Date.now(), n = C.length;
+  const from = set.rebuild ? set.rebuild.startBlock : 0;   // 立て直しでは、過ぎた時間帯は変えない
+  const tot = (s, it) => { const tl = timelinePlan(s, C, set, R, evaluatePlan(s, C, set, R), it); return tl.sim.berryE + tl.sim.skillE + tl.dish.value; };
+  let cur = s0.map(b => b.slice()), curV = tot(cur, cfg.iters), curS = tot(cur, cfg.screenIters), curSw = schedSwaps(cur, from);
+  const startV = curV, startSw = curSw;
+  const maxCheck = cfg.maxCheck[effortName] || cfg.maxCheck.normal;
+  let checks = 0, screens = 0, kept = 0;
+  const msg = "画面の週合計で、入れ替えを見直しています…";
+  for (let pass = 0; pass < cfg.passes && checks < maxCheck; pass++) {
+    let moved = false;
+    for (let b = from; b < 21 && checks < maxCheck; b++) {
+      for (let q = 0; q < cur[b].length && checks < maxCheck; q++) {
+        yield { p: 0.97 + 0.03 * ((b - from) * 5 + q) / ((21 - from) * 5), msg };
+        const x = cur[b][q];
+        if (x >= n) continue;   // 育成チームの子は動かさない
+        const opts = [];
+        if (b > from && !cur[b - 1].includes(x)) for (const y of cur[b - 1]) if (y < n && !cur[b].includes(y)) opts.push(y);
+        // ほかの候補:週のどこかで場にいる子(この時間帯にいない子)を evaluatePlan で並べた上位
+        const pool = [...new Set(cur.flat())].filter(y => y < n && !cur[b].includes(y) && !opts.includes(y)).sort((a, c) => a - c);
+        const ranked = pool.map(y => { const s = cur.map(t => t.slice()); s[b][q] = y; return { y, v: evaluatePlan(s, C, set, R).total }; })
+          .sort((a, c) => c.v - a.v || a.y - c.y).slice(0, cfg.others);
+        for (const o of ranked) opts.push(o.y);
+        for (const y of opts) {
+          if (checks >= maxCheck) break;
+          const s = cur.map(t => t.slice()); s[b][q] = y;
+          const vs = tot(s, cfg.screenIters); screens++;
+          if (vs < curS - cfg.screenTol * Math.abs(curS)) continue;
+          const v = tot(s, cfg.iters), sw = schedSwaps(s, from); checks++;
+          if (v > curV + 1e-6 || (v >= curV - 1e-6 && sw < curSw)) { cur = s; curV = v; curS = vs; curSw = sw; kept++; moved = true; break; }
+        }
+      }
+    }
+    if (!moved) break;
+  }
+  search.tlRefine = { before: startV, after: curV, swapsBefore: startSw, swapsAfter: curSw, kept, checks, screens, ms: Date.now() - t0 };
+  if (kept > 0) { search.best = cur; search.bestEv = evaluatePlan(cur, C, set, R); }
+}
+
 // 「両方試す」:engine の bothGen(optimizer-core.js 1268行目)と同じ探索。主要な役から始める探索と全候補から始める探索を両方行い、
 // 週合計(厳しい評価)が高いほうの編成を採る。ここまでは engine と同じ。
 // 違うのは「5体固定の最良」(比べる元):engine は採ったほうの探索の固定の5体を使うが、ここでは2つの探索の固定の5体のうち、
@@ -480,6 +539,8 @@ function buildResult(search, C, Cid, set, R, warnings, cond) {
     trainSwap, trainTeam: CA === C ? null : CA.map((_, i) => i).filter(i => i >= C.length),
     // 「両方試す」のとき:2つの探索の5体固定の週合計と、比べる元に使ったほう("core" / "all")。ほかの範囲では null
     fixedTotals: search.fixedTotals || null, baseFrom: search.baseFrom || null,
+    // 画面の週合計での仕上げ(T-022):{ before, after(週合計), swapsBefore, swapsAfter(入れ替えの回数), kept(残した替え方), checks, screens, ms }。仕上げをしなければ null
+    tlRefine: search.tlRefine || null,
     // 「毎日同じ」の睡眠の同期:{ night, nap } それぞれ { on, at, score(入れた値), eff(計算に使ったスコア) }
     sleepSync: SS,
     // 同期ごとの回復(最良の編成で):[{ d(刻みの日), t(その日の起床からの時間), day(タブの曜日), no(同期1回目・2回目), night(夜の睡眠か), score, team(直前に場にいたチーム), train(育成チームで同期), up:[[番号, 前, 後]](元気が変わった子) }]
