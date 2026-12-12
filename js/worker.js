@@ -8,7 +8,7 @@
 // 1週間の流れは元ツールの写し(nito-sim.js)で、料理のたびの げんき回復と睡眠中にためるスキルの数え方だけ、にとよんに合わせる。編成の探し方・料理は元ツールのまま
 importScripts("../nito/nito-calc.js", "../engine/calc.js", "../engine/optimizer-core.js", "defs.js", "settings.js", "convert.js", "nito-db.js", "nito-prep.js", "nito-sim.js", "team-rule.js", "train-swap.js");
 
-let dataReady = null;
+let dataReady = null, origGreatSuccess = null;
 function loadData() {
   if (!dataReady) dataReady = (async () => {
     const [p, e] = await Promise.all([
@@ -16,6 +16,7 @@ function loadData() {
       fetch("../engine/energy_data.json").then(r => { if (!r.ok) throw new Error("energy_data.json " + r.status); return r.json(); })
     ]);
     ENERGY = e;
+    origGreatSuccess = e && e.greatSuccess ? { baseRate: e.greatSuccess.baseRate, sundayRate: e.greatSuccess.sundayRate } : null;
     buildEnergyIndexes();
     pokemonDB = PKO.buildNitoDb(p, e);   // ポケモンのデータは、にとよんのもの
     PKO.useNito();
@@ -45,9 +46,10 @@ onmessage = async ev => {
 function run(msg) {
   const cond = PKO.normalizeCond(msg.cond);
   // 立て直し(T-014):msg.rebuild = { meal(まだ作っていない最初のごはん 0〜20), cooked, cc(積み立てた料理チャンス %), pot(なべの増加), stock(今の在庫 {食材名: 個数}), planSched(週はじめの予定の編成。番号の代わりに id) }
-  // 今の在庫は手入力の備蓄として、そのごはんから使う。前の週からの持ち越しは使わず、積み立てた料理チャンスとなべの増加を最初のごはんに足す。元気は全員100とみなす
+  // 今の在庫は手入力の備蓄として、そのごはんから使う。前の週からの持ち越しは使わず、積み立てた料理チャンスとなべの増加を最初のごはんに足す。元気は rebuild.e0(既定100)。useBoxGenki なら BOX の現在げんきを使い、未設定の子は e0
   const rbIn = msg.rebuild && typeof msg.rebuild === "object" ? msg.rebuild : null;
-  const condCalc = rbIn ? Object.assign({}, cond, { stockInput: "manual", carryBoost: 0, carryPot: 0, carryCC: 0, e0: 100 }) : cond;
+  const rbE0 = rbIn && Number.isFinite(Number(rbIn.e0)) ? Math.min(150, Math.max(0, Number(rbIn.e0))) : 100;
+  const condCalc = rbIn ? Object.assign({}, cond, { stockInput: "manual", carryBoost: 0, carryPot: 0, carryCC: 0, e0: rbE0 }) : cond;
   const set = PKO.buildSettings(condCalc, msg.recipeLv, rbIn ? rbIn.stock : msg.stock, { TYPE_NAMES, ING_NAMES });
   campTicket = !!cond.camp;
   sleepTap = !!cond.sleepTap;
@@ -69,9 +71,19 @@ function run(msg) {
   const ids = candIn.map(x => x.id);
   if (!saved.some(Boolean)) throw new Error("候補のポケモンがいません");
   const warnings = [];
-  const C = [], Cid = [];
+  const C = [], Cid = [], Cgenki = [];
   const Ckey = [];   // 並び順を決めるための中身の印(番号と更新時刻は入れない。T-016)
-  saved.forEach((s, i) => { const c = s && prepCandidate(s, set); if (c) { C.push(c); Cid.push(ids[i]); Ckey.push(candKey(s)); } });
+  saved.forEach((s, i) => {
+    const c = s && prepCandidate(s, set);
+    if (c) {
+      C.push(c); Cid.push(ids[i]); Ckey.push(candKey(s));
+      const g = candIn[i] && Number.isFinite(Number(candIn[i].genki)) ? Math.min(150, Math.max(0, Number(candIn[i].genki))) : null;
+      Cgenki.push(g);
+    }
+  });
+  if (rbIn && rbIn.useBoxGenki && Cgenki.some(g => g !== null)) {
+    set.initGenki = Cgenki.map(g => g !== null ? g : rbE0);
+  }
   const trainC = [], trainId = [];
   trainIn.forEach(x => { const s = PKS.sanitizeSaved(x), c = s && prepCandidate(s, set); if (c) { trainC.push(c); trainId.push(x.id); } });
   set.trainTeam = trainC.length ? trainC : null;
@@ -110,7 +122,7 @@ function run(msg) {
   if (search.refinedGain > 0) warnings.push(`仕上げの比較で、ポケモンの入れ替えにより、週合計が約${search.refinedGain.toFixed(1)}%上がりました`);
   PKO.teamRuleOff(true); PKO.trainSwapOff(true);   // 結果の数値は減点なしで出す
   try {
-    const res = buildResult(search, C, Cid, set, R, warnings, cond);
+    const res = buildResult(search, C, Cid, set, R, warnings, cond, msg);
     if (set.rebuild) {
       // 週はじめの予定の編成のまま続けた場合の見込み(同じ始まり・同じ在庫で)。予定の子が候補にいなければ出さない
       let planTotal = null;
@@ -150,7 +162,8 @@ function orderPlanOf(effortName, n, teamSize) {
   return { runs: Math.min(p.runs, lim ? lim[1] : 1), top: p.top };
 }
 // 決まった順:レベルの高い順、同じなら中身の印の順。画面から届いた並び順によらず、同じ候補なら同じ順になる
-function candKey(s) { const o = Object.assign({}, s); delete o.id; delete o.updatedAt; delete o.createdAt; delete o.pin; return JSON.stringify(o); }
+// 現在げんき・性別は並び順(=探索の結果)に影響させない。げんきを変えただけで週の結果が変わらないように
+function candKey(s) { const o = Object.assign({}, s); delete o.id; delete o.updatedAt; delete o.createdAt; delete o.pin; delete o.genki; delete o.sex; return JSON.stringify(o); }
 function canonOrder(C, Ckey) {
   return C.map((_, i) => i).sort((a, b) => (C[b].level - C[a].level) || (Ckey[a] < Ckey[b] ? -1 : Ckey[a] > Ckey[b] ? 1 : a - b));
 }
@@ -181,30 +194,36 @@ function* searchGen(C, set, R, effort, out) {
   const fixed = team => Array.from({ length: 21 }, () => team.slice());
   const evalTeam = team => evaluatePlan(fixed(team), C, set, R).total;
   let team, teamV, evals = 0;
-  if (n <= size) {
-    team = base.slice(0, size);
-    teamV = evalTeam(team);
-  } else {
-    const restarts = Math.max(1, Math.round(2 * effort));
-    const est = restarts * 4 * (n - size) * size + (nAll - size) * size;
-    for (let r = 0; r < restarts; r++) {
-      const idx = base.slice();
-      for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
-      let t = idx.slice(0, size), v = evalTeam(t);
-      for (let pass = 0; pass < 15; pass++) {
-        let bv = v, bm = null;
-        for (let pos = 0; pos < size; pos++) for (const y of base) {
-          if (t.includes(y)) continue;
-          const t2 = t.slice(); t2[pos] = y;
-          const v2 = evalTeam(t2); evals++;
-          if (v2 > bv * (1 + 1e-9)) { bv = v2; bm = [pos, y]; }
-          if (evals % 3 === 0) yield { p: Math.min(0.4, 0.4 * evals / est), msg: out.coreCount ? "主要な役の候補で、固定の5体を探しています…" : "固定の5体を探しています…" };
+  // 固定の5体を探す段階は、育成チーム同期の減点を外す(T-001/T-016: searchGen でも train-swap.js の fixedPhase を効かせる)
+  if (PKO.setTrainSwapFixedPhase) PKO.setTrainSwapFixedPhase(true);
+  try {
+    if (n <= size) {
+      team = base.slice(0, size);
+      teamV = evalTeam(team);
+    } else {
+      const restarts = Math.max(1, Math.round(2 * effort));
+      const est = restarts * 4 * (n - size) * size + (nAll - size) * size;
+      for (let r = 0; r < restarts; r++) {
+        const idx = base.slice();
+        for (let i = idx.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [idx[i], idx[j]] = [idx[j], idx[i]]; }
+        let t = idx.slice(0, size), v = evalTeam(t);
+        for (let pass = 0; pass < 15; pass++) {
+          let bv = v, bm = null;
+          for (let pos = 0; pos < size; pos++) for (const y of base) {
+            if (t.includes(y)) continue;
+            const t2 = t.slice(); t2[pos] = y;
+            const v2 = evalTeam(t2); evals++;
+            if (v2 > bv * (1 + 1e-9)) { bv = v2; bm = [pos, y]; }
+            if (evals % 3 === 0) yield { p: Math.min(0.4, 0.4 * evals / est), msg: out.coreCount ? "主要な役の候補で、固定の5体を探しています…" : "固定の5体を探しています…" };
+          }
+          if (!bm) break;
+          t[bm[0]] = bm[1]; v = bv;
         }
-        if (!bm) break;
-        t[bm[0]] = bm[1]; v = bv;
+        if (!team || v > teamV) { team = t.slice(); teamV = v; }
       }
-      if (!team || v > teamV) { team = t.slice(); teamV = v; }
     }
+  } finally {
+    if (PKO.setTrainSwapFixedPhase) PKO.setTrainSwapFixedPhase(false);
   }
   const scoreY = new Array(nAll).fill(-Infinity);
   if (nAll > size) {
@@ -285,31 +304,6 @@ function* multiOrderGen(C, set, R, effort, plan, base0, out) {
   out.done = true;
 }
 
-// 「両方試す」:engine の bothGen(optimizer-core.js 1268行目)と同じ探索。主要な役から始める探索と全候補から始める探索を両方行い、
-// 週合計(厳しい評価)が高いほうの編成を採る。ここまでは engine と同じ。
-// 違うのは「5体固定の最良」(比べる元):engine は採ったほうの探索の固定の5体を使うが、ここでは2つの探索の固定の5体のうち、
-// 週合計(結果に出すのと同じ時間を考えた評価。育成の入れ替え朝の減点なし)が高いほうを使う(2026-12-08 決定、T-011)
-function* bothGenBest(C, set, R, effort, out) {
-  const a = {}, b = {};
-  for (const r of fullGen(C, Object.assign({}, set, { scope: "core" }), R, effort, a)) yield { p: r.p * 0.48, msg: "（1/2）" + r.msg };
-  for (const r of fullGen(C, Object.assign({}, set, { scope: "all" }), R, effort, b)) yield { p: 0.48 + r.p * 0.48, msg: "（2/2）" + r.msg };
-  const w = strictTotal(a.best, C, set, R) >= strictTotal(b.best, C, set, R) ? a : b;
-  yield { p: 0.99, msg: "よいほうを選んでいます…" };
-  Object.assign(out, w);
-  // 5体固定の最良:2つの探索の固定の5体を、結果と同じ評価で比べる
-  const fixedTotal = o => {
-    if (!o.baselineSched) return -Infinity;
-    PKO.trainSwapOff(true);
-    try { const tl = timelinePlan(o.baselineSched, C, set, R, o.baseline || evaluatePlan(o.baselineSched, C, set, R), 8000); return tl.sim.berryE + tl.sim.skillE + tl.dish.value; }
-    finally { PKO.trainSwapOff(false); }
-  };
-  const fa = fixedTotal(a), fb = fixedTotal(b), base = fa >= fb ? a : b;
-  out.baseline = base.baseline; out.baselineSched = base.baselineSched;
-  out.baseFrom = base === a ? "core" : "all"; out.baseCoreCount = a.coreCount || 0;
-  out.fixedTotals = { core: fa, all: fb };
-  out.done = true;
-}
-
 // 条件タブの時刻と料理の大成功の基本の確率を、engine に渡す。
 // engine のファイルは変えず、読み込んだ engine の値(STEP_LIST・ENERGY.greatSuccess)をこの Worker の中だけで差し替える。
 // 刻み(STEP_LIST)は曜日ごとの段取り(js/settings.js の PKO.weekPlanOf・weekStepsOf)から作る(T-012)。
@@ -324,13 +318,13 @@ function applyTimesAndRate(cond, plan) {
   for (let k = 0; k < 3; k++) MEAL_T[k] = t.mealT[k];
   STEP_LIST = PKO.weekStepsOf(plan);
   const G = ENERGY.greatSuccess, base = PKO.ccBaseOf(cond);
-  const sundayAdd = G.sundayRate - G.baseRate;   // 元ツールのデータでは +20%
+  const sundayAdd = origGreatSuccess ? (origGreatSuccess.sundayRate - origGreatSuccess.baseRate) : 0.2;
   G.baseRate = base;
   G.sundayRate = Math.min(1, base + sundayAdd);
 }
 
 // 元ツールの renderOptResult(optimizer.js 2283行目)の計算部分をデータで返す
-function buildResult(search, C, Cid, set, R, warnings, cond) {
+function buildResult(search, C, Cid, set, R, warnings, cond, msg) {
   const best = search.bestEv, base0 = search.baseline || search.bestEv;
   const tl = timelinePlan(search.best, C, set, R, best, 30000);
   const tlBase = (search.baselineSched && search.baselineSched !== search.best) ? timelinePlan(search.baselineSched, C, set, R, base0, 8000) : tl;
@@ -428,6 +422,8 @@ function buildResult(search, C, Cid, set, R, warnings, cond) {
     sleepSync: SS,
     // 同期ごとの回復(最良の編成で):[{ d(刻みの日), t(その日の起床からの時間), day(タブの曜日), no(同期1回目・2回目), night(夜の睡眠か), score, team(直前に場にいたチーム), train(育成チームで同期), up:[[番号, 前, 後]](元気が変わった子) }]
     syncLog: sim.syncLog || null,
-    condSnapshot: cond
+    condSnapshot: cond,
+    recipeLvSnapshot: msg && msg.recipeLv ? { mode: msg.recipeLv.mode, uniform: msg.recipeLv.uniform, levels: msg.recipeLv.levels || {} } : null,
+    stockSnapshot: msg && msg.stock ? Object.assign({}, msg.stock) : null
   };
 }

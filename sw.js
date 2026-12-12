@@ -5,24 +5,16 @@
  *  ・それ以外(tests/ など)は保存しない
  * 版を上げるときは VERSION を変える(古い保存は消える。読み取りの部品は OCR_VERSION を変えたときだけ消す) */
 "use strict";
-const VERSION = "pkopt-shell-2026-12-09f";
+const VERSION = "pkopt-shell-2026-12-11a";
 const OCR_VERSION = "pkopt-ocr-2026-12-09a";
-// vendor/yumekui/ は BOX の表示 v2 の部品(ポケスリUIカタログ v1 の写し。約220KB)。テストが JSON として読むので、配列の中にコメントを書かない
+// テストが JSON として読むので、配列の中にコメントを書かない
 const SHELL = [
   "./", "index.html", "manifest.webmanifest", "css/style.css",
   "nito/nito-calc.js", "nito/LICENSE-pokesleep-tool.txt", "js/nito-db.js", "js/nito-prep.js", "js/nito-sim.js", "js/team-rule.js", "js/train-swap.js",
   "js/defs.js", "js/settings.js", "js/store.js", "js/candidates.js", "js/convert.js", "js/runner.js", "js/actual.js", "js/worker.js", "js/app.js",
   "js/ui/box.js", "js/ui/box-v2.js", "js/ui/menu.js", "js/ui/ocr.js", "js/ui/conditions.js", "js/ui/recipes.js", "js/ui/result.js", "js/ui/rebuild.js", "js/ui/scan.js",
   "engine/calc.js", "engine/optimizer-core.js", "engine/pokemon_data.json", "engine/energy_data.json",
-  "icons/icon.svg", "icons/icon-32.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png", "icons/cc-pot.png", "icons/pot-fire.png",
-  "vendor/yumekui/THIRD-PARTY-LICENSES.txt", "vendor/yumekui/v1/yumekui.js",
-  "vendor/yumekui/v1/css/base.css", "vendor/yumekui/v1/css/buttons.css", "vendor/yumekui/v1/css/overlay.css", "vendor/yumekui/v1/css/tabs.css",
-  "vendor/yumekui/v1/css/form.css", "vendor/yumekui/v1/css/pokemon.css", "vendor/yumekui/v1/css/box.css",
-  "vendor/yumekui/v1/data/dict.js", "vendor/yumekui/v1/data/pokemon.js", "vendor/yumekui/v1/data/pokeicons.js", "vendor/yumekui/v1/data/icons.js", "vendor/yumekui/v1/data/skills.js",
-  "vendor/yumekui/v1/js/pokemon-icon.js", "vendor/yumekui/v1/js/core.js", "vendor/yumekui/v1/js/icons.js", "vendor/yumekui/v1/js/overlay.js",
-  "vendor/yumekui/v1/js/tabs.js", "vendor/yumekui/v1/js/form.js", "vendor/yumekui/v1/js/pokemon.js",
-  "vendor/yumekui/v1/js/box/box-model.js", "vendor/yumekui/v1/js/box/box-item.js", "vendor/yumekui/v1/js/box/box-filter.js",
-  "vendor/yumekui/v1/js/box/box-footer.js", "vendor/yumekui/v1/js/box/box-detail.js", "vendor/yumekui/v1/js/box/box-view.js"
+  "icons/icon.svg", "icons/icon-32.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png", "icons/cc-pot.png", "icons/pot-fire.png"
 ];
 
 self.addEventListener("install", ev => {

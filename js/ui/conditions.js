@@ -8,6 +8,29 @@
   const NUM_RANGE = { pot: [15, Infinity, true], field: [0, Infinity, false], e0: [0, 150, false], carryBoost: [0, Infinity, false], carryPot: [0, Infinity, true], carryCC: [0, 100, false] };
   let activeDay = 0;   // 「曜日ごと」のときに表示中の曜日(月=0〜日=6)
   let copyMsg = "";    // 「この日を全曜日にコピー」を押したあとの一言
+  let activeSub = "basic";   // 条件タブ内のサブタブ(basic / stock / time / recipe)
+
+  function applySubTab() {
+    document.querySelectorAll("#condSubTabs .csub-btn").forEach(b => {
+      const on = b.dataset.csub === activeSub;
+      b.classList.toggle("active", on);
+      b.setAttribute("aria-selected", on ? "true" : "false");
+    });
+    const rPane = $("condRecipePane");
+    if (rPane) rPane.classList.toggle("hidden", activeSub !== "recipe");
+    const host = $("condHost");
+    if (host) {
+      host.classList.toggle("hidden", activeSub === "recipe");
+      host.querySelectorAll("[data-csec]").forEach(el => {
+        el.classList.toggle("hidden", el.dataset.csec !== activeSub);
+      });
+    }
+  }
+  PKO.showCondSub = function (sub) {
+    if (!["basic", "stock", "time", "recipe"].includes(sub)) return;
+    activeSub = sub;
+    applySubTab();
+  };
   function numField(k, label, attrs, note) {
     return `<label class="field"><span>${label}</span><input type="number" data-k="${k}" value="${esc(S().cond[k] ?? "")}" ${attrs || ""} inputmode="decimal">${note ? `<span class="note">${note}</span>` : ""}</label>`;
   }
@@ -53,8 +76,14 @@
     const types = TYPE_NAMES.map(t => [t, t]);
     const isEx = c.mode === "wakakusa" || c.mode === "cyan";
     const ev = c.events;
+    const searchMode = c.effort === "fast" ? "fast" : c.effort === "deep" ? "deep" : "normal";
+    const searchOpts = [
+      ["fast", "速い（目安・主要な役から素早く探索）"],
+      ["normal", "標準（おすすめ・バランスよく両方探索）"],
+      ["deep", "じっくり（高精度・時間をかけて詰める）"]
+    ];
     $("condHost").innerHTML = `
-    <div class="panel">
+    <div class="panel" data-csec="basic">
       <h2>フィールド</h2>
       ${selField("mode", "フィールド", PKO.MODES)}
       <div class="${c.mode === "normal" ? "" : "hidden"}"><span class="note">好物のきのみ(3種)</span><div class="favs">${TYPE_NAMES.map(t => `<label class="check"><input type="checkbox" data-fav value="${esc(t)}"${c.favs.includes(t) ? " checked" : ""}>${esc(t)}</label>`).join("")}</div></div>
@@ -81,7 +110,7 @@
       </div>
     </div>
 
-    <div class="panel">
+    <div class="panel" data-csec="stock">
       <div class="rlvhead"><h2 class="withinfo">週末備蓄・持ち越し<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="bagInfo">i</button></h2>
         <label class="iconbtn rlvadd" title="食材の画面のスクショを読む"><input type="file" id="bagFile" accept="image/*" multiple class="visually-hidden" aria-label="食材の画面のスクショから備蓄を読む"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>食材画面を読む</span></label></div>
       <div class="infotip hidden" id="bagInfo" role="note">バッグ → 食材 の画面のスクショを選びます(上とスクロール後の2枚など)。食材名でまとめ、写っていない食材は0個とします。読み取った個数は、確認の画面で直してから「手動」の個数に入れられます。</div>
@@ -102,14 +131,14 @@
       </div>
     </div>
 
-    <div class="panel">
+    <div class="panel" data-csec="stock">
       <h2>イベント</h2>
       <label class="switch-row" style="margin-bottom:8px;"><span>イベントの効果を入れる</span><input type="checkbox" class="sw-input" data-evon${ev.on ? " checked" : ""}><span class="sw-track" aria-hidden="true"></span></label>
       <div id="evList">${ev.list.map((e, i) => evRow(e, i)).join("") || '<p class="note">効果はまだありません。</p>'}</div>
       <div class="btnrow"><button class="btn small" type="button" id="evAdd">+ 効果を追加</button></div>
     </div>
 
-    <div class="panel" id="timePanel">
+    <div class="panel" id="timePanel" data-csec="time">
       <h2>時刻</h2>
       <label class="switch-row"><span>曜日ごとに設定する</span><input type="checkbox" class="sw-input" data-time-mode${c.wake.mode === "perDay" ? " checked" : ""}><span class="sw-track" aria-hidden="true"></span></label>
       <div class="time-tabs" role="tablist" aria-label="時刻を設定する曜日">
@@ -119,16 +148,16 @@
       ${timeTabBody(c)}
     </div>
 
-    <div class="panel">
+    <div class="panel" data-csec="basic">
       <h2>探索</h2>
-      ${selField("effort", "探索の細かさ", [["fast", "速い(目安)"], ["normal", "標準"], ["deep", "じっくり(時間がかかります)"]])}
-      ${selField("scope", "探索の範囲", [["both", "両方試して、よいほうを採用(おすすめ)"], ["core", "主要な役から始める → そのあと全候補で入れ替え"], ["all", "全候補から探す"]])}
-      ${numField("candLimit", "候補の上限(匹)", 'min="5" max="200" step="1"', "BOXの「候補」でチェックを付けた個体 → レベルの高い順に、この数まで候補にします。")}
-      <p class="note">育成チームへの入れ替えは、「時刻」の睡眠の同期で、回復するチームを「育成チーム」にします(曜日ごとにも決められます)。</p>
+      <label class="field"><span>探索モード</span><select data-search-mode>${searchOpts.map(([v, l]) => opt(v, l, searchMode)).join("")}</select></label>
+      ${numField("candLimit", "候補の上限(匹)", 'min="5" max="200" step="1"', "<b>100匹ほどに絞ると精度が上がります</b>(上限200匹)。BOXで候補にした個体から、この数まで計算します。")}
+      <p class="note">育成チームへの入れ替えは、「時刻・同期」の睡眠の同期で、回復するチームを「育成チーム」にします。</p>
     </div>`;
     updateStockTotal();
     updateSync();
     placeBag();
+    applySubTab();
   }
 
   // 「時刻」カードのタブの中身(上から: その日の段取り → 起床 → ごはん3回 → 編成替え3回 → 就寝 → 睡眠の同期)
@@ -264,7 +293,11 @@
   function onChange(ev) {
     const t = ev.target, c = S().cond;
     let rerender = false;
-    if (t.dataset.k) {
+    if (t.dataset.searchMode !== undefined) {
+      const m = t.value;
+      c.effort = m === "fast" ? "fast" : m === "deep" ? "deep" : "normal";
+      c.scope = m === "fast" ? "core" : "both";
+    } else if (t.dataset.k) {
       const k = t.dataset.k;
       c[k] = t.type === "number" ? (t.value === "" ? "" : Number(t.value)) : t.value;
       if (k === "candLimit") { c[k] = Math.min(PKO.PAPA_MAX, Math.max(5, Math.round(Number(t.value) || 200))); t.value = c[k]; }   // 範囲外の数は、収めた値を欄にも見せる
@@ -407,6 +440,11 @@
   PKO.initConditions = function () {
     $("condHost").addEventListener("change", onChange);
     $("condHost").addEventListener("click", onClick);
+    const subTabs = $("condSubTabs");
+    if (subTabs) subTabs.addEventListener("click", ev => {
+      const b = ev.target.closest("[data-csub]");
+      if (b) PKO.showCondSub(b.dataset.csub);
+    });
     PKO.on("condRerender", render);
     render();
   };

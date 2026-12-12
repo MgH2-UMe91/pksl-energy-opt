@@ -74,6 +74,24 @@
   PKO.DAY_NAMES = ["月", "火", "水", "木", "金", "土", "日"];
   PKO.BLOCK_LABELS = ["朝〜昼", "昼〜夜", "睡眠中"];
   PKO.MEAL_NAMES = ["朝", "昼", "夜"];
+  PKO.MEAL_ICONS = ["🌅", "☀️", "🌙"];
   PKO.MEAL_T = [1, 7, 13];                 // 起床後の料理の時刻(時間)。optimizer.js の MEAL_T
   PKO.BLOCK_START = [0, 7.75, 15.5];       // 起床後の時間帯の始まり。optimizer.js の SIM_BLOCKS
+  PKO.OCR_CACHE = "pkopt-ocr-2026-12-09a"; // sw.js の OCR_VERSION と一致させる
+
+  // 全20食材の絵文字マップ(BOXカード・立て直し在庫チップ・食材集計で共通使用)
+  PKO.ING_EMOJI = {
+    "とくせんリンゴ": "🍎", "モーモーミルク": "🥛", "ワカクサ大豆": "🫘", "あまいミツ": "🍯",
+    "マメミート": "🍖", "あったかジンジャー": "🫚", "あんみんトマト": "🍅", "とくせんエッグ": "🥚",
+    "ピュアなオイル": "🍾", "ほっこりポテト": "🥔", "げきからハーブ": "🍁", "ワカクサコーン": "🌽",
+    "リラックスカカオ": "🍫", "めざましコーヒー": "☕", "つやつやアボカド": "🥑", "あじわいキノコ": "🍄‍🟫",
+    "ふといナガネギ": "🎍", "ずっしりカボチャ": "🎃", "おいしいしっぽ": "🍤", "ひとくちナッツ": "🥜"
+  };
+  PKO.ingEmoji = name => {
+    if (!name) return "🍽";
+    if (PKO.ING_EMOJI[name]) return PKO.ING_EMOJI[name];
+    const k = String(name).replace(/\s+/g, "");
+    for (const [n, e] of Object.entries(PKO.ING_EMOJI)) if (n === k || n.toLowerCase() === k.toLowerCase()) return e;
+    return "🍽";
+  };
 })(typeof globalThis !== "undefined" ? globalThis : this);

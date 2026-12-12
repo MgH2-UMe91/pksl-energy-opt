@@ -127,6 +127,9 @@
     let tInBlock = 0;
     const n = C.length;
     const e = new Float64Array(n).fill(set.e0);
+    if (Array.isArray(set.initGenki)) {
+      for (let i = 0; i < n; i++) if (Number.isFinite(set.initGenki[i])) e[i] = Math.min(150, Math.max(0, set.initGenki[i]));
+    }
     const acc = new Float64Array(21), accPot = new Float64Array(21);
     const supply = new Float64Array(KN);
     const onHours = new Float64Array(n), eSum = new Float64Array(n), helpsTot = new Float64Array(n);
@@ -229,6 +232,7 @@
           if (!sleepTap && st.sleep) {
             if (fixNight) {
               // ★B ためた回数の期待値の増え分(睡眠に入ってから kBefore → kBefore+ingHelps 回)
+              // 確率は天井込み(c.skillRate)。にとよんも睡眠中の二項計算に天井込みの overallSkillRate を使う(Te の skillRate。2026-12-12 確認)
               const twice = c.capNight >= 2;
               trig = Math.max(0, storedAt(kBefore + ingHelps, c.skillRate, twice) - storedAt(kBefore, c.skillRate, twice));
               nightTrig[i] += trig;

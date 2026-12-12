@@ -96,10 +96,7 @@ const Stage3 = (() => {
     const local = [...html.matchAll(/(?:src|href)="([^"#:]+)"/g)].map(m => m[1]).filter(u => !/^https?:/.test(u) && !u.startsWith("ocr/"));
     const missing = local.filter(u => !shell.includes(u));
     check("index.html が読むファイルは、すべて SHELL に入っている", !missing.length, missing.join("、"));
-    const v2src = await getText("../js/ui/box-v2.js"), ykLoader = await getText("../vendor/yumekui/v1/yumekui.js");
-    const ykFiles = [...ykLoader.matchAll(/'((?:data|js|css)\/[^']+)'/g)].map(m => "vendor/yumekui/v1/" + m[1]).concat(["vendor/yumekui/v1/yumekui.js", "js/ui/box-v2.js"]);
-    const v2css = [...((v2src.match(/const CSS = \[([^\]]+)\]/) || [])[1] || "").matchAll(/"(css\/[a-z]+\.css)"/g)].map(m => "vendor/yumekui/v1/" + m[1]);
-    check(`BOXの表示 v2 の部品(${new Set(ykFiles).size}ファイル)も SHELL に入っている・読み込む CSS は読み込み口と同じ7つ`, ykFiles.every(u => shell.includes(u)) && v2css.length === 7 && v2css.every(u => ykFiles.includes(u)), ykFiles.filter(u => !shell.includes(u)).join("、"));
+    check("BOXの表示 v2(自前UI: js/ui/box-v2.js)も SHELL に入っている", shell.includes("js/ui/box-v2.js"));
     const wsrc = await getText("../js/worker.js");
     // Worker が読むもの:importScripts の全部(../nito・../engine・js/ の同じ場所のファイル)と fetch するデータ
     const wimp = [...((wsrc.match(/importScripts\(([^)]*)\)/) || [])[1] || "").matchAll(/"([^"]+)"/g)].map(m => m[1]);
@@ -117,7 +114,8 @@ const Stage3 = (() => {
     for (const u of list) { const r = await fetch("../" + u, { method: "HEAD", cache: "no-store" }); if (!r.ok) badO.push(u); }
     check(`読み取りの部品(${list.length}ファイル)がすべて取れる`, !badO.length && list.some(u => u.includes("jpn.traineddata")), badO.join("、"));
     const appJs = await getText("../js/app.js");
-    check("オフライン用の保存先の名前が sw.js と同じ", (sw.match(/OCR_VERSION = "([^"]+)"/) || [])[1] === (appJs.match(/OCR_CACHE = "([^"]+)"/) || [])[1]);
+    const defsJs = await getText("../js/defs.js");
+    check("オフライン用の保存先の名前が sw.js と同じ", (sw.match(/OCR_VERSION = "([^"]+)"/) || [])[1] === (defsJs.match(/OCR_CACHE = "([^"]+)"/) || [])[1]);
 
     section("16. 料理一覧・食材の画面・ホーム画面の読み取り(iPhone 6枚・Android〔Pixel 9a〕3枚。項目ごとの正解数)");
     if (!document.getElementById("runScreens").checked) { T.log("skip", "「画面の読み取り」にチェックを入れると行います"); return; }

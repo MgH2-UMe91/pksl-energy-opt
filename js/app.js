@@ -37,14 +37,30 @@
   PKO.on = (name, fn) => { (listeners[name] = listeners[name] || []).push(fn); };
   PKO.emit = name => { for (const fn of listeners[name] || []) { try { fn(); } catch (e) { console.warn(e); } } };
 
-  // タブ
+  // タブ(recipes は条件タブ内のサブタブへ統合)
   PKO.showTab = function (name) {
-    document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+    if (name === "recipes") {
+      name = "cond";
+      if (PKO.showCondSub) PKO.showCondSub("recipe");
+    }
+    document.querySelectorAll("#tabs button, #mobTabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
     document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("hidden", s.id !== "tab_" + name));
-    document.body.dataset.tab = name;   // BOXタブは、画面の下を v2 のバーで終わらせる(css)
+    document.body.dataset.tab = name;
     const ui = PKO.load("ui", {}) || {};
     ui.tab = name; PKO.save("ui", ui);
   };
+
+  function updateHeaderSummary() {
+    const c = S.cond;
+    const fEl = PKO.$("hdrField"), sEl = PKO.$("hdrSub");
+    if (!c || !fEl || !sEl) return;
+    const modeName = (PKO.MODES.find(m => m[0] === c.mode) || [, "ワカクサ本島"])[1];
+    const genreName = c.genre || "全ジャンル";
+    const candN = PKO.selectCandidates ? PKO.selectCandidates(S.box || [], c.candLimit).length : (S.box || []).length;
+    fEl.textContent = modeName;
+    sEl.textContent = `${genreName} · なべ${c.pot ?? 15}${c.camp ? " · キャンプ" : ""} · 候補${candN}匹`;
+  }
+  PKO.updateHeaderSummary = updateHeaderSummary;
 
   // ---- ホーム画面に追加・オフライン(Service Worker) ----
   // 開発中(localhost)は、古いファイルが返って紛らわしいので登録しない。試すときは localStorage に pkopt_sw_dev=1 を入れる
@@ -55,7 +71,7 @@
   if (PKO.swEnabled) navigator.serviceWorker.register("sw.js").catch(e => console.warn("Service Worker を登録できませんでした", e));
 
   // 読み取りの部品を、通信なしでも使えるように保存する
-  const OCR_CACHE = "pkopt-ocr-2026-12-09a";   // sw.js の OCR_VERSION と同じ名前
+  const OCR_CACHE = PKO.OCR_CACHE || "pkopt-ocr-2026-12-09a";   // defs.js・sw.js の OCR_VERSION と同じ名前
   PKO.ocrCacheStatus = async function () {
     if (!("caches" in window)) return "この端末では保存できません";
     try {
@@ -78,7 +94,21 @@
   };
 
   async function init() {
-    document.querySelectorAll("#tabs button").forEach(b => b.addEventListener("click", () => PKO.showTab(b.dataset.tab)));
+    document.querySelectorAll("#tabs button, #mobTabs button").forEach(b => b.addEventListener("click", () => PKO.showTab(b.dataset.tab)));
+    const qBtn = PKO.$("btnQuickCond");
+    if (qBtn) qBtn.addEventListener("click", () => PKO.showTab("cond"));
+    const topRun = PKO.$("btnRunTop");
+    if (topRun) topRun.addEventListener("click", () => { PKO.showTab("result"); const r = PKO.$("btnRun"); if (r && !r.disabled) r.click(); });
+    // BOX「読取」シート内のボタン連携
+    const impDlg = PKO.$("boxImportDlg");
+    if (impDlg) {
+      impDlg.addEventListener("click", ev => {
+        const b = ev.target.closest("[data-sheet-open]");
+        if (b) { impDlg.close(); const d = PKO.$(b.dataset.sheetOpen); if (d && d.showModal) d.showModal(); return; }
+        if (ev.target.closest("#btnSheetManualAdd")) { impDlg.close(); if (PKO.openBoxEdit) PKO.openBoxEdit(null); return; }
+        if (ev.target.closest("#btnBoxExport")) { impDlg.close(); }
+      });
+    }
     PKO.initMenu();
     document.querySelectorAll(".engineVer").forEach(el => { el.textContent = PKO.ENGINE_VERSION; });
 
@@ -113,8 +143,11 @@
     }
 
     PKO.initBox(); PKO.initBoxV2(); PKO.initOcr(); PKO.initConditions(); PKO.initRecipes(); PKO.initResult(); PKO.initRebuild(); PKO.initScan();
+    PKO.on("cond", updateHeaderSummary);
+    PKO.on("box", updateHeaderSummary);
+    updateHeaderSummary();
     const ui = PKO.load("ui", {}) || {};
-    PKO.showTab(ui.tab || (S.box.length ? "result" : "recipes"));
+    PKO.showTab(ui.tab || (S.box.length ? "result" : "cond"));
   }
   init();
 })();

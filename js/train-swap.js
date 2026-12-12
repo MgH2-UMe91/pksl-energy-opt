@@ -93,4 +93,5 @@
     root.fullGen = wrapFullGen(root.fullGen);
   };
   PKO.trainSwapOff = v => { off = !!v; };
+  PKO.setTrainSwapFixedPhase = v => { fixedPhase = !!v; };
 })(typeof globalThis !== "undefined" ? globalThis : this);

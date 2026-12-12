@@ -4,7 +4,7 @@
   const PKO = window.PKO, S = () => PKO.state, $ = id => document.getElementById(id), esc = s => PKS.esc(s);
   const fmt = v => Math.round(v).toLocaleString("ja-JP");
   const pct = v => (v * 100).toFixed(1) + "%";
-  const planView = { manual: null };   // 結果のタブ:手で選んだブロック(null=時計で決める)
+  const planView = { manual: null, sub: "now", day: null };   // 結果のタブ:手で選んだブロック・サブタブ・1週間タブの選択曜日
   let manual = null, view = null;   // 描いている間だけ使う:手で選んだブロックと、立て直しの始まり(T-014。ふだんは null)
 
   /* ---------- 時刻 ---------- */
@@ -58,11 +58,12 @@
     const x = r.meals[m];
     const d = Math.floor(m / 3), k = m % 3;
     const head = `${PKO.DAY_NAMES[d]}曜の${PKO.MEAL_NAMES[k]}ごはん`;
-    if (view && m < view.startMeal) return `<div class="meal-row"><div class="meal-head"><span class="meal-when">🍽 ${head}</span></div><div class="meal-body"><span class="meal-none">立て直しの前のごはん(計算していません)</span></div></div>`;
+    const mIco = (PKO.MEAL_ICONS && PKO.MEAL_ICONS[k]) || "🍽";
+    if (view && m < view.startMeal) return `<div class="meal-row is-past"><div class="meal-head"><span class="meal-when">${mIco} ${head}</span></div><div class="meal-body"><span class="meal-none is-muted">立て直しの前のごはん(計算していません)</span></div></div>`;
     const capPill = x.cap ? `<span class="pill pill-pot">なべ ${fmt(x.cap)}</span>` : "";
     const body = x.recipe
-      ? `<span class="meal-name">${esc(x.label)}</span> <span class="meal-meta">${capPill}<span class="pill pill-energy">約${fmt(x.energy)}</span><span class="pill">大成功 ${pct(x.p)} · ×${x.mu.toFixed(2)}</span></span>`
-      : `<span class="meal-none">なし（食材が足りない）</span>${capPill}`;
+      ? `<span class="meal-name">${esc(x.label)}</span><span class="meal-meta"><span class="pill pill-energy">約${fmt(x.energy)}</span><span class="pill">大成功 ${pct(x.p)} · ×${x.mu.toFixed(2)}</span></span>`
+      : `<span class="meal-none">見送り<small>（週の食材が足りないため、倍率の低いこの回を省いています）</small></span>`;
     let cc = "";
     if (withCc) {
       const condRef = r.condSnapshot || S().cond;
@@ -75,14 +76,14 @@
       const tgt = PKO.normCcTarget(S().cond.ccTarget);
       const hit = tgt !== "" && x.ccStack * 100 >= tgt - 0.05;
       const tgtPct = tgt === "" ? null : Math.min(100, basePct + tgt);
-      const tgtMark = tgt === "" ? "" : (hit ? `<span class="pill cc-target-hit">目安 ${tgt}% に到達</span>` : `<span class="note cc-target-left">目安 ${tgt}% まで あと ${(tgt - x.ccStack * 100).toFixed(1)}%</span>`);
+      const tgtMark = tgt === "" ? "" : (hit ? `<span class="pill cc-target-hit">目安 ${tgt}% 到達</span>` : `<span class="note cc-target-left">目安 ${tgt}% まであと ${(tgt - x.ccStack * 100).toFixed(1)}%</span>`);
       cc = `<div class="cc-box${hit ? " cc-hit" : ""}">
-        <div class="cc-row"><span><span class="cc-dot cc-base"></span>基本 ${(baseP * 100).toFixed(0)}% ＋ <span class="cc-dot cc-stack"></span>積み上げ +${(x.ccStack * 100).toFixed(1)}%</span><b>大成功 ${pct(x.p)} <span class="note">(この時間帯 +${(x.ccAdd * 100).toFixed(1)}%)</span></b></div>
+        <div class="cc-top"><b class="cc-total">大成功 ${pct(x.p)}</b><span class="cc-add">この時間帯 +${(x.ccAdd * 100).toFixed(1)}%</span></div>
         <div class="cc-meter" aria-hidden="true"><div class="cc-base" style="width:${basePct}%"></div><div class="cc-stack" style="width:${stackPct}%"></div>${tgtPct != null ? `<div class="cc-tgt" style="left:${tgtPct}%"></div>` : ""}</div>
-        ${tgtMark ? `<div class="cc-target">${tgtMark}</div>` : ""}
+        <div class="cc-sub"><span class="cc-parts"><span class="cc-dot cc-base"></span>基本 ${(baseP * 100).toFixed(0)}% ＋ <span class="cc-dot cc-stack"></span>積み上げ +${(x.ccStack * 100).toFixed(1)}%</span>${tgtMark ? `<span class="cc-target">${tgtMark}</span>` : ""}</div>
       </div>`;
     }
-    return `<div class="meal-row"><div class="meal-head"><span class="meal-when">🍽 ${head}</span></div><div class="meal-body">${body}</div>${cc}</div>`;
+    return `<div class="meal-row${x.recipe ? "" : " is-skip"}"><div class="meal-head"><span class="meal-when">${mIco} ${head}</span>${capPill}</div><div class="meal-body">${body}</div>${cc}</div>`;
   }
   function changes(r, blk) {
     const cur = r.sched[blk], prev = blk > 0 ? r.sched[blk - 1] : null;
@@ -114,8 +115,7 @@
     const ch = changes(r, blk);
     return `<ul class="team">${r.sched[blk].map(i => {
       const p = r.pokes[i], m = marksOf(p), isNew = ch.add.includes(i) && blk > 0;
-      const badge = isNew ? '<span class="tbadge tbadge-in">IN</span>' : "";
-      return `<li class="${isNew ? "new" : ""} ${m ? "has-mk" : ""}"><span>${nameOf(r, i)}</span>${m ? `<span class="mk">${m}</span>` : ""}${badge}</li>`;
+      return `<li class="${isNew ? "new" : ""} ${m ? "has-mk" : ""}"><span>${nameOf(r, i)}</span>${m ? `<span class="mk">${m}</span>` : ""}</li>`;
     }).join("")}</ul>`;
   }
 
@@ -165,32 +165,55 @@
         <h2><span class="day-chip d${d}">${PKO.DAY_NAMES[d]}</span>${PKO.DAY_NAMES[d]}曜 ${PKO.BLOCK_LABELS[b]}</h2>
         <span class="time-pill">${clock(st)} 〜 ${clock(en)}</span>
       </div>
-      ${teamList(r, blk)}
-      ${blk > 0 && (ch.add.length || ch.del.length)
-        ? `<div class="chg">${ch.add.length ? `<span class="chg-grp"><span class="chg-lbl">入れる</span><span class="inn">${ch.add.map(i => nameOf(r, i)).join("、")}</span></span>` : ""}${ch.del.length ? `<span class="chg-grp"><span class="chg-lbl">外す</span><span class="outt">${ch.del.map(i => nameOf(r, i)).join("、")}</span></span>` : ""}</div>`
+      ${blk > 0 && ch.del.length
+        ? `<div class="chg"><span class="chg-grp"><span class="chg-lbl">外す</span><span class="outt">${ch.del.map(i => nameOf(r, i)).join("、")}</span></span></div>`
         : '<div class="note chg-none">前の時間帯からの入れ替えはありません</div>'}
+      ${teamList(r, blk)}
       <div class="now-meal">${nm != null ? mealLine(r, nm, true) : '<div class="note">今週の料理はおしまいです</div>'}</div>
+      <div class="now-nav-row">
+        <button type="button" class="btn small now-step" data-step-blk="${(blk + 20) % 21}">◀ 前の時間帯</button>
+        <button type="button" class="btn small now-step" data-step-blk="${(blk + 1) % 21}">次の時間帯 ▶</button>
+      </div>
     </div>`;
   }
 
-  function blockHtml(r, blk, cur) {
+  function blockCardHtml(r, blk, cur) {
     const d = Math.floor(blk / 3), b = blk % 3;
     const t = T(d);
-    const st = t.wakeMin + t.blockStart[b] * 60;
-    if (view && blk < view.startBlock) return `<div class="block rb-past"><span class="blk-main"><b>${PKO.BLOCK_LABELS[b]}</b> <span class="note">${clock(st)}〜 立て直しの前なので計算していません</span></span></div>`;
+    const st = t.wakeMin + t.blockStart[b] * 60, en = t.wakeMin + t.blockEnd[b] * 60;
+    if (view && blk < view.startBlock) return `<div class="sched-card rb-past"><div class="sched-head"><b>${PKO.DAY_NAMES[d]}曜 ${PKO.BLOCK_LABELS[b]}</b><span class="note">${clock(st)}〜</span></div><p class="note" style="margin:4px 0 0;">立て直しの前なので計算していません</p></div>`;
     const ch = changes(r, blk);
-    const swaps = blk > 0 ? ch.add.length : 0;
-    const ms = mealsInBlock(blk), nm = nextMealOfBlock(blk);
-    const nmText = nm == null ? "なし" : (r.meals[nm].label ? esc(r.meals[nm].label) : "なし");
-    const cc = showCc(r, blk);
-    return `<details class="block ${cur ? "current" : ""}"${cur ? " open" : ""}>
-      <summary><span class="blk-main"><b>${PKO.BLOCK_LABELS[b]}</b> <span class="note">${clock(st)}〜</span></span><span class="blk-meta">${swaps ? `<span class="swap-pill">入替 ${swaps}</span>` : `<span class="noswap-pill">維持</span>`}<span class="blk-meal">${nmText}</span></span></summary>
-      <div class="body">
-        ${teamList(r, blk)}
-        ${swaps ? `<div class="chg"><span class="chg-grp"><span class="chg-lbl">入れる</span><span class="inn">${ch.add.map(i => nameOf(r, i)).join("、")}</span></span><span class="chg-grp"><span class="chg-lbl">外す</span><span class="outt">${ch.del.map(i => nameOf(r, i)).join("、")}</span></span></div>` : ""}
-        ${(ms.length ? ms : (nm != null ? [nm] : [])).map(m => mealLine(r, m, cc)).join("")}
+    const ms = mealsInBlock(blk);
+    const mealLines = ms.length
+      ? ms.map(m => {
+          const x = r.meals[m], k = m % 3, ico = (PKO.MEAL_ICONS && PKO.MEAL_ICONS[k]) || "🍽";
+          return x.recipe
+            ? `<div class="sched-meal-line"><span class="sched-meal-name">${ico} ${esc(x.label)}</span><b class="sched-meal-e">${fmt(x.energy)}</b></div>`
+            : `<div class="sched-meal-line is-skip"><span class="sched-meal-name">${ico} 見送り</span></div>`;
+        }).join("")
+      : `<div class="sched-meal-sleep">💤 睡眠中（ごはん無し）</div>`;
+    return `<div class="sched-card${cur ? " is-cur" : ""}">
+      <div class="sched-head"><b>${PKO.DAY_NAMES[d]}曜 ${PKO.BLOCK_LABELS[b]}</b><span class="note">${clock(st)}〜${clock(en)}</span></div>
+      ${blk > 0 && ch.del.length ? `<div class="chg" style="margin:4px 0 6px;"><span class="chg-grp"><span class="chg-lbl">外す</span><span class="outt">${ch.del.map(i => nameOf(r, i)).join("、")}</span></span></div>` : ""}
+      ${teamList(r, blk)}
+      <div class="sched-meals">${mealLines}</div>
+    </div>`;
+  }
+
+  function ganttHtml(r) {
+    const active = r.pokes.filter(p => p.hours > 0).sort((a, b) => b.hours - a.hours).slice(0, 8);
+    if (!active.length) return "";
+    const colors = ["var(--skill)", "var(--berry)", "var(--recipe)", "var(--extra)", "var(--accent)", "#ec4899", "#14b8a6", "#f97316"];
+    return `<div class="panel gantt-card">
+      <div class="gantt-head"><b>週間 稼働マップ</b><span class="note">月〜日（朝/昼/夜）</span></div>
+      <div class="gantt-grid">
+        <div class="gantt-hdr"><span></span>${PKO.DAY_NAMES.map(d => `<span>${d}</span>`).join("")}</div>
+        ${active.map((p, idx) => {
+          const col = colors[idx % colors.length];
+          return `<div class="gantt-row"><span class="gantt-name">${esc(p.label)}</span><span class="gantt-cells">${r.sched.map((blk, bi) => `<i class="${blk.includes(p.i) ? "on" : ""}${bi % 3 === 0 ? " gap" : ""}" style="--gc:${col}"></i>`).join("")}</span></div>`;
+        }).join("")}
       </div>
-    </details>`;
+    </div>`;
   }
 
   function ingTable(r) {
@@ -216,22 +239,29 @@
   function renderBody(host, r, vs, again) {
     let loc = manual === null ? PKO.locateNow(new Date(), S().cond) : { block: manual, d: Math.floor(manual / 3), b: manual % 3, nextMeal: nextMealOfBlock(manual) };
     if (view && manual === null && loc.block < view.startBlock) loc = { block: view.startBlock, d: Math.floor(view.startBlock / 3), b: view.startBlock % 3, nextMeal: view.startMeal };
-    const d0 = view ? Math.floor(view.startBlock / 3) : 0;   // 立て直しは、始まりの曜日から出す
-    const days = PKO.DAY_NAMES.map((dn, d) => {
-      if (d < d0) return "";
-      const blocks = [0, 1, 2].map(b => blockHtml(r, 3 * d + b, 3 * d + b === loc.block)).join("");
-      const swaps = [0, 1, 2].reduce((a, b) => a + (3 * d + b > 0 ? changes(r, 3 * d + b).add.length : 0), 0);
-      return `<details class="day"${d === loc.d ? " open" : ""}><summary><span class="day-sum-l"><span class="day-chip d${d}">${dn}</span><span>${dn}曜</span>${d === 6 ? '<span class="pill pill-sun">3倍</span>' : ""}</span><span class="day-sum-r"><span class="day-tot">${fmt(r.dayTot[d])}</span><span class="swap-count">${swaps ? `入替 ${swaps}` : "固定"}</span></span></summary><div class="blocks">${blocks}</div></details>`;
-    }).join("");
-    let cum = 0;
-    const dayRows = r.dayTot.map((v, d) => { if (d < d0) return ""; cum += v; return `<div class="kv"><span><span class="day-chip d${d}">${PKO.DAY_NAMES[d]}</span>${PKO.DAY_NAMES[d]}曜</span><b>${fmt(v)} <span class="note">(累計 ${fmt(cum)})</span></b></div>`; }).join("");
-    // 計算に使う時刻・睡眠の同期(回復するチームを含む)・大成功の確率。曜日ごとなら7日分(T-012)
-    const timeKey = c => { const n = PKO.normalizeCond(c); return JSON.stringify([n.wake, n.meals, n.swaps, n.bed, PKO.ccBaseOf(n), n.nightSyncOn, n.nightSyncAt, n.nightSyncScore, n.nightSyncTeam, n.napSyncOn, n.napSyncAt, n.napSyncScore, n.napSyncTeam, n.wake.mode === "perDay" ? n.dayTimes : null]); };
-    // 条件タブの時刻・編成替え・大成功の確率・睡眠の同期(回復するチーム)が変わったとき、またはBOXの候補が計算したときと変わったとき(増減・入れ替え)は、古い結果の注意を出す
+    const d0 = view ? Math.floor(view.startBlock / 3) : 0;
+    if (vs.day == null || vs.day < d0) vs.day = loc.d;
+    if (!vs.sub) vs.sub = "now";
+
+    // 条件・レシピLv・備蓄の全体比較(変更漏れをなくす)
+    const condKey = c => {
+      const n = PKO.normalizeCond(c);
+      const copy = Object.assign({}, n);
+      delete copy.ccTarget;   // 表示だけの目安は再計算不要
+      return JSON.stringify(copy);
+    };
     const candStale = (() => { const then = r.pokes.map(p => p.id); if (then.some(x => x == null)) return false; const now = PKO.selectCandidates(S().box, S().cond.candLimit).map(x => x.id); return now.length !== then.length || now.some(x => !then.includes(x)); })();
-    const condStale = !!r.condSnapshot && timeKey(r.condSnapshot) !== timeKey(S().cond);
-    const stale = condStale || candStale ? `<div class="panel"><p class="note" style="color:var(--warn);margin:0;">${condStale ? "条件タブの時刻・編成替え・大成功の確率・睡眠の同期のどれかが、計算したときと変わっています(古い結果です)。表示の時刻は今の設定に合わせています。" : ""}${candStale ? "BOXの候補が、計算したときと変わっています(古い結果です)。" : ""}計算に反映するには「最適化する」を押し直してください。</p></div>` : "";
+    const condStale = !!r.condSnapshot && condKey(r.condSnapshot) !== condKey(S().cond);
+    const recipeStale = !!r.recipeLvSnapshot && JSON.stringify(r.recipeLvSnapshot) !== JSON.stringify({ mode: S().recipeLv.mode, uniform: S().recipeLv.uniform, levels: S().recipeLv.levels || {} });
+    const stockStale = !view && !!r.stockSnapshot && S().cond.stockInput === "manual" && JSON.stringify(r.stockSnapshot) !== JSON.stringify(S().stock || {});
+    const staleReasons = [];
+    if (condStale) staleReasons.push("条件");
+    if (recipeStale) staleReasons.push("レシピLv");
+    if (stockStale) staleReasons.push("備蓄");
+    if (candStale) staleReasons.push("BOX候補");
+    const stale = staleReasons.length ? `<div class="panel stale-banner"><p class="note" style="color:var(--warn);margin:0;">⚠ ${staleReasons.join("・")}が前回の計算から変更されています。「最適化する」を押し直すと反映されます。</p></div>` : "";
     const old = r.engine !== PKO.ENGINE_VERSION ? `<p class="note" style="color:var(--warn)">この結果は計算の版 ${esc(r.engine)} で出したものです。</p>` : "";
+
     const bTot = Math.max(1, r.breakdown.berry + r.breakdown.skill + r.breakdown.recipe + r.breakdown.extra);
     const segs = [
       { cls: "seg-berry", label: "きのみ", val: r.breakdown.berry },
@@ -254,59 +284,107 @@
       <div class="stack-legend">${segs.map(s => `<div class="leg-item"><span class="leg-dot ${s.cls}"></span><span>${s.label}</span><b>${fmt(s.val)}</b></div>`).join("")}</div>
       ${r.baselineSched ? `<p class="note" style="margin:8px 0 0;">5体固定の最良編成: ${r.baselineSched.map(i => nameOf(r, i)).join("、")}</p>` : ""}
     </div>`;
-    host.innerHTML = `${stale}${nowCard(r, loc)}${trainSwapCard(r)}
-      ${heroSummary}
-      <h3 class="sec-title">1週間の編成と料理</h3>
-      <p class="note legend">${CC_ICO} 大成功の確率を上げる子(料理チャンス・料理アシスト・料理アドバンス) / ${POT_SVG} 鍋を大きくする子(料理パワーアップ・料理アドバンス) / ${HEART_SVG} 元気を回復(げんきオール・エール・チャージ)</p>
-      ${days}
-      <details class="fold"><summary>曜日ごとの予想</summary><div class="inner">${dayRows}<p class="note">実績との比較は、下の「実績」にあります。</p></div></details>
-      <details class="fold"><summary>食材の集計(1週間)</summary><div class="inner">${ingTable(r)}
-        ${r.extraList.length ? `<p><b>なべの余り枠に入れる食材:</b>${r.extraList.map(([n, v]) => `${esc(n)} ${fmt(v)}個`).join("、")}</p>` : ""}
-        ${r.stockPlan ? `<p><b>週末備蓄(${r.stockN}個)の内訳の提案:</b>${r.stockPlan.map(([n, v]) => `${esc(n)} ${fmt(v)}個`).join("、") || "備蓄は使いません"}</p>` : ""}
-      </div></details>
-      <details class="fold"><summary>ポケモン別(編成時間・げんき)</summary><div class="inner">
-        ${r.pokes.filter(p => p.hours > 0).sort((a, b) => b.hours - a.hours).map(p => `<div class="kv"><span>${esc(p.label)}</span><b>${p.hours.toFixed(0)}時間・げんき平均 ${p.genkiAvg.toFixed(0)}・${fmt(p.helps)}回</b></div>`).join("")}
-      </div></details>
-      ${r.warnings.length ? `<details class="fold"><summary>注意(${r.warnings.length})</summary><div class="inner">${r.warnings.map(w => `<p class="note">・${esc(w)}</p>`).join("")}</div></details>` : ""}
-      <p class="note">計算日時 ${new Date(r.at).toLocaleString("ja-JP")} ・ 計算の版 ${esc(r.engine)}</p>${old}`;
-    host.querySelector(".now-pick").addEventListener("change", ev => { vs.manual = ev.target.value === "" ? null : Number(ev.target.value); again(); });
+
+    const dayBar = `<div class="day-strip">${PKO.DAY_NAMES.map((dn, d) => {
+      const dis = d < d0, active = d === vs.day;
+      const totK = r.dayTot[d] >= 1000 ? `${Math.round(r.dayTot[d] / 1000)}k` : fmt(r.dayTot[d]);
+      const cls = ["day-pill", d === 5 ? "is-sat" : "", d === 6 ? "is-sun" : "", active ? "is-active" : "", dis ? "is-dis" : ""].filter(Boolean).join(" ");
+      return `<button type="button" class="${cls}" data-pick-day="${d}"${dis ? " disabled" : ""}><span>${dn}${d === 6 ? "★" : ""}</span><small>${totK}</small></button>`;
+    }).join("")}</div>`;
+
+    const dayBlocks = [0, 1, 2].map(b => blockCardHtml(r, 3 * vs.day + b, 3 * vs.day + b === loc.block)).join("");
+
+    const activePokes = r.pokes.filter(p => p.hours > 0).sort((a, b) => b.hours - a.hours);
+    const workBars = `<div class="panel">
+      <h2 style="margin-bottom:4px;">今週の出番（168時間中）</h2>
+      <p class="note" style="margin-top:0;">編成に入っている合計時間と平均げんき</p>
+      <div class="work-list">${activePokes.map(p => {
+        const w = Math.min(100, Math.round(p.hours / 168 * 100));
+        return `<div class="work-item"><div class="work-top"><b>${esc(p.label)}</b><span class="note">${p.hours.toFixed(0)}時間 · げんき平均 ${p.genkiAvg.toFixed(0)}</span></div><div class="work-bar"><i style="width:${w}%"></i></div></div>`;
+      }).join("")}</div>
+    </div>`;
+
+    const subTabs = `<div class="res-subtabs" role="tablist">
+      <button type="button" class="rsub-btn${vs.sub === "now" ? " active" : ""}" data-rsub="now" role="tab">今やること</button>
+      <button type="button" class="rsub-btn${vs.sub === "sched" ? " active" : ""}" data-rsub="sched" role="tab">1週間</button>
+      <button type="button" class="rsub-btn${vs.sub === "prog" ? " active" : ""}" data-rsub="prog" role="tab">進捗</button>
+    </div>`;
+
+    const actualEl = !view ? $("actualHost") : null;
+    if (actualEl) actualEl.classList.toggle("hidden", vs.sub !== "prog");
+
+    let bodyHtml = "";
+    if (vs.sub === "now") {
+      // 立て直し結果(view あり)では上の「予定と見比べる」カードに合計と内訳バーを統合しているため heroSummary を重複表示しない
+      bodyHtml = `${view ? "" : heroSummary}${nowCard(r, loc)}${trainSwapCard(r)}`;
+    } else if (vs.sub === "sched") {
+      bodyHtml = `${dayBar}<div class="sched-list">${dayBlocks}</div>${ganttHtml(r)}`;
+    } else {
+      bodyHtml = `${workBars}${r.warnings.length ? `<details class="fold"><summary>注意(${r.warnings.length})</summary><div class="inner">${r.warnings.map(w => `<p class="note">・${esc(w)}</p>`).join("")}</div></details>` : ""}`;
+    }
+
+    host.innerHTML = `${stale}${subTabs}${bodyHtml}<p class="note">計算日時 ${new Date(r.at).toLocaleString("ja-JP")} ・ 計算の版 ${esc(r.engine)}</p>${old}`;
+    const pick = host.querySelector(".now-pick");
+    if (pick) pick.addEventListener("change", ev => { vs.manual = ev.target.value === "" ? null : Number(ev.target.value); again(); });
+    host.querySelectorAll("[data-step-blk]").forEach(b => b.addEventListener("click", () => { vs.manual = Number(b.dataset.stepBlk); again(); }));
+    host.querySelectorAll("[data-rsub]").forEach(b => b.addEventListener("click", () => { vs.sub = b.dataset.rsub; again(); }));
+    host.querySelectorAll("[data-pick-day]").forEach(b => b.addEventListener("click", () => { vs.day = Number(b.dataset.pickDay); again(); }));
+  }
+
+  function syncRunPanelVisibility() {
+    const panel = $("runStatusPanel");
+    if (!panel) return;
+    const busy = !$("btnCancel").classList.contains("hidden");
+    const hasMsg = !!($("runMsg") && $("runMsg").textContent.trim());
+    const hasWarn = !!($("runInfo") && $("runInfo").textContent.trim());
+    panel.classList.toggle("hidden", !busy && !hasMsg && !hasWarn);
+    const topBtn = $("btnRunTop");
+    if (topBtn) {
+      topBtn.disabled = busy;
+      const sp = topBtn.querySelector("span");
+      if (sp) sp.textContent = busy ? "計算中…" : "最適化";
+    }
   }
 
   function updateInfo() {
     const c = S().cond || PKO.defaultCond();
     const n = PKO.selectCandidates(S().box, c.candLimit).length;
-    $("runInfo").textContent = `BOX ${S().box.length}匹のうち、候補 ${n}匹で計算します`;
-    // 候補が5匹より少ないと、5体の編成にならない(いる分だけで組む)
-    if (n > 0 && n < 5) { const w = document.createElement("div"); w.className = "run-warn"; w.style.cssText = "color:var(--warn);margin-top:4px;"; w.textContent = `候補が${n}匹です。5匹より少ないので、${n}匹だけで編成します(BOXの「候補」で増やせます)`; $("runInfo").appendChild(w); }
-    const pills = $("runPills");
-    if (pills) {
-      const modeName = (PKO.MODES.find(m => m[0] === c.mode) || [, "ワカクサ本島"])[1];
-      const genreName = c.genre || "全ジャンル";
-      pills.innerHTML = `<span class="pill">${esc(modeName)}</span><span class="pill">${esc(genreName)}</span><span class="pill">なべ ${esc(c.pot ?? 15)}</span>${c.camp ? '<span class="pill pill-accent">キャンプ</span>' : ""}`;
+    const info = $("runInfo");
+    if (info) {
+      info.textContent = "";
+      if (n > 0 && n < 5) {
+        const w = document.createElement("div");
+        w.className = "run-warn";
+        w.style.cssText = "color:var(--warn);";
+        w.textContent = `候補が${n}匹です。5匹より少ないので、${n}匹だけで編成します(BOXで増やせます)`;
+        info.appendChild(w);
+      }
     }
+    syncRunPanelVisibility();
   }
 
   function run() {
     const cands = PKO.selectCandidates(S().box, S().cond.candLimit);
     const msg = $("runMsg");
-    if (!cands.length) { msg.textContent = "候補のポケモンがいません。BOXに登録してください"; msg.className = "msg ng"; return; }
-    if (PKO.optimizerBusy()) { msg.textContent = "立て直しの計算中です。終わってから押してください"; msg.className = "msg ng"; return; }
+    if (!cands.length) { msg.textContent = "候補のポケモンがいません。BOXに登録してください"; msg.className = "msg ng"; syncRunPanelVisibility(); return; }
+    if (PKO.optimizerBusy()) { msg.textContent = "立て直しの計算中です。終わってから押してください"; msg.className = "msg ng"; syncRunPanelVisibility(); return; }
     $("btnRun").disabled = true; $("btnCancel").classList.remove("hidden");
     $("runBar").classList.remove("hidden"); $("runBar").firstElementChild.style.width = "0%";
     msg.textContent = "準備しています…"; msg.className = "msg";
+    syncRunPanelVisibility();
     const t0 = Date.now();
-    const finish = () => { $("btnRun").disabled = false; $("btnCancel").classList.add("hidden"); $("runBar").classList.add("hidden"); };
+    const finish = () => { $("btnRun").disabled = false; $("btnCancel").classList.add("hidden"); $("runBar").classList.add("hidden"); syncRunPanelVisibility(); };
     PKO.runOptimizer({ candidates: cands, cond: S().cond, recipeLv: S().recipeLv, stock: S().stock }, {
       onProgress: (p, m) => { $("runBar").firstElementChild.style.width = Math.round(p * 100) + "%"; msg.textContent = `${m}(${Math.round(p * 100)}%)`; },
       onDone: result => {
-        finish();
         S().result = { result, savedAt: Date.now() };
         const ok = PKO.save("result", S().result);
         msg.textContent = `計算しました(${((Date.now() - t0) / 1000).toFixed(0)}秒)` + (ok ? "" : "。※この端末には保存できませんでした");
         msg.className = "msg ok";
+        finish();
         planView.manual = null; render(); PKO.emit("result");
       },
-      onError: (m, stack) => { finish(); msg.textContent = "計算できませんでした:" + m; msg.className = "msg ng"; if (stack) console.warn(stack); }
+      onError: (m, stack) => { msg.textContent = "計算できませんでした:" + m; msg.className = "msg ng"; finish(); if (stack) console.warn(stack); }
     });
   }
 
@@ -315,6 +393,7 @@
     $("btnCancel").addEventListener("click", () => {
       if (PKO.cancelOptimizer()) { $("runMsg").textContent = "中止しました"; $("runMsg").className = "msg"; }
       $("btnRun").disabled = false; $("btnCancel").classList.add("hidden"); $("runBar").classList.add("hidden");
+      syncRunPanelVisibility();
     });
     PKO.on("box", () => { updateInfo(); if ($("tab_result").classList.contains("hidden")) render(); });   // 候補を変えたら、結果の「古い結果です」の注意も合わせる
     PKO.on("cond", () => { updateInfo(); if ($("tab_result").classList.contains("hidden")) render(); });   // 時刻を変えたら表示も合わせる

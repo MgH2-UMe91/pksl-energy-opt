@@ -6,9 +6,10 @@
   "use strict";
   const PKO = window.PKO, S = () => PKO.state, $ = id => document.getElementById(id), esc = s => PKS.esc(s);
   const fmt = v => Math.round(v).toLocaleString("ja-JP");
-  const view = { manual: null };   // 結果の「時間帯を手で選ぶ」
+  const view = { manual: null, sub: "now", day: null };   // 結果の「時間帯を手で選ぶ」
+  let stockOpen = null;   // 今の在庫の折りたたみ状態(null=結果があれば閉じる・なければ開く)
 
-  function defaults() { return { auto: true, d: 0, k: 0, cooked: false, cc: 0, pot: 0, stock: {}, result: null, savedAt: 0 }; }
+  function defaults() { return { auto: true, d: 0, k: 0, cooked: false, cc: 0, pot: 0, e0: 100, useBoxGenki: true, stock: {}, result: null, savedAt: 0 }; }
   function R() { return S().rebuild; }
   function save() { PKO.save("rebuild", R()); }
 
@@ -23,50 +24,78 @@
   const opt = (v, label, cur) => `<option value="${v}"${String(v) === String(cur) ? " selected" : ""}>${esc(label)}</option>`;
 
   function stockTotal() { return Object.values(R().stock).reduce((a, b) => a + (Number(b) || 0), 0); }
+  function stockEntries() { return ING_NAMES.map(n => [n, Math.max(0, Math.floor(Number(R().stock[n]) || 0))]).filter(([, v]) => v > 0); }
+  function stockSummaryHtml() {
+    const entries = stockEntries(), tot = entries.reduce((a, [, v]) => a + v, 0);
+    const chips = entries.length
+      ? `<div class="rb-stock-chips">${entries.map(([n, v]) => `<span class="rb-chip" title="${esc(n)}">${PKO.ingEmoji(n)}<b>${fmt(v)}</b></span>`).join("")}</div>`
+      : `<p class="note" style="margin:4px 0 0;">在庫は0個です</p>`;
+    return { tot, kinds: entries.length, chips };
+  }
 
   function renderForm() {
-    const x = R(), st = startOf();
+    const x = R(), st = startOf(), hasRes = !!x.result;
+    const isStockOpen = stockOpen === null ? !hasRes : stockOpen;
+    const ss = stockSummaryHtml();
     // 食材の画面の読み取り(js/ui/scan.js の #scanBagHost)をこのタブに出しているときは、描き直しで消えないように、いったん外へ出して戻す
     const bagEl = $("scanBagHost"), bagHere = !!bagEl && $("rebuildHost").contains(bagEl);
     if (bagHere) $("rebuildHost").before(bagEl);
     $("rebuildHost").innerHTML = `
-    <div class="panel">
-      <h2>立て直し</h2>
-      <p class="note">今の食材の在庫から、その日から日曜までの編成と料理を計算し直します。結果のタブ(週はじめの予定)はそのまま残ります。元気は全員100として計算します。候補・探索の細かさ・時刻などは条件タブと同じです。</p>
+    <div class="panel rb-card">
+      <div class="rb-head">
+        <h2>立て直し</h2>
+        ${hasRes ? '<button type="button" class="btn small rb-jump" id="rbJumpResult">結果を見る ↓</button>' : ""}
+      </div>
+      <p class="note">今の食材の在庫から、その日から日曜までの編成と料理を計算し直します。結果のタブ(週はじめの予定)は残ります。元気は全員100・条件は条件タブと同じです。</p>
       <label class="switch-row"><span>始まりを今の時刻から決める</span><input type="checkbox" class="sw-input" data-rb="auto"${x.auto ? " checked" : ""}><span class="sw-track" aria-hidden="true"></span></label>
-      <div class="grid2">
+      <div class="grid2 rb-when-grid">
         <label class="field"><span>曜日</span><select data-rb="d"${x.auto ? " disabled" : ""}>${PKO.DAY_NAMES.map((n, i) => opt(i, n + "曜", st.d)).join("")}</select></label>
         <label class="field"><span>ごはん</span><select data-rb="k"${x.auto ? " disabled" : ""}>${PKO.MEAL_NAMES.map((n, i) => opt(i, n + "ごはん", st.k)).join("")}</select></label>
       </div>
       <label class="switch-row"><span>このごはんはもう作った</span><input type="checkbox" class="sw-input" data-rb="cooked"${x.cooked ? " checked" : ""}><span class="sw-track" aria-hidden="true"></span></label>
-      <p class="note" id="rbStartNote">${st.done ? "今週のごはんは、もう残っていません。" : `${esc(mealName(st.first))}から日曜の夜ごはんまでを計算します。`}</p>
+      <div class="rb-range-bar${st.done ? " is-done" : ""}" id="rbStartNote">${st.done ? "今週のごはんは、もう残っていません。" : `計算範囲：<b>${esc(mealName(st.first))}</b> 〜 日曜の夜ごはん`}</div>
     </div>
-    <div class="panel">
-      <h2>今の在庫</h2>
-      <div class="btnrow">
-        <button type="button" class="btn small" id="rbCopyStock">条件の備蓄(手入力)を写す</button>
-        <label class="btn small">食材の画面を読む<input type="file" id="rbBagFile" accept="image/*" multiple class="visually-hidden" aria-label="食材の画面のスクショから今の在庫を読む"></label>
+    <div class="panel rb-card">
+      <div class="rb-head">
+        <h2>今の在庫</h2>
+        <span class="pill pill-accent" id="rbStockTotal">合計 ${fmt(ss.tot)}個・${ss.kinds}種</span>
+      </div>
+      <div class="btnrow rb-stock-acts">
+        <button type="button" class="btn small" id="rbCopyStock">条件の備蓄を写す</button>
+        <label class="btn small rb-cam-btn"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>食材画面を読む</span><input type="file" id="rbBagFile" accept="image/*" multiple class="visually-hidden" aria-label="食材の画面のスクショから今の在庫を読む"></label>
         <button type="button" class="btn small" id="rbClearStock">全部0にする</button>
       </div>
       <div id="rbBagSlot"></div>
-      <div class="grid2">${ING_NAMES.map(n => `<label class="field"><span>${esc(n)}</span><input type="number" min="0" step="1" inputmode="numeric" data-rbstock="${esc(n)}" value="${esc(x.stock[n] ?? "")}"></label>`).join("")}</div>
-      <p class="note" id="rbStockTotal">合計 ${fmt(stockTotal())} 個</p>
+      <div id="rbStockPreview">${ss.chips}</div>
+      <details class="rb-stock-fold" id="rbStockFold"${isStockOpen ? " open" : ""}>
+        <summary><span>食材ごとに入力する</span><span class="chev" aria-hidden="true"></span></summary>
+        <div class="rb-stock-grid">${ING_NAMES.map(n => `<label class="rb-ing-item"><span title="${esc(n)}">${PKO.ingEmoji(n)} ${esc(n)}</span><input type="number" min="0" step="1" inputmode="numeric" data-rbstock="${esc(n)}" value="${esc(x.stock[n] ?? "")}" placeholder="0"></label>`).join("")}</div>
+      </details>
     </div>
-    <div class="panel">
-      <h2>積み立て</h2>
+    <div class="panel rb-card">
+      <h2>積み立て・目安</h2>
       <div class="grid2">
         <label class="field"><span>料理チャンスの積み立て(%)</span><input type="number" min="0" max="70" step="1" inputmode="numeric" data-rb="cc" value="${esc(x.cc)}"></label>
         <label class="field"><span>なべの増加(個)</span><input type="number" min="0" step="1" inputmode="numeric" data-rb="pot" value="${esc(x.pot)}"></label>
       </div>
-      <p class="note">ゲームのなべや料理の画面で見られる、今の値を入れます(料理チャンスは最大70%)。最初に作るごはんに足します。</p>
+      <p class="note">ゲームのなべや料理の画面で見られる今の値(料理チャンスは最大70%)。最初に作るごはんに足します。</p>
+      <div class="rb-genki-box">
+        <label class="switch-row"><span>BOXの現在げんきを引き継ぐ</span><input type="checkbox" class="sw-input" data-rb="useBoxGenki"${x.useBoxGenki !== false ? " checked" : ""}><span class="sw-track" aria-hidden="true"></span></label>
+        <div class="rb-genki-slider">
+          <div class="rb-genki-top"><span class="note">未設定の子の基準げんき</span><b id="rbE0Val">${Number.isFinite(Number(x.e0)) ? x.e0 : 100}</b></div>
+          <input type="range" min="0" max="150" step="5" data-rb="e0" value="${Number.isFinite(Number(x.e0)) ? x.e0 : 100}">
+        </div>
+      </div>
       ${ccTargetField()}
     </div>
-    <div class="panel run-panel">
+    <div class="panel run-panel rb-run">
       <div class="btnrow" style="margin:0;"><button class="btn primary run-cta" id="rbRun" type="button"${st.done ? " disabled" : ""}>立て直す</button><button class="btn hidden" id="rbCancel" type="button">中止</button></div>
       <div class="progress hidden" id="rbBar"><div></div></div>
       <div class="msg" id="rbMsg"></div>
     </div>`;
     if (bagHere) $("rbBagSlot").appendChild(bagEl);
+    const fold = $("rbStockFold");
+    if (fold) fold.addEventListener("toggle", () => { stockOpen = fold.open; });
   }
 
   // 料理チャンスの目安(T-015):条件(cond.ccTarget)に保存する。結果の各ごはんに、積み上げ(期待値)が届いたかの目印を出すだけで、計算と探索には使わない。
@@ -76,8 +105,10 @@
     const plan = S().result && S().result.result;
     if (!PKO.resultHasCc(plan) && !PKO.resultHasCc(R().result)) return "";
     const v = PKO.normCcTarget(S().cond.ccTarget);
-    return `<label class="field" style="margin-top:8px;"><span>ここまで貯めたい料理チャンスの目安(%)</span><input type="number" min="0" max="${PKO.CC_TARGET_MAX}" step="1" inputmode="numeric" data-rbtgt value="${esc(v)}" placeholder="空欄で目安なし"></label>
-      <p class="note" id="rbTgtNote">${tgtNote || `結果の各ごはんで、ごはんの前の積み上げ(期待値)が目安に届いたところに目印を出します。表示だけで、計算は変わりません。上限は${PKO.CC_TARGET_MAX}%です。`}</p>`;
+    return `<div class="rb-tgt-sec">
+      <label class="field"><span>料理チャンスの目安(%) <small class="rb-tag-disp">表示のみ</small></span><input type="number" min="0" max="${PKO.CC_TARGET_MAX}" step="1" inputmode="numeric" data-rbtgt value="${esc(v)}" placeholder="空欄で目安なし"></label>
+      <p class="note" id="rbTgtNote">${tgtNote || `結果の各ごはんで、ごはん前の積み上げ(期待値)が目安に届いたところに目印を出します。計算は変わりません(上限${PKO.CC_TARGET_MAX}%)。`}</p>
+    </div>`;
   }
 
   function renderResult() {
@@ -85,13 +116,32 @@
     if (!x.result) { host.innerHTML = ""; return; }
     const r = x.result, rb = r.rebuild, plan = S().result && S().result.result;
     const pt = rb.planTotal;
-    const cmp = `<div class="panel rb-compare">
-      <h2>予定と見比べる</h2>
-      <div class="kv"><span>週はじめの予定(結果のタブ)の週合計</span><b>${plan ? fmt(plan.total) : "まだありません"}</b></div>
-      <div class="kv"><span>予定の編成のまま、${esc(mealName(rb.startMeal))}から続けたとき</span><b>${pt != null ? fmt(pt) : "出せません"}</b></div>
-      <div class="kv"><span>立て直し(${esc(mealName(rb.startMeal))}から)</span><b>${fmt(r.total)}</b></div>
-      ${pt != null ? `<div class="kv"><span>立て直しで増える分</span><b>${r.total - pt >= 0 ? "+" : ""}${fmt(r.total - pt)}(${pt > 0 ? ((r.total / pt - 1) * 100).toFixed(1) : "0.0"}%)</b></div>` : `<p class="note">週はじめの予定がないか、予定に入っていた子が今の候補にいないため、予定のままの見込みは出せません。</p>`}
-      <p class="note">どちらも、同じ始まり・同じ在庫・元気100で計算した見込みです。計算日時 ${new Date(r.at).toLocaleString("ja-JP")}</p>
+    const diff = pt != null ? r.total - pt : null;
+    const diffPct = pt != null && pt > 0 ? ((r.total / pt - 1) * 100).toFixed(1) : "0.0";
+    const bTot = Math.max(1, r.breakdown.berry + r.breakdown.skill + r.breakdown.recipe + r.breakdown.extra);
+    const segs = [
+      { cls: "seg-berry", label: "きのみ", val: r.breakdown.berry },
+      { cls: "seg-skill", label: "スキル", val: r.breakdown.skill },
+      { cls: "seg-recipe", label: "料理", val: r.breakdown.recipe },
+      { cls: "seg-extra", label: "追加食材", val: r.breakdown.extra }
+    ];
+    const diffBadge = diff != null
+      ? `<span class="pill ${diff >= 0 ? "pill-gain" : ""}" style="${diff < 0 ? "background:var(--out);color:var(--out-ink);" : ""}">${diff >= 0 ? "+" : ""}${fmt(diff)} (${diff >= 0 ? "+" : ""}${diffPct}%)</span>`
+      : "";
+    const cmp = `<div class="panel rb-compare hero-summary">
+      <div class="hero-top">
+        <div>
+          <div class="note" style="margin:0;">立て直し後（${esc(mealName(rb.startMeal))}〜日曜）</div>
+          <div class="hero-num">${fmt(r.total)}</div>
+        </div>
+        <div class="hero-gain">
+          ${diffBadge}
+          <div class="note" style="text-align:right;">${pt != null ? `予定のまま ${fmt(pt)}` : "予定との比較なし"}</div>
+        </div>
+      </div>
+      <div class="stack-bar" aria-label="エナジー内訳">${segs.map(s => `<div class="${s.cls}" style="width:${(s.val / bTot * 100).toFixed(1)}%"></div>`).join("")}</div>
+      <div class="stack-legend">${segs.map(s => `<div class="leg-item"><span class="leg-dot ${s.cls}"></span><span>${s.label}</span><b>${fmt(s.val)}</b></div>`).join("")}</div>
+      <p class="note" style="margin:8px 0 0;">${plan ? `週はじめの予定合計: ${fmt(plan.total)} · ` : ""}計算日時 ${new Date(r.at).toLocaleString("ja-JP")}</p>
     </div>`;
     host.innerHTML = cmp + '<div id="rbView"></div>';
     PKO.renderResultView($("rbView"), r, view, renderResult);
@@ -117,14 +167,15 @@
     const t0 = Date.now();
     const finish = () => { $("rbRun").disabled = false; $("rbCancel").classList.add("hidden"); $("rbBar").classList.add("hidden"); };
     PKO.runOptimizer({ candidates: cands, cond: S().cond, recipeLv: S().recipeLv, stock: S().stock,
-      rebuild: { meal: st.m, cooked: !!x.cooked, cc: Number(x.cc) || 0, pot: Number(x.pot) || 0, stock, planSched } }, {
+      rebuild: { meal: st.m, cooked: !!x.cooked, cc: Number(x.cc) || 0, pot: Number(x.pot) || 0, e0: Number.isFinite(Number(x.e0)) ? Number(x.e0) : 100, useBoxGenki: x.useBoxGenki !== false, stock, planSched } }, {
       onProgress: (p, m) => { $("rbBar").firstElementChild.style.width = Math.round(p * 100) + "%"; setMsg(`${m}(${Math.round(p * 100)}%)`); },
       onDone: result => {
         finish();
         x.result = result; x.savedAt = Date.now();
         save();
+        stockOpen = false;
+        view.manual = null; renderForm(); renderResult();
         setMsg(`計算しました(${((Date.now() - t0) / 1000).toFixed(0)}秒)`, "ok");
-        view.manual = null; renderResult();
       },
       onError: (m, stack) => { finish(); setMsg("計算できませんでした:" + m, "ng"); if (stack) console.warn(stack); }
     });
@@ -150,7 +201,11 @@
       }
       if (t.dataset.rbstock) {
         x.stock[t.dataset.rbstock] = t.value === "" ? "" : Math.max(0, Math.floor(Number(t.value) || 0));
-        save(); $("rbStockTotal").textContent = `合計 ${fmt(stockTotal())} 個`; return;
+        save();
+        const ss = stockSummaryHtml();
+        $("rbStockTotal").textContent = `合計 ${fmt(ss.tot)}個・${ss.kinds}種`;
+        const pv = $("rbStockPreview"); if (pv) pv.innerHTML = ss.chips;
+        return;
       }
       const k = t.dataset.rb;
       if (!k) return;
@@ -158,6 +213,8 @@
         x.auto = t.checked;
         if (!x.auto) { const g = PKO.gameMealAt(new Date()); x.d = g.d; x.k = g.k; }   // 手で選ぶときは、今の時間帯から始める
       } else if (k === "cooked") x.cooked = t.checked;
+      else if (k === "useBoxGenki") x.useBoxGenki = t.checked;
+      else if (k === "e0") { x.e0 = Math.min(150, Math.max(0, Math.round(Number(t.value) || 0))); const ev2 = $("rbE0Val"); if (ev2) ev2.textContent = x.e0; save(); return; }
       else if (k === "d" || k === "k") x[k] = Number(t.value);
       else if (k === "cc") x.cc = Math.min(70, Math.max(0, Math.floor(Number(t.value) || 0)));
       else if (k === "pot") x.pot = Math.max(0, Math.floor(Number(t.value) || 0));
@@ -166,6 +223,7 @@
     host.addEventListener("click", ev => {
       const id = ev.target.id;
       if (id === "rbRun") run();
+      else if (id === "rbJumpResult") { const el = $("rebuildResultHost"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }
       else if (id === "rbCancel") { if (PKO.cancelOptimizer()) setMsg("中止しました"); $("rbRun").disabled = false; $("rbCancel").classList.add("hidden"); $("rbBar").classList.add("hidden"); }
       else if (id === "rbCopyStock") { const s = {}; for (const n of ING_NAMES) { const v = Math.max(0, Math.floor(Number(S().stock[n]) || 0)); if (v) s[n] = v; } PKO.setRebuildStock(s); }
       else if (id === "rbClearStock") PKO.setRebuildStock({});

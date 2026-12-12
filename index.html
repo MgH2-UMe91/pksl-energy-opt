@@ -23,10 +23,14 @@
 <body>
 <header class="top">
   <div class="titlebar"><div class="inner">
-    <div class="brand">
+    <button type="button" class="brand brand-quick" id="btnQuickCond" aria-label="条件をすばやく確認">
       <span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/><path d="M16 5l.7 1.6L18.3 7l-1.6.4L16 9l-.4-1.6L14 7l1.6-.4z" fill="currentColor" stroke="none"/></svg></span>
-      <h1>編成ナビ <span class="sub">for ポケモンスリープ</span></h1>
-    </div>
+      <span class="brand-text">
+        <span class="brand-title" id="hdrField">編成ナビ</span>
+        <span class="brand-sub" id="hdrSub">for ポケモンスリープ</span>
+      </span>
+    </button>
+    <button type="button" class="hdr-runbtn" id="btnRunTop"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg><span>最適化</span></button>
     <button type="button" class="menubtn" id="btnMenu" aria-label="メニュー" aria-haspopup="menu" aria-expanded="false" aria-controls="appMenu">⋯</button>
     <div class="appmenu hidden" id="appMenu" role="menu" aria-label="メニュー">
       <button type="button" role="menuitem" id="menuSettings">設定のバックアップ</button>
@@ -37,12 +41,11 @@
     </div>
   </div></div>
   <div class="tabsbar">
-    <nav class="tabs" id="tabs">
-      <button type="button" data-tab="recipes"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11h16M6 11a6 6 0 0 0 12 0M9 7v1M12 6v2M15 7v1M5 17h14"/></svg><span>レシピLv</span></button>
-      <button type="button" data-tab="box"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg><span>BOX</span></button>
-      <button type="button" data-tab="cond"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>条件</span></button>
-      <button type="button" data-tab="result"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18l5-5 4 3 7-8"/><path d="M16 8h4v4"/></svg><span>結果</span></button>
-      <button type="button" data-tab="rebuild"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4h-4"/></svg><span>立て直し</span></button>
+    <nav class="tabs" id="tabs" aria-label="メインメニュー">
+      <button type="button" data-tab="result"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18l5-5 4 3 7-8"/><path d="M16 8h4v4"/></svg><span>今週</span></button>
+      <button type="button" data-tab="rebuild"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4h-4"/></svg><span>立て直し</span></button>
+      <button type="button" data-tab="cond"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>条件</span></button>
+      <button type="button" data-tab="box"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg><span>BOX</span></button>
     </nav>
   </div>
 </header>
@@ -52,17 +55,15 @@
 
   <!-- 結果 -->
   <section class="tab" id="tab_result">
-    <div class="panel run-panel">
-      <div class="run-head">
-        <div class="btnrow" style="margin:0;">
-          <button class="btn primary run-cta" id="btnRun" type="button"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg><span>最適化する</span></button>
-          <button class="btn hidden" id="btnCancel" type="button">中止</button>
-        </div>
-        <div class="run-pills" id="runPills"></div>
+    <div class="panel run-panel hidden" id="runStatusPanel">
+      <div class="run-status-row">
+        <div class="msg" id="runMsg" style="margin:0;flex:1;"></div>
+        <button class="btn small hidden" id="btnCancel" type="button">中止</button>
       </div>
-      <div class="note" id="runInfo"></div>
       <div class="progress hidden" id="runBar"><div></div></div>
-      <div class="msg" id="runMsg"></div>
+      <div class="note" id="runInfo" style="margin:0;"></div>
+      <button class="hidden" id="btnRun" type="button" aria-hidden="true"></button>
+      <div class="hidden" id="runPills" aria-hidden="true"></div>
     </div>
     <div id="resultHost"></div>
     <div id="actualHost"></div>
@@ -76,32 +77,47 @@
 
   <!-- BOX -->
   <section class="tab hidden" id="tab_box">
-    <div class="boxtools">
-      <button type="button" class="iconbtn" data-open="ocrDlg" aria-label="詳細画面のスクショを読む" title="詳細画面のスクショを読む"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>詳細画面を読む</span></button>
-      <button type="button" class="iconbtn" data-open="importDlg" aria-label="インポート(取り込み)" title="インポート(取り込み)"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v10M7.5 9.5 12 14l4.5-4.5"/><path d="M4 15v4h16v-4"/></svg><span>インポート</span></button>
-      <button type="button" class="iconbtn" id="btnBoxExport" aria-label="エクスポート(書き出し)" title="エクスポート(書き出し)"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 14V4M7.5 8.5 12 4l4.5 4.5"/><path d="M4 15v4h16v-4"/></svg><span>エクスポート</span></button>
-      <button type="button" class="iconbtn is-danger" data-open="clearDlg" aria-label="BOXを全部消す" title="BOXを全部消す"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13M10 11v6M14 11v6"/></svg><span>削除</span></button>
-    </div>
     <div class="panel boxpanel">
-      <h2>BOX <span class="note" id="boxCount"></span> <button type="button" class="pko-checkbtn hidden" id="boxCheckBtn" aria-pressed="false"></button></h2>
+      <div class="box-head">
+        <div class="box-head-l">
+          <h2>BOX</h2>
+          <div class="box-stats" id="boxCount"></div>
+        </div>
+        <div class="box-head-r">
+          <button type="button" class="pko-checkbtn hidden" id="boxCheckBtn" aria-pressed="false"></button>
+          <button type="button" class="btn primary small box-import-btn" id="btnBoxImportMenu" data-open="boxImportDlg"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg><span>編集</span></button>
+        </div>
+      </div>
       <div class="msg" id="boxV2Msg"></div>
       <div id="boxV2"></div>
     </div>
   </section>
 
-  <!-- 条件 -->
+  <!-- 条件(レシピLvサブタブ統合) -->
   <section class="tab hidden" id="tab_cond">
+    <div class="cond-subtabs" id="condSubTabs" role="tablist" aria-label="条件の区分">
+      <button type="button" class="csub-btn active" data-csub="basic" role="tab" aria-selected="true">基本</button>
+      <button type="button" class="csub-btn" data-csub="stock" role="tab" aria-selected="false">備蓄・イベント</button>
+      <button type="button" class="csub-btn" data-csub="time" role="tab" aria-selected="false">時刻・同期</button>
+      <button type="button" class="csub-btn" data-csub="recipe" role="tab" aria-selected="false">レシピLv</button>
+    </div>
     <div id="scanBagHost"></div>
     <div id="condHost"></div>
-  </section>
-
-  <!-- レシピLv -->
-  <section class="tab hidden" id="tab_recipes">
-    <div id="scanRecipeHost"></div>
-    <div id="recipeHost"></div>
+    <div id="condRecipePane" class="hidden">
+      <div id="scanRecipeHost"></div>
+      <div id="recipeHost"></div>
+    </div>
   </section>
 
 </div>
+
+<!-- スマホ下部固定ナビゲーション -->
+<nav class="mob-tabs" id="mobTabs" aria-label="メインメニュー(モバイル)">
+  <button type="button" data-tab="result"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18l5-5 4 3 7-8"/><path d="M16 8h4v4"/></svg><span>今週</span></button>
+  <button type="button" data-tab="rebuild"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4h-4"/></svg><span>立て直し</span></button>
+  <button type="button" data-tab="cond"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>条件</span></button>
+  <button type="button" data-tab="box"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg><span>BOX</span></button>
+</nav>
 
 <dialog id="aboutDlg">
   <h2 style="margin-top:0;font-size:16px;">編成ナビについて</h2>
@@ -112,10 +128,45 @@
   <p>ポケモン1匹ごとの計算(おてつだい時間・食材確率・スキル確率・食材とスキルの値・きのみのエナジー・最大所持数・性格とサブスキルの補正など)とポケモンのデータは、nitoyon さんの <a href="https://github.com/nitoyon/pokesleep-tool" target="_blank" rel="noopener">pokesleep-tool</a> の計算部品(MIT License、<a href="nito/LICENSE-pokesleep-tool.txt" target="_blank" rel="noopener">ライセンス</a>)に置き換えています。このアプリで足したのは、そのつなぎと、BOXの管理・スクショの読み取り・結果の見せ方です。</p>
   <p>計算の候補は、BOXの右下の「候補」で選びます(チェックの付いた箱が候補。上限は200匹。最初はレベルの高い順。「自動で選び直す」でレベル順・エナジー順に選び直せます。エナジー順は、1匹ずつの1日の見込みエナジーで、料理チャンスやげんき回復のスキルは数に入りません)。伝説・幻のポケモンは、1つのチームに1匹までにしています(ラティアスとラティオスの組み合わせだけ2匹)。</p>
   <p>データはこの端末のブラウザにだけ保存します。サーバーへは送りません。広告はありません。</p>
-  <p>スクショの読み取りは、この端末の中で Tesseract.js(Apache License 2.0)を使って行います。画像は外へ送りません。読み取りのしくみの一部と、ポケモンのデータの一部は、nitoyon さんの pokesleep-tool(MIT License)などを元にしています(<a href="ocr/THIRD-PARTY-LICENSES.txt" target="_blank" rel="noopener">一覧</a>)。BOXの表示 v2 の見た目と部品も、nitoyon さんの pokesleep-tool(MIT License)の画面を見本に作り直したものです(<a href="vendor/yumekui/THIRD-PARTY-LICENSES.txt" target="_blank" rel="noopener">一覧</a>)。</p>
+  <p>スクショの読み取りは、この端末の中で Tesseract.js(Apache License 2.0)を使って行います。画像は外へ送りません。読み取りのしくみの一部と、ポケモンのデータの一部は、nitoyon さんの pokesleep-tool(MIT License)などを元にしています(<a href="ocr/THIRD-PARTY-LICENSES.txt" target="_blank" rel="noopener">一覧</a>)。</p>
   <p>ポケモンスリープの非公式ファンツールで、公式とは関係ありません。結果は目安です。</p>
   <p class="note">使用している計算の版:エナジー最適化ツール <span class="engineVer">v6.10</span>(取得日 2026-11-30)・pokesleep-tool 3d21f8e5(取得日 2026-12-02)</p>
   <form method="dialog"><button class="btn">閉じる</button></form>
+</dialog>
+
+<!-- BOX「編集」ポップアップシート -->
+<dialog id="boxImportDlg" class="card-dlg" aria-labelledby="boxImportDlgTitle">
+  <div class="dlg-head"><h2 id="boxImportDlgTitle">BOXの編集</h2><form method="dialog"><button class="btn small">閉じる</button></form></div>
+  <div class="import-sheet-list">
+    <button type="button" class="sheet-item" data-sheet-open="ocrDlg">
+      <span class="sheet-ico is-primary"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg></span>
+      <span class="sheet-txt"><b>スクショ読取（OCR）</b><small>ポケモン詳細画面のスクショを複数まとめて読取</small></span>
+    </button>
+    <button type="button" class="sheet-item" data-sheet-open="importDlg">
+      <span class="sheet-ico">CSV</span>
+      <span class="sheet-txt"><b>CSV / JSON 読取</b><small>にとよん・IV ImporterのCSV、パパさんJSON対応</small></span>
+    </button>
+    <button type="button" class="sheet-item" id="btnSheetManualAdd">
+      <span class="sheet-ico">＋</span>
+      <span class="sheet-txt"><b>手動で1匹追加</b><small>フォームから個体を直接登録</small></span>
+    </button>
+  </div>
+  <div class="sheet-foot-acts">
+    <button type="button" class="btn small" id="btnBoxExport">CSV / JSON 書出</button>
+    <button type="button" class="btn small danger" data-sheet-open="clearDlg">BOX削除</button>
+  </div>
+</dialog>
+
+<!-- BOX 個体のげんき調整シート -->
+<dialog id="genkiDlg" class="card-dlg" aria-labelledby="genkiDlgTitle">
+  <div class="dlg-head"><h2 id="genkiDlgTitle">げんきを調整</h2><form method="dialog"><button class="btn small">閉じる</button></form></div>
+  <div id="genkiDlgBody"></div>
+</dialog>
+
+<!-- BOX 虫眼鏡(詳細検索・タイプ絞込)シート -->
+<dialog id="boxSearchDlg" class="card-dlg" aria-labelledby="boxSearchDlgTitle">
+  <div class="dlg-head"><h2 id="boxSearchDlgTitle">絞り込み・検索</h2><form method="dialog"><button class="btn small">閉じる</button></form></div>
+  <div id="boxSearchDlgBody"></div>
 </dialog>
 
 <!-- BOXタブの4つのボタンから開くカード(外側をタップしても閉じる。js/ui/menu.js) -->
@@ -172,7 +223,7 @@
   <textarea id="exportText" class="hidden" readonly style="min-height:160px;"></textarea>
 </dialog>
 
-<dialog id="editDlg"><form id="editForm" method="dialog"></form></dialog>
+<dialog id="editDlg" class="edit-dlg"><form id="editForm" method="dialog"></form></dialog>
 <dialog id="ocrZoom"><form method="dialog"><img id="ocrZoomImg" alt="スクショ" style="width:100%;height:auto;display:block;"><button class="btn" style="margin-top:8px;">閉じる</button></form></dialog>
 
 <script src="nito/nito-calc.js"></script>

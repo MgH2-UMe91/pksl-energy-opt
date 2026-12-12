@@ -1,406 +1,350 @@
-/* BOX の表示 v2(にとよんツール風)。
- * 見た目と部品は、ポケスリUIカタログ(yumekui-ui。自作の部品集、未公開)の v1 を vendor/yumekui/v1 に写したもの(中身は変えていない)。
- * v2 を選んだときだけ部品を読み込む。BOX のデータは v1 と同じ S().box で、ここでカタログの個体の形と行き来させる。
- *   アプリ { id, label, p, lv, sl, pat, nu, nd, subs, subsRaw, nature, sp, pin, shiny, fav }
- *   カタログ { id(番号), name, nickname, level, shiny, fav, ing[3], sub[5], nature, skillLv, added } + sp・pin(このアプリで足したもの)
- * 名前はカタログ(IVimporter と同じ「キュウコン(アローラ)」)と元ツール(「キュウコン（アローラのすがた）」)で違うので、ここで直す。 */
+/* BOX の一覧表示(ポケモンHPウィンドウ風 2列カード、グレーアウトで候補ON/OFF、HPバーでげんき調整、チップ+虫眼鏡で詳細絞込) */
 (function () {
   "use strict";
-  const PKO = window.PKO, S = () => PKO.state, $ = id => document.getElementById(id);
-  const BASE = "vendor/yumekui/v1/";
-  // 読み込み口(yumekui.js)の SETS・ORDER と同じ順。アプリの css/style.css より前に置く(body などの指定をアプリ側で上書きするため)
-  const CSS = ["css/base.css", "css/buttons.css", "css/overlay.css", "css/tabs.css", "css/form.css", "css/pokemon.css", "css/box.css"];
-  const SORT_KEY = "pkopt_box_sort_v3";   // 並べ替えの既定はレベル順(候補もレベル順に選ぶため)
+  const PKO = window.PKO, S = () => PKO.state, $ = id => document.getElementById(id), esc = s => PKS.esc(s);
 
-  let loading = null, view = null, ykByKey = null;
-  const appIdOf = new Map(), numOf = new Map();   // カタログの番号 ⇔ アプリの id
-  const known = new Map();                        // アプリの id → 最後に見た個体(削除の「元に戻す」で使う)
-  let nextNum = 1;
-  const num = id => { if (!numOf.has(id)) { numOf.set(id, nextNum); appIdOf.set(nextNum, id); nextNum++; } return numOf.get(id); };
-
-
-  function loadParts() {
-    if (loading) return loading;
-    loading = new Promise((ok, ng) => {
-      const app = document.querySelector('link[href="css/style.css"]');
-      for (const f of CSS) {
-        const l = document.createElement("link");
-        l.rel = "stylesheet"; l.href = BASE + f;
-        document.head.insertBefore(l, app);
-      }
-      const s = document.createElement("script");
-      s.src = BASE + "yumekui.js"; s.dataset.parts = "box"; s.dataset.css = "no";
-      s.onload = () => window.yumekuiReady.then(ok, ng);
-      s.onerror = () => ng(new Error("yumekui.js"));
-      document.head.appendChild(s);
-    });
-    loading.catch(() => { loading = null; });
-    return loading;
-  }
-  PKO.loadBoxParts = loadParts;   // 読み取り(ocr.js)が、共通データを二重に読まないよう先に呼ぶ
-
-  /* ---------- 名前 ---------- */
-  function ykName(p) {
-    if (YK.Dex.get(p)) return p;
-    if (!ykByKey) {
-      ykByKey = new Map();
-      for (const x of POKEMON) ykByKey.set(PKO.nameKey(x.name), x.name);
-      for (const [yk, eng] of Object.entries(Object.assign({}, PKO.OCR_NAME_MAP || {}, PKO.NAME_ALIASES))) if (YK.Dex.get(yk)) ykByKey.set(PKO.nameKey(eng), yk);
-    }
-    return ykByKey.get(PKO.nameKey(p)) || p;
-  }
-  function engineName(n) {
-    const p = PKO.findPokemonByName(S().db, (PKO.OCR_NAME_MAP && PKO.OCR_NAME_MAP[n]) || n);
-    return p ? p.name : null;
-  }
-
-  /* ---------- 形の行き来 ---------- */
-  const pokeOf = name => S().db.find(p => p.name === name) || {};
-  function toYk(e, i) {
-    const poke = pokeOf(e.p);
-    const yk = ykName(e.p);
-    // 食材はカタログの書き方にそろえる(幻のポケモンは mi の3枠)
-    const ykIngs = YK.Dex.ingsOf(yk);
-    const ing = PKO.entryIngs(e, poke).map(n => PKO.matchIng(n, ykIngs) || n);
-    const sub = e.subs.map((s, k) => {
-      const raw = e.subsRaw && e.subsRaw[k];
-      if (raw && SUBSKILLS.includes(raw) && PKO.subToShort(raw) === s) return raw;
-      const f = s === "その他" ? "" : PKO.subToFormal(s);
-      return SUBSKILLS.includes(f) ? f : "";
-    });
-    return {
-      id: num(e.id), name: yk, nickname: e.label === `${e.p} Lv${e.lv}` ? "" : e.label,
-      level: e.lv, shiny: !!e.shiny, fav: Array.isArray(e.fav) ? e.fav.slice() : [],
-      ing, sub, nature: e.nature || "", skillLv: e.sl, added: i + 1,
-      sp: e.sp, pin: e.pin
-    };
-  }
-  const sameYk = (a, b) => JSON.stringify(Object.assign({}, a, { id: 0, added: 0 })) === JSON.stringify(Object.assign({}, b, { id: 0, added: 0 }));
-  // カタログの個体 → アプリの個体(base の SP・候補の指定などは引き継ぐ)。返り値 { entry } か { error }
-  function fromYk(it, base) {
-    const eng = engineName(it.name);
-    if (!eng) return { error: `「${it.name}」はポケモンのデータ(にとよんツール)にないため、計算できません。元に戻しました` };
-    const poke = pokeOf(eng);
-    const same = (a, b) => !!b && PKO.ingKey(a) === PKO.ingKey(b);
-    const slot = (ing, i) => same(ing, poke.ingredientA) ? "a" : same(ing, poke.ingredientB) ? "b" : (i === 2 && same(ing, poke.ingredientC)) ? "c" : "a";
-    // 幻のポケモン(ミュウ・ダークライなど)は、3枠の食材を mi に入れる(pat は "aaa")
-    const mi = PKO.normalizeMi(poke, it.ing || []);
-    const nature = PKO.NATURE_EFFECT[it.nature] ? it.nature : null;
-    const nn = nature ? PKO.natureToNuNd(nature) : { nu: base ? base.nu : "other", nd: base ? base.nd : "other" };
-    const raw = Object.assign({}, base || {}, {
-      p: eng, label: it.nickname || "", lv: it.level, sl: it.skillLv,
-      pat: mi ? "aaa" : "a" + slot(it.ing[1], 1) + slot(it.ing[2], 2), mi: mi || undefined,
-      // ミュウの選んだメインスキル(sk)は詳細画面の選択欄(decorateDetail)で直接変える。ミュウ以外に変えたら消す
-      sk: PKO.isVersatilePoke(poke) && base ? base.sk : undefined,
-      // 取り込みで合わなかった食材の印は、食材を選び直したら消す
-      ingMiss: base && eng === base.p && JSON.stringify(toYk(base, 0).ing) === JSON.stringify(it.ing) ? base.ingMiss : undefined,
-      subs: it.sub.map(s => PKO.subToShort(s)), subsRaw: it.sub.map(s => s || ""),
-      nature, nu: nn.nu, nd: nn.nd, shiny: !!it.shiny, fav: it.fav || [],
-      src: base ? base.src : "manual", updatedAt: Date.now()
-    });
-    const s = PKO.sanitizeEntry(raw);
-    if (!s) return { error: "入力を確かめてください。元に戻しました" };
-    if (base) s.id = base.id;
-    return { entry: s };
-  }
-  const ykItems = () => S().box.map((e, i) => { known.set(e.id, e); return toYk(e, i); });
-
-  // カタログで変わった個体を、アプリの BOX に戻す
-  function sync(items, why) {
-    const before = S().box;
-    const out = [];
-    let error = "", over = 0;
-    for (const it of items) {
-      let id = appIdOf.get(it.id), base = id ? known.get(id) : null;
-      if (!base) {
-        // 複製:同じ中身の個体を元にして、新しい id を付ける
-        const src = items.find(o => o !== it && appIdOf.has(o.id) && sameYk(o, it));
-        base = src ? known.get(appIdOf.get(src.id)) : null;
-        if (!base) continue;
-        if (out.length >= PKO.BOX_MAX) { over++; continue; }
-        const e = Object.assign({}, base, { id: PKS.newSavedId(), updatedAt: Date.now() });
-        e.label = PKS.uniqueLabel(before.concat(out), base.label);
-        numOf.set(e.id, it.id); appIdOf.set(it.id, e.id); known.set(e.id, e);
-        out.push(e); continue;
-      }
-      if (sameYk(toYk(base, 0), it)) { out.push(base); continue; }
-      const r = fromYk(it, base);
-      if (r.error) { error = r.error; out.push(base); continue; }
-      r.entry.label = PKS.uniqueLabel(out.concat(before).filter(x => x.id !== base.id), r.entry.label);
-      known.set(r.entry.id, r.entry);
-      out.push(r.entry);
-    }
-    S().box = out;
-    PKO.saveBox();
-    if (error) YK.Toast.show(error);
-    else if (over) YK.Toast.show(`BOXは${PKO.BOX_MAX}匹までです(${over}匹は複製できませんでした)`);
-  }
-
-  /* ---------- 候補の印(緑の枠)と、選択モード(候補に入れる・入れないの切り替え) ---------- */
-  let selecting = false, selBar = null, selBtn = null;
-  const limitOf = () => S().cond.candLimit;
-  function decorate() {
-    if (!view) return;
-    // 空のときの案内(取り込み・スクショを読む・右下の「+」)
-    const empty = document.querySelector("#boxV2 .yk-empty");
-    if (empty && !S().box.length) empty.textContent = "まだ登録がありません。上の「詳細画面を読む」(スクショから)・「インポート」か、右下の「+」(手で追加)から登録してください。";
-    const cand = new Set(PKO.selectCandidates(S().box, limitOf()).map(x => x.id));
-    $("boxV2").classList.toggle("is-selecting", selecting);
-    const only = !!S().checkOnly;
-    $("boxV2").classList.toggle("pko-only-check", only);
-    document.querySelectorAll("#boxV2 .yk-box-cell").forEach(cell => {
-      const e = known.get(appIdOf.get(Number(cell.dataset.id)));
-      if (!e) return;
-      // 確認が必要な個体は赤い枠(候補の緑の枠より優先)。「要確認」で絞り込んだときは、ほかの個体を隠す
-      const issues = PKO.checkIssues(e, pokeOf(e.p));
-      cell.classList.toggle("pko-check", issues.length > 0);
-      if (issues.length) cell.title = "要確認:" + issues.map(x => x.text).join(" / "); else cell.removeAttribute("title");
-      cell.classList.toggle("pko-cand", cand.has(e.id));
-      cell.classList.toggle("is-picked", selecting && cand.has(e.id));   // 選択モードでは、チェックの付いた箱が候補
-    });
-    drawSelBar(cand.size);
-  }
-
-  // 選択モードの帯(上に貼りつく):候補の数・全選択・全解除・自動で選び直す(レベル順/エナジー順)・終わる
-  function drawSelBar(n) {
-    if (!selBar) return;
-    selBar.hidden = !selecting;
-    if (selBtn) { selBtn.classList.toggle("is-on", selecting); selBtn.querySelector("span").textContent = selecting ? "終わる" : "候補"; }
-    if (!selecting) return;
-    selBar.querySelector(".pko-selcount").textContent = `候補 ${n} / ${limitOf()}匹`;
-  }
-  function shownAppIds() {
-    const items = ykItems();
-    return YK.BoxModel.filter(items, view.filter).map(it => appIdOf.get(it.id)).filter(Boolean);
-  }
-  function setSelecting(on) {
-    selecting = on;
-    if (on) YK.Toast.show("箱をタップするたびに、計算の候補に入れる/入れないが切り替わります");
-    decorate();
-  }
-  // 上限を超えて選ぼうとしたときの知らせ(ポップアップ)
-  function overLimit(extra) {
-    YK.Dialog.open({ title: "候補の上限です", body: `候補は${limitOf()}匹までです。${extra || "この1匹は候補に入れていません。先にほかの箱のチェックを外してください。"}(上限は条件タブの「候補の上限」で変えられます)`, actions: [{ label: "閉じる", value: null, primary: true }] });
-  }
-  function onSelBar(ev) {
-    const b = ev.target.closest("button[data-sel]");
-    if (!b) return;
-    const box = S().box, k = b.dataset.sel;
-    if (k === "end") { setSelecting(false); return; }
-    if (k === "all") {
-      const r = PKO.setCandidates(box, shownAppIds(), true, limitOf());
-      PKO.saveBox();
-      if (r.refused) overLimit(`上限に達したため、${r.refused}匹は候補に入れていません(レベルの高い順に入れました)。`);
-    } else if (k === "none") { PKO.setCandidates(box, shownAppIds(), false, limitOf()); PKO.saveBox(); }
-    else if (k === "auto") {
-      YK.Menu.open(b, [{ id: "level", label: "レベル順(レベルの高い順)" }, { id: "energy", label: "エナジー順(1匹ずつの1日の見込み)" }], async id => {
-        const name = id === "energy" ? "エナジー順" : "レベル順";
-        const ok = await YK.Dialog.confirm({ title: `${name}で選び直しますか?`, message: `今のチェック(手で選んだ分も)は消えて、${name}の上から${limitOf()}匹が候補になります。`, ok: "選び直す" });
-        if (!ok) return;
-        let cmp = PKO.compareByLevel;
-        if (id === "energy") {
-          // 1匹ずつの1日の見込みエナジー(にとよんの計算。条件タブの設定で)。同じならレベル順
-          const param = PKO.nitoStrengthParam(S().cond, S().recipeLv), score = new Map(box.map(e => [e.id, PKO.nitoDailyEnergy(e, param)]));
-          cmp = (a, b2) => (score.get(b2.id) - score.get(a.id)) || PKO.compareByLevel(a, b2);
-        }
-        const n = PKO.autoSelectCandidates(box, limitOf(), cmp);
-        PKO.saveBox();
-        YK.Toast.show(`${name}で${n}匹を候補にしました`);
-      });
-    }
-  }
-  // 選択モードの間は、箱のタップを候補の切り替えにする(メニュー・長押しの編集は開かない)
-  function onCellTap(ev) {
-    if (!selecting) return;
-    const cell = ev.target.closest(".yk-box-cell");
-    if (!cell) return;
-    ev.stopPropagation(); ev.preventDefault();
-    if (ev.type !== "click") return;
-    const id = appIdOf.get(Number(cell.dataset.id));
-    const r = PKO.toggleCandidate(S().box, id, limitOf());
-    if (r.refused) { overLimit(); return; }
-    PKO.saveBox();
-  }
-
-  const MENU = [
-    { id: "edit", label: "編集", icon: "edit" },
-    { id: "more", label: "SP・補正を編集", icon: "info" },
-    { id: "delete", label: "削除", icon: "remove", danger: true }
+  const TYPE_DEFS = [
+    { name: "ノーマル",   color: "#9095a0", svg: '<circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="12" r="2" fill="currentColor"/>' },
+    { name: "ほのお",     color: "#ea5b3e", svg: '<path d="M12.5 3.2c.4 3.1-2.4 4.7-2.4 7.4 0 1.4 1 2.4 2.2 2.4 1.4 0 2.4-1.3 2.3-3.1 2.2 1.6 3.4 4 3.4 6.1a6 6 0 1 1-12 0c0-3.8 2.8-6.4 6.5-12.8z" fill="currentColor"/>' },
+    { name: "みず",       color: "#3b8ef0", svg: '<path d="M12 3.2C9.2 7.5 6 11 6 14.5a6 6 0 0 0 12 0C18 11 14.8 7.5 12 3.2z" fill="currentColor"/><path d="M9.4 14.8a2.7 2.7 0 0 0 2.6 2.6" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.6" stroke-linecap="round"/>' },
+    { name: "でんき",     color: "#eab308", svg: '<path d="M13.6 2.8 5.8 13h5.1l-1.5 8.2 8.8-10.8h-5.2l.6-7.6z" fill="currentColor"/>' },
+    { name: "くさ",       color: "#3ea84f", svg: '<path d="M19.5 4.5C12 4.5 6 8.6 5.5 16.5c-.1 1 .7 2 1.7 2 7.8-.4 12.3-6 12.3-14z" fill="currentColor"/><path d="M7.2 16.8c2.6-2.8 5.8-5.2 9.5-7.2" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="1.6" stroke-linecap="round"/>' },
+    { name: "こおり",     color: "#38b6d6", svg: '<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.5 5l2.5 2 2.5-2M9.5 19l2.5-2 2.5 2M5.5 10.5l2.2-.8-.4-2.3M18.5 13.5l-2.2.8.4 2.3" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>' },
+    { name: "かくとう",   color: "#d97324", svg: '<g transform="translate(24 0) scale(-1 1)"><rect x="4.6" y="6.2" width="3.1" height="5.4" rx="1.4" fill="currentColor"/><rect x="8.2" y="4.8" width="3.1" height="6.8" rx="1.4" fill="currentColor"/><rect x="11.8" y="5.1" width="3.1" height="6.5" rx="1.4" fill="currentColor"/><rect x="15.4" y="6.6" width="3.1" height="5" rx="1.4" fill="currentColor"/><path d="M5.2 12.6h6.6a1.5 1.5 0 0 1 0 3H8.8a.6.6 0 0 0 0 1.2h3.2a2.7 2.7 0 0 0 2.7-2.7v-1.5h3.5c.4 0 .7.3.7.7v1.8c0 2.7-2.2 4.7-4.9 4.7H9.4c-2.7 0-4.8-2-4.8-4.7v-1.8c0-.4.3-.7.6-.7z" fill="currentColor"/></g>' },
+    { name: "どく",       color: "#9b55c9", svg: '<circle cx="9.5" cy="14" r="4.3" fill="currentColor"/><circle cx="16.2" cy="10.2" r="2.7" fill="currentColor"/><circle cx="11.2" cy="6.8" r="1.7" fill="currentColor"/>' },
+    { name: "じめん",     color: "#b8893a", svg: '<path d="M3.5 17.5 9.2 8.2l3.6 5 2.7-3.4 5 7.7H3.5z" fill="currentColor"/>' },
+    { name: "ひこう",     color: "#6baee8", svg: '<path d="M3.8 18.6C4.8 11.4 10.6 6 20.4 4.6c-.7 3.1-2.8 5.4-6 6.5l4-.2c-1.4 2.5-3.9 4.1-7 4.6l3.3.3c-2.3 2-6 3.1-10.9 2.8z" fill="currentColor"/>' },
+    { name: "エスパー",   color: "#e85d8e", svg: '<path d="M3.2 12c2.2-4 5.2-6 8.8-6s6.6 2 8.8 6c-2.2 4-5.2 6-8.8 6s-6.6-2-8.8-6z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/>' },
+    { name: "むし",       color: "#8aa326", svg: '<ellipse cx="12" cy="13.5" rx="4.2" ry="5.5" fill="currentColor"/><circle cx="12" cy="6.5" r="2.2" fill="currentColor"/><path d="M9.8 5 7.5 3M14.2 5l2.3-2M7.8 11.5H4.5M19.5 11.5h-3.3M8 15.5l-3 1.5M16 15.5l3 1.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>' },
+    { name: "いわ",       color: "#9a8f6a", svg: '<path d="M7.5 5.5 15.2 4.5 20 10.2 17.2 18.2 7.2 19 4 12.2z" fill="currentColor"/>' },
+    { name: "ゴースト",   color: "#6c4db5", svg: '<path d="M12 4a6.5 6.5 0 0 0-6.5 6.5V19l2.2-1.8 2.1 1.8 2.2-1.8 2.2 1.8 2.1-1.8 2.2 1.8v-8.5A6.5 6.5 0 0 0 12 4z" fill="currentColor"/><circle cx="9.8" cy="10.8" r="1.2" fill="#fff"/><circle cx="14.2" cy="10.8" r="1.2" fill="#fff"/>' },
+    { name: "ドラゴン",   color: "#5865d6", svg: '<path fill-rule="evenodd" d="M3.8 5.2 9.4 7.3 8.4 3.4l4 3.5c2.8.1 5.6.9 7.8 2.4l.4 2-2 .2-.7 2.2-1.2-2-1.5.1-.6 1.8-1.1-1.6-2 .8 2.2 2.2 1.5-1.1.7 1.6 2.8.1-1.5 2.1c-2.6 1.1-5.8 1.2-8.4-.1-2.2-1.1-3.4-3.3-3.5-5.9 0-1.2.3-2.3.8-3.3L3.8 5.2zm7.9 3.6 3.5.9-2.8 1.2-.7-2.1z" fill="currentColor"/>' },
+    { name: "あく",       color: "#524959", svg: '<path d="M17.5 14.8A6.8 6.8 0 0 1 9.2 6.5a6.8 6.8 0 1 0 8.3 8.3z" fill="currentColor"/>' },
+    { name: "はがね",     color: "#738fa3", svg: '<path d="M12 3.5 19 7.5v9l-7 4-7-4v-9z" fill="currentColor"/><circle cx="12" cy="12" r="2.8" fill="#fff"/>' },
+    { name: "フェアリー", color: "#df78d6", svg: '<path d="M12 3.2 14.2 9.4 20.5 12l-6.3 2.6L12 20.8l-2.2-6.2L3.5 12l6.3-2.6z" fill="currentColor"/>' }
   ];
-  function onMenu(mid, it) {
-    const e = known.get(appIdOf.get(it.id));
-    if (!e) return;
-    const cur = S().box.find(x => x.id === e.id);
-    if (!cur) return;
-    if (mid === "more") PKO.openBoxEdit(cur);
+  const TYPE_MAP = Object.fromEntries(TYPE_DEFS.map((t, i) => [t.name, Object.assign({ order: i }, t)]));
+  PKO.TYPE_MAP = TYPE_MAP;
+
+  const SORTS = [
+    { id: "cand_lv", label: "候補→Lv順" },
+    { id: "level",   label: "Lv順" },
+    { id: "energy",  label: "エナジー順" },
+    { id: "sp",      label: "SP順" },
+    { id: "added",   label: "新しい順" }
+  ];
+  const CHIP_FILTERS = [
+    { id: "all",   label: "すべて" },
+    { id: "cand",  label: "候補のみ" },
+    { id: "きのみ", label: "きのみ" },
+    { id: "食材",   label: "食材" },
+    { id: "スキル", label: "スキル" }
+  ];
+
+  let sortBy = "cand_lv";
+  let chipFlt = "all";
+  let filter = { q: "", type: "" };
+  let cols = 0;            // 0=自動(スマホ2列/PC3列) | 2 | 3
+  let autoMenuOpen = false;
+  let msgTimer = 0;
+
+  const limitOf = () => S().cond.candLimit;
+  const pokeOf = name => S().db.find(p => p.name === name) || {};
+  const genkiOf = e => Number.isFinite(Number(e.genki)) ? Math.min(150, Math.max(0, Math.round(Number(e.genki)))) : 100;
+  const genkiColor = g => g >= 81 ? "#22c55e" : g >= 41 ? "#f59e0b" : "#ef4444";
+
+  function loadPrefs() {
+    const ui = PKO.load("ui", {}) || {};
+    if (ui.boxSort && SORTS.some(s => s.id === ui.boxSort)) sortBy = ui.boxSort;
+    if (ui.boxCols === 2 || ui.boxCols === 3) cols = ui.boxCols;
+  }
+  function savePrefs() {
+    const ui = PKO.load("ui", {}) || {};
+    ui.boxSort = sortBy;
+    ui.boxCols = cols;
+    PKO.save("ui", ui);
   }
 
-  /* ---------- 詳細画面:確認が必要な項目と、ミュウの選んだメインスキル ----------
-   * カタログの詳細画面の部品は変えずに、開いている間だけ、ここで足す。
-   *  ・上に「確認してください」の箱(PKO.checkIssues の一覧)を出し、該当する欄(食材・サブスキル・性格・スキルLv)を赤くする。直せば消える
-   *  ・ミュウは「スキルLv」の行へ、選んだメインスキルの選択欄を足す。値はアプリの個体の sk に直接入れる(カタログの個体には持たせない。fromYk は base の sk を引き継ぐ) */
-  let detailId = null, detailObs = null;
-  const ROW_LABEL = { ing: "食材", sub: "サブスキル", nature: "性格", sk: "スキルLv" };
-  function changeEntry(appId, fn) {
-    const t = S().box.find(x => x.id === appId);
-    if (!t) return;
-    fn(t);
-    t.updatedAt = Date.now();
-    PKO.saveBox();
-    decorateDetail();
+  function showBoxMsg(text, cls) {
+    const m = $("boxV2Msg");
+    if (!m) return;
+    clearTimeout(msgTimer);
+    m.textContent = text;
+    m.className = "msg" + (cls ? " " + cls : "");
+    if (text) msgTimer = setTimeout(() => { if (m.textContent === text) { m.textContent = ""; m.className = "msg"; } }, 4500);
   }
-  function decorateDetail() {
-    const art = document.querySelector(".yk-detail-sheet .yk-detail");
-    if (!art || detailId == null) return;
-    const appId = appIdOf.get(detailId);
-    const e = S().box.find(x => x.id === appId);
-    capSkillLevel(art);
-    mewSkillField(art, e, appId);
-    issuesBox(art, e, appId);
+
+  function displayName(e) {
+    const def = `${e.p} Lv${e.lv}`;
+    return (e.label && e.label !== def) ? e.label : e.p;
   }
-  // スキルレベルの欄:カタログは8まで選べるが、このアプリ(ゲーム)の上限は7。欄に出す値と、開いたスライダーの上限を7に収める(vendor は書き換えない)
-  const SKILL_LV_MAX = 7;
-  function capSkillLevel(art) {
-    const inp = art.querySelector('input[aria-label="スキルレベル"]');
-    if (inp && !inp.dataset.capped) {
-      inp.dataset.capped = "1";
-      const d = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
-      Object.defineProperty(inp, "value", {
-        configurable: true, get() { return d.get.call(this); },
-        set(v) { const n = Number(v); d.set.call(this, Number.isFinite(n) && n > SKILL_LV_MAX ? String(SKILL_LV_MAX) : v); }
-      });
-      if (Number(inp.value) > SKILL_LV_MAX) inp.value = SKILL_LV_MAX;
+
+  function filteredSorted(candSet) {
+    const box = S().box;
+    const onlyCheck = !!S().checkOnly;
+    const q = filter.q.trim().toLowerCase();
+    const list = [];
+    box.forEach((e, idx) => {
+      const poke = pokeOf(e.p);
+      const issues = PKO.checkIssues(e, poke);
+      const isCand = candSet.has(e.id);
+      if (onlyCheck && !issues.length) return;
+      if (chipFlt === "cand" && !isCand) return;
+      if (["きのみ", "食材", "スキル"].includes(chipFlt) && poke.category !== chipFlt) return;
+      if (filter.type && poke.type !== filter.type) return;
+      if (q) {
+        const ings = PKO.entryIngs(e, poke).join(" ").toLowerCase();
+        if (!(e.label || "").toLowerCase().includes(q) && !(e.p || "").toLowerCase().includes(q) && !ings.includes(q)) return;
+      }
+      list.push({ e, poke, issues, idx, isCand });
+    });
+
+    let energyMap = null;
+    if (sortBy === "energy" && PKO.nitoStrengthParam && PKO.nitoDailyEnergy) {
+      const param = PKO.nitoStrengthParam(S().cond, S().recipeLv);
+      energyMap = new Map(list.map(it => [it.e.id, PKO.nitoDailyEnergy(it.e, param)]));
     }
-    document.querySelectorAll('.yk-num-pop input[type=range][max="8"]').forEach(r => { r.max = String(SKILL_LV_MAX); });
-  }
-  function mewSkillField(art, e, appId) {
-    const name = art.querySelector(".yk-detail-skill-name");
-    if (!name) return;
-    const wrap = name.parentElement;
-    let box = wrap.querySelector(".pko-mew-skill");
-    if (!e || !PKO.isVersatilePoke(pokeOf(e.p))) { if (box) box.remove(); return; }
-    const cur = PKO.versatileOf(e.sk);
-    if (box && box.dataset.for === String(appId)) { const sel = box.querySelector("select"); if (sel.value !== cur) sel.value = cur; return; }
-    if (box) box.remove();
-    box = document.createElement("span");
-    box.className = "pko-mew-skill"; box.dataset.for = appId; box.dataset.noSwipe = "";
-    box.innerHTML = `<select aria-label="ミュウが選んだメインスキル"><option value="">未選択(ゆびをふるで計算)</option>${PKO.VERSATILE.map(v => `<option value="${PKS.esc(v)}">${PKS.esc(v)}</option>`).join("")}</select>
-      <small>選んだスキルで計算します(スクショからは読めません)</small>`;
-    const sel = box.querySelector("select");
-    sel.value = cur;
-    sel.addEventListener("change", () => changeEntry(appId, t => { if (sel.value) t.sk = sel.value; else delete t.sk; }));
-    wrap.append(box);
-  }
-  function issuesBox(art, e, appId) {
-    const issues = e ? PKO.checkIssues(e, pokeOf(e.p)) : [];
-    const keys = new Set(issues.map(x => x.key));
-    art.querySelectorAll(".yk-detail-row").forEach(r => {
-      const label = r.querySelector(".yk-detail-label");
-      const k = Object.keys(ROW_LABEL).find(k => label && label.textContent === ROW_LABEL[k]);
-      r.classList.toggle("pko-row-check", !!k && keys.has(k));
+
+    list.sort((a, b) => {
+      if (sortBy === "cand_lv") return (b.isCand - a.isCand) || (b.e.lv - a.e.lv) || PKO.compareByLevel(a.e, b.e);
+      if (sortBy === "level") return PKO.compareByLevel(a.e, b.e);
+      if (sortBy === "energy" && energyMap) return (energyMap.get(b.e.id) - energyMap.get(a.e.id)) || PKO.compareByLevel(a.e, b.e);
+      if (sortBy === "sp") return PKO.compareBySp(a.e, b.e);
+      return ((b.e.updatedAt || 0) - (a.e.updatedAt || 0)) || (b.idx - a.idx);
     });
-    const sig = appId + "|" + JSON.stringify(issues);
-    let box = art.querySelector(".pko-issues");
-    if (box && box.dataset.sig === sig) return;
-    if (box) box.remove();
-    if (!issues.length) return;
-    box = document.createElement("div");
-    box.className = "pko-issues"; box.dataset.sig = sig; box.dataset.noSwipe = "";
-    box.innerHTML = `<b>確認してください</b><ul>${issues.map((x, i) => `<li>${PKS.esc(x.text)}${x.id ? ` <button type="button" class="pko-issue-ok" data-i="${i}">このままでよい</button>` : ""}</li>`).join("")}</ul>`;
-    box.addEventListener("click", ev => {
-      const b = ev.target.closest(".pko-issue-ok");
-      if (!b) return;
-      const x = issues[Number(b.dataset.i)];
-      changeEntry(appId, t => {
-        if (x.id === "miss") delete t.ingMiss;
-        else t.chkOk = [...(t.chkOk || []).filter(v => !v.startsWith(x.id.split(":")[0] + ":")), x.id];
-      });
-    });
-    const head = art.querySelector(".yk-detail-head");
-    if (head) head.after(box); else art.prepend(box);
+    return list;
   }
-  function hookDetail() {
-    if (YK.BoxDetail.pkoHooked) return;
-    const orig = YK.BoxDetail.open;
-    YK.BoxDetail.open = opts => {
-      if (opts.mode === "add") return orig(opts);
-      detailId = opts.id;
-      const r = orig(Object.assign({}, opts, {
-        onMove: id => { detailId = id; if (opts.onMove) opts.onMove(id); decorateDetail(); },
-        onClose: () => { detailId = null; if (detailObs) { detailObs.disconnect(); detailObs = null; } if (opts.onClose) opts.onClose(); }
-      }));
-      if (!detailObs) { detailObs = new MutationObserver(decorateDetail); detailObs.observe(document.body, { childList: true, subtree: true }); }
-      decorateDetail();
-      return r;
+
+  function cardHtml(item) {
+    const { e, poke, issues, isCand } = item;
+    const g = genkiOf(e);
+    const gc = genkiColor(g);
+    const gPct = Math.min(100, Math.round(g / 150 * 100));
+    const nick = displayName(e);
+    const sexHtml = e.sex === "m"
+      ? '<span class="hp-sex is-m">♂</span>'
+      : e.sex === "f"
+        ? '<span class="hp-sex is-f">♀</span>'
+        : "";
+    const ings = PKO.entryIngs(e, poke);
+    const unlocked = e.lv >= 60 ? 3 : e.lv >= 30 ? 2 : 1;
+    const ingHtml = [0, 1, 2].map(k => {
+      const nm = ings[k] || "";
+      const em = nm ? PKO.ingEmoji(nm) : "—";
+      return `<span class="hp-ing${k >= unlocked ? " is-lock" : ""}" title="${esc(nm || "未解放")}">${em}</span>`;
+    }).join("");
+    const isCheck = issues.length > 0;
+    const titleAttr = isCheck ? ` title="要確認: ${esc(issues.map(x => x.text).join(" / "))}"` : "";
+
+    return `<div class="hp-card${isCand ? " is-cand" : " is-off"}${isCheck ? " is-check" : ""}" data-id="${esc(e.id)}" role="button" tabindex="0"${titleAttr}>
+      <div class="hp-row1">
+        <div class="hp-name-wrap"><span class="hp-nick">${esc(nick)}</span>${sexHtml}</div>
+        <span class="hp-lv"><small>Lv:</small>${e.lv}</span>
+      </div>
+      <div class="hp-bar-hit" data-genki-id="${esc(e.id)}" title="タップでげんき調整・詳細編集">
+        <div class="hp-capsule">
+          <span class="hp-lbl">HP</span>
+          <span class="hp-track"><span class="hp-fill" style="width:${gPct}%;background:${gc}"></span></span>
+        </div>
+        <div class="hp-row3">
+          <div class="hp-ings">${ingHtml}</div>
+          <span class="hp-num"><b style="color:${gc}">${g}</b><small>/150</small></span>
+        </div>
+      </div>
+    </div>`;
+  }
+
+  function openGenkiSheet(entry) {
+    const dlg = $("genkiDlg"), body = $("genkiDlgBody");
+    if (!dlg || !body || !entry) return;
+    const poke = pokeOf(entry.p);
+    const ings = PKO.entryIngs(entry, poke).map(n => PKO.ingEmoji(n)).join(" ");
+    const curG = genkiOf(entry);
+    const gc = genkiColor(curG);
+    body.innerHTML = `
+      <div class="gk-sub">${esc(displayName(entry))} <span class="note">${esc(entry.p)} · Lv.${entry.lv} · ${ings}</span></div>
+      <div class="gk-box">
+        <div class="gk-top"><span>現在のげんき（立て直しに反映）</span><b id="gkVal" style="color:${gc}">${curG} / 150</b></div>
+        <input type="range" id="gkSlider" min="0" max="150" value="${curG}" class="gk-range">
+        <div class="gk-presets">${[0, 50, 80, 100, 150].map(v => `<button type="button" class="btn small" data-gkp="${v}">${v}</button>`).join("")}</div>
+      </div>
+      <div class="btnrow gk-acts">
+        <button type="button" class="btn primary" id="gkEditFull">詳細を編集（スキル・性格など）</button>
+      </div>`;
+    const sl = $("gkSlider"), vl = $("gkVal");
+    const apply = v => {
+      v = Math.min(150, Math.max(0, Math.round(Number(v) || 0)));
+      entry.genki = v;
+      entry.updatedAt = Date.now();
+      sl.value = v;
+      vl.textContent = `${v} / 150`;
+      vl.style.color = genkiColor(v);
+      PKO.saveBox();
     };
-    YK.BoxDetail.pkoHooked = true;
+    sl.addEventListener("input", () => apply(sl.value));
+    body.querySelectorAll("[data-gkp]").forEach(b => b.addEventListener("click", () => apply(b.dataset.gkp)));
+    $("gkEditFull").addEventListener("click", () => { dlg.close(); PKO.openBoxEdit(entry); });
+    dlg.showModal();
   }
 
-  function create() {
-    hookDetail();
-    // 並べ替えに「SP」を足す(カタログの部品は変えず、このアプリの中だけで足す)
-    if (!YK.BoxModel.SORTS.some(x => x.value === "sp")) {
-      YK.BoxModel.SORTS.unshift({ value: "sp", label: "SP" });
-      const orig = YK.BoxModel.sort;
-      YK.BoxModel.sort = (items, cfg = {}) => {
-        if (cfg.sort !== "sp") return orig(items, cfg);
-        const out = items.slice().sort((a, b) => ((b.sp ?? -1) - (a.sp ?? -1)) || (b.level - a.level) || (a.added - b.added));
-        return cfg.desc === false ? out.reverse() : out;
-      };
-    }
+  function openSearchSheet() {
+    const dlg = $("boxSearchDlg"), body = $("boxSearchDlgBody");
+    if (!dlg || !body) return;
+    body.innerHTML = `
+      <div class="bs-wrap">
+        <label class="field"><span>ニックネーム・ポケモン名・食材</span>
+          <input type="search" id="bsQuery" value="${esc(filter.q)}" placeholder="例: サーナイト / ハーブ">
+        </label>
+        <div class="bs-sec">タイプ別</div>
+        <div class="bs-types">
+          <button type="button" class="bs-tbtn${!filter.type ? " is-on" : ""}" data-bst="">指定なし</button>
+          ${TYPE_DEFS.map(t => `<button type="button" class="bs-tbtn${filter.type === t.name ? " is-on" : ""}" data-bst="${esc(t.name)}" style="--tc:${t.color}">${esc(t.name)}</button>`).join("")}
+        </div>
+        <div class="btnrow" style="margin-top:12px;">
+          <button type="button" class="btn primary" id="bsApply" style="flex:1;">この条件で絞り込む</button>
+          <button type="button" class="btn" id="bsClear">解除</button>
+        </div>
+      </div>`;
+    body.querySelectorAll("[data-bst]").forEach(b => b.addEventListener("click", () => {
+      filter.type = b.dataset.bst;
+      filter.q = $("bsQuery").value;
+      render();
+      openSearchSheet();
+    }));
+    $("bsApply").addEventListener("click", () => { filter.q = $("bsQuery").value; render(); dlg.close(); });
+    $("bsClear").addEventListener("click", () => { filter = { q: "", type: "" }; render(); dlg.close(); });
+    dlg.showModal();
+  }
+
+  function render() {
     const host = $("boxV2");
-    host.innerHTML = "";
-    // 右下の「候補」ボタン(カタログの「選択」の代わり):押すと選択モード。チェックの付いた箱が計算の候補
-    selBtn = YK.h("button", { type: "button", class: "yk-pill pko-sel-btn", "aria-label": "候補を選ぶ", html: `${YK.icon("select")}<span>候補</span>` });
-    selBtn.addEventListener("click", () => setSelecting(!selecting));
-    view = YK.BoxView.create(host, {
-      items: ykItems(), tap: "menu", menu: MENU, onMenu, addable: true, selectable: false, sortKey: SORT_KEY, accessory: selBtn,
-      onItemsChange: (items, why) => sync(items, why)
-    });
-    selBar = YK.h("div", { class: "pko-selbar", hidden: true, html:
-      `<div class="pko-selrow"><span class="pko-selcount"></span><button type="button" class="yk-icon-btn" data-sel="end" aria-label="選ぶのを終わる">${YK.icon("close")}</button></div>
-       <p class="pko-selnote">チェックの付いた箱が、計算の候補です。箱をタップするたびに切り替わります。</p>
-       <div class="pko-selrow"><button type="button" class="yk-btn is-outlined" data-sel="all">全選択</button><button type="button" class="yk-btn is-outlined" data-sel="none">全解除</button><button type="button" class="yk-btn is-outlined" data-sel="auto">自動で選び直す…</button></div>` });
-    selBar.addEventListener("click", onSelBar);
-    host.prepend(selBar);
-    for (const t of ["pointerdown", "click", "contextmenu"]) host.addEventListener(t, onCellTap, true);
-    // 右下の丸い「+」(カタログの追加ボタン):押すと、このアプリの「手で追加」の画面を開く。
-    // カタログの追加の流れ(種族を選ぶ → 詳細シート)は使わない(SP・性格の補正などを入れられないため)。新しい個体を候補に入れるかは PKO.saveBox が決める
-    host.addEventListener("click", ev => {
-      if (!ev.target.closest(".yk-box-fab")) return;
-      ev.stopPropagation(); ev.preventDefault();
-      PKO.openBoxEdit(null);
-    }, true);
-    const fab = host.querySelector(".yk-box-fab");
-    if (fab) { fab.setAttribute("aria-label", "手で追加"); fab.title = "手で追加"; }
-    new MutationObserver(decorate).observe(host.querySelector(".yk-box-grid"), { childList: true });
-    decorate();
+    if (!host) return;
+    const box = S().box;
+    const cand = new Set(PKO.selectCandidates(box, limitOf()).map(x => x.id));
+    const items = filteredSorted(cand);
+    const advCnt = (filter.q.trim() ? 1 : 0) + (filter.type ? 1 : 0);
+    const sortLabel = (SORTS.find(s => s.id === sortBy) || SORTS[0]).label;
+
+    const advBar = advCnt ? `
+      <div class="box-adv-bar">
+        <span>${[filter.type ? `タイプ: ${esc(filter.type)}` : "", filter.q.trim() ? `検索: ${esc(filter.q.trim())}` : ""].filter(Boolean).join(" ／ ")}</span>
+        <button type="button" class="linkbtn" data-act="clearAdv">解除</button>
+      </div>` : "";
+
+    const autoMenu = autoMenuOpen ? `
+      <div class="pko-automenu">
+        <button type="button" class="btn small" data-auto="level">レベル順で自動選出</button>
+        <button type="button" class="btn small" data-auto="energy">エナジー順で自動選出</button>
+        <button type="button" class="btn small" data-sel="all">表示中を全候補</button>
+        <button type="button" class="btn small" data-sel="none">表示中を全除外</button>
+      </div>` : "";
+
+    const gridCls = cols === 3 ? "hp-grid is-c3" : cols === 2 ? "hp-grid is-c2" : "hp-grid";
+    const colsLabel = cols === 3 ? "3列" : cols === 2 ? "2列" : "列:自動";
+    const listHtml = !box.length
+      ? `<div class="pko-empty">まだ登録がありません。<br>右上の「編集」からスクショ読取・CSV読取・手動追加で登録してください。</div>`
+      : !items.length
+        ? `<div class="pko-empty">条件に合うポケモンがいません。</div>`
+        : `<div class="${gridCls}">${items.map(cardHtml).join("")}</div>`;
+
+    host.className = "pko-box-v3";
+    host.innerHTML = `
+      <div class="box-ctrl-row">
+        <div class="box-chips">
+          ${CHIP_FILTERS.map(c => `<button type="button" class="box-chip${chipFlt === c.id ? " is-on" : ""}" data-chip="${c.id}">${c.label}</button>`).join("")}
+          <button type="button" class="box-chip is-search${advCnt ? " is-on" : ""}" data-act="search" aria-label="タイプ・キーワードで検索">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>${advCnt ? `<span>${advCnt}</span>` : ""}
+          </button>
+        </div>
+        <div class="box-sub-acts">
+          <button type="button" class="btn small" data-act="sort">⇅ ${esc(sortLabel)}</button>
+          <button type="button" class="btn small" data-act="cols">${colsLabel}</button>
+          <button type="button" class="btn small${autoMenuOpen ? " is-on" : ""}" data-act="autoMenu">候補一括 ▾</button>
+        </div>
+      </div>
+      ${autoMenu}
+      ${advBar}
+      <p class="note box-hint">タップ: 候補切替 ／ HPバー: げんき・編集</p>
+      ${listHtml}`;
   }
 
-  function refresh() {
-    if (!view) return;
-    view.setItems(ykItems());
-    decorate();
+  function runAutoSelect(mode) {
+    const box = S().box, name = mode === "energy" ? "エナジー順" : "レベル順";
+    if (!confirm(`今のチェックはリセットされ、${name}の上から${limitOf()}匹が候補になります。選び直しますか?`)) return;
+    let cmp = PKO.compareByLevel;
+    if (mode === "energy") {
+      const param = PKO.nitoStrengthParam(S().cond, S().recipeLv);
+      const score = new Map(box.map(e => [e.id, PKO.nitoDailyEnergy(e, param)]));
+      cmp = (a, b) => (score.get(b.id) - score.get(a.id)) || PKO.compareByLevel(a, b);
+    }
+    const n = PKO.autoSelectCandidates(box, limitOf(), cmp);
+    autoMenuOpen = false;
+    PKO.saveBox();
+    showBoxMsg(`${name}で${n}匹を候補にしました`, "ok");
   }
 
-  // BOXの表示は v2(にとよん風)だけ。部品は、BOXタブを初めて開いたときに読み込む
-  async function show() {
-    if (view) { refresh(); return; }
-    const msg = $("boxV2Msg");
-    msg.textContent = "表示の部品を読み込んでいます…";
-    try { await loadParts(); create(); msg.textContent = ""; }
-    catch (e) { msg.textContent = "表示の部品を読み込めませんでした。通信できる場所でページを開き直してください"; }
+  function onClick(ev) {
+    const gkHit = ev.target.closest("[data-genki-id]");
+    if (gkHit) {
+      ev.stopPropagation();
+      const entry = S().box.find(x => x.id === gkHit.dataset.genkiId);
+      if (entry) openGenkiSheet(entry);
+      return;
+    }
+    const card = ev.target.closest(".hp-card");
+    if (card) {
+      const id = card.dataset.id;
+      const r = PKO.toggleCandidate(S().box, id, limitOf());
+      if (r.refused) { showBoxMsg(`候補は${limitOf()}匹までです。先に他の個体を外してください`, "ng"); return; }
+      PKO.saveBox();
+      return;
+    }
+    const chip = ev.target.closest("button[data-chip]");
+    if (chip) { chipFlt = chip.dataset.chip; render(); return; }
+    const autoBtn = ev.target.closest("button[data-auto]");
+    if (autoBtn) { runAutoSelect(autoBtn.dataset.auto); return; }
+    const selBtn = ev.target.closest("button[data-sel]");
+    if (selBtn) {
+      const cand = new Set(PKO.selectCandidates(S().box, limitOf()).map(x => x.id));
+      const shownIds = filteredSorted(cand).map(x => x.e.id);
+      if (selBtn.dataset.sel === "all") {
+        const r = PKO.setCandidates(S().box, shownIds, true, limitOf());
+        PKO.saveBox();
+        if (r.refused) showBoxMsg(`上限(${limitOf()}匹)のため${r.refused}匹は入れませんでした`, "ng");
+      } else {
+        PKO.setCandidates(S().box, shownIds, false, limitOf());
+        PKO.saveBox();
+      }
+      autoMenuOpen = false;
+      return;
+    }
+    const actBtn = ev.target.closest("button[data-act]");
+    if (!actBtn) return;
+    const act = actBtn.dataset.act;
+    if (act === "search") { openSearchSheet(); return; }
+    if (act === "clearAdv") { filter = { q: "", type: "" }; render(); return; }
+    if (act === "autoMenu") { autoMenuOpen = !autoMenuOpen; render(); return; }
+    if (act === "cols") { cols = cols === 0 ? 3 : cols === 3 ? 2 : 0; savePrefs(); render(); return; }
+    if (act === "sort") {
+      const i = SORTS.findIndex(s => s.id === sortBy);
+      sortBy = SORTS[(i + 1) % SORTS.length].id;
+      savePrefs(); render(); return;
+    }
   }
 
   PKO.initBoxV2 = function () {
-    // 以前の「表示 v1/v2」の選択は使わない(v1 を選んでいた人も v2 にする)
-    const ui = PKO.load("ui", {}) || {};
-    if ("boxView" in ui) { delete ui.boxView; PKO.save("ui", ui); }
-    PKO.on("box", refresh);
-    PKO.on("boxMarks", decorate);   // 「要確認」で絞る・戻す
-    PKO.on("cond", decorate);
+    loadPrefs();
+    const host = $("boxV2");
+    host.addEventListener("click", onClick);
+    PKO.on("box", render);
+    PKO.on("boxMarks", render);
+    PKO.on("cond", render);
     const showTab = PKO.showTab;
-    PKO.showTab = function (name) { showTab(name); if (name === "box") show(); };
-    if (!$("tab_box").classList.contains("hidden")) show();
+    PKO.showTab = function (name) {
+      if (name !== "box") autoMenuOpen = false;
+      showTab(name);
+      if (name === "box") render();
+    };
+    render();
   };
 })();

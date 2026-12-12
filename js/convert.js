@@ -17,6 +17,10 @@
     s.nature = (typeof raw.nature === "string" && PKO.NATURE_EFFECT[raw.nature]) ? raw.nature : null;
     s.subsRaw = (Array.isArray(raw.subsRaw) && raw.subsRaw.length === 5) ? raw.subsRaw.map(x => String(x ?? "").trim().slice(0, 30)) : null;
     s.pin = (raw.pin === "in" || raw.pin === "out") ? raw.pin : null;
+    // 現在げんき(0〜150。未設定なら null=計算時は既定100扱い)と性別("m"=♂ / "f"=♀ / ""=不明)
+    const gk = Number(raw.genki);
+    if (raw.genki !== null && raw.genki !== "" && raw.genki !== undefined && Number.isFinite(gk)) s.genki = Math.min(150, Math.max(0, Math.round(gk)));
+    if (raw.sex === "m" || raw.sex === "f") s.sex = raw.sex;
     // BOX の表示 v2 で付けられる色違い・お気に入りの色(計算には使わない)
     if (raw.shiny === true) s.shiny = true;
     if (Array.isArray(raw.fav)) { const f = raw.fav.filter(c => typeof c === "string" && /^[a-z]{2,12}$/.test(c)).slice(0, 10); if (f.length) s.fav = f; }
