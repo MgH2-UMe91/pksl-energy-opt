@@ -916,22 +916,7 @@ dialog::backdrop { background: rgba(12, 14, 28, .55); backdrop-filter: blur(2px)
 .box-stat-pill small { font-weight: 500; color: var(--dim); }
 .box-stat-pill.is-cand { border-color: color-mix(in srgb, var(--ok) 40%, var(--line)); }
 .cand-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--yk-lv, #4caf50); flex: none; }
-body[data-tab="box"] .wrap { padding-bottom: 0; }
-body[data-tab="box"] .boxpanel { border-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; }
-body[data-tab="box"] #boxV2 { border-radius: 0; }
-body[data-tab="box"] { height: 100vh; height: 100dvh; overflow: hidden; display: flex; flex-direction: column; }
-body[data-tab="box"] > header.top { flex: none; position: relative; }
-body[data-tab="box"] > .wrap { flex: 1; min-height: 0; width: 100%; display: flex; flex-direction: column; }
-body[data-tab="box"] #tab_box { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-top: 6px; }
-body[data-tab="box"] .boxtools { flex: none; }
-body[data-tab="box"] .boxpanel { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: 6px 0 0; overflow: hidden; }
-body[data-tab="box"] .boxpanel > .box-head, body[data-tab="box"] #boxV2Msg { flex: none; padding: 0 12px; }
 body[data-tab="box"] #boxV2Msg:empty { display: none; }
-body[data-tab="box"] #boxV2 { flex: 1; min-height: 0; margin: 0; }
-body[data-tab="box"] #boxV2.yk-box { min-height: 0; }
-body[data-tab="box"] #boxV2 .yk-box-grid { min-height: 0; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
-body[data-tab="box"] #boxV2 .yk-box-bottom { flex: none; position: relative; }
-body[data-tab="box"] #boxV2 .pko-selbar, body[data-tab="box"] #boxV2 .yk-box-selbar { flex: none; position: relative; top: auto; }
 
 dialog.card-dlg { padding: 0 14px 14px; }
 .card-dlg .dlg-head { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 8px; margin: 0 -14px 6px; padding: 10px 14px 8px; background: var(--panel); border-bottom: 1px solid var(--line); }
@@ -1289,7 +1274,7 @@ dialog.edit-dlg #editForm { display: flex; flex-direction: column; max-height: c
   font-weight: 800;
   cursor: pointer;
 }
-.day-pill small { font-size: 10px; font-weight: 500; opacity: .78; font-variant-numeric: tabular-nums; }
+.day-pill small { font-size: 12px; font-weight: 500; opacity: .78; font-variant-numeric: tabular-nums; letter-spacing: -.04em; }
 .day-pill.is-active { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .day-pill.is-sat { background: rgba(59, 130, 246, .14); border-color: rgba(59, 130, 246, .45); color: #2563eb; }
 :root[data-theme="dark"] .day-pill.is-sat { color: #60a5fa; }
@@ -1376,19 +1361,58 @@ dialog.edit-dlg #editForm { display: flex; flex-direction: column; max-height: c
 }
 .box-hint { font-size: 11.5px; margin: 0 0 8px; }
 
-.hp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.hp-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; padding-bottom: 64px; }
 @media (min-width: 560px) { .hp-grid:not(.is-c2) { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .hp-grid.is-c2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .hp-grid.is-c3 { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
 .hp-grid.is-c3 .hp-card { padding: 7px 6px; border-radius: 13px; gap: 5px; }
-.hp-grid.is-c3 .hp-nick { font-size: 11.5px; }
-.hp-grid.is-c3 .hp-lv { font-size: 10.5px; }
+.hp-grid.is-c3 .hp-nick { font-size: 12px; }
+.hp-grid.is-c3 .hp-lv { font-size: 12px; }
 .hp-grid.is-c3 .hp-capsule { padding: 1px 4px; gap: 4px; }
-.hp-grid.is-c3 .hp-lbl { font-size: 9px; }
+.hp-grid.is-c3 .hp-lbl { font-size: 12px; }
 .hp-grid.is-c3 .hp-track { height: 6px; }
-.hp-grid.is-c3 .hp-ing { width: 17px; height: 17px; font-size: 10.5px; }
-.hp-grid.is-c3 .hp-num { font-size: 10px; }
+.hp-grid.is-c3 .hp-ing { width: 18px; height: 18px; font-size: 12px; }
+.hp-grid.is-c3 .hp-num { font-size: 12px; }
 .hp-grid.is-c3 .hp-num small { display: none; }
+
+/* BOX Candidate-Pick Mode Banner & Floating Bottom-Right Pill */
+.box-pick-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  border-radius: 12px;
+  border: 2px solid var(--accent);
+  background: var(--accent-soft);
+  font-size: 12px;
+}
+.box-pick-banner b { color: var(--accent); }
+.box-pick-banner span { color: var(--dim); flex: none; }
+.box-pick-fab {
+  position: fixed;
+  right: 16px;
+  bottom: 20px;
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 12.5px;
+  font-weight: 800;
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+}
+.box-pick-fab.is-done { background: var(--ok); color: #fff; }
+.box-pick-fab:active { transform: scale(.96); }
+@media (max-width: 640px) {
+  .box-pick-fab { bottom: calc(74px + env(safe-area-inset-bottom, 0px)); right: 14px; }
+}
 .hp-card {
   border-radius: 16px;
   border: 2px solid var(--accent);
@@ -1411,7 +1435,7 @@ dialog.edit-dlg #editForm { display: flex; flex-direction: column; max-height: c
 .hp-sex.is-m { color: #38bdf8; }
 .hp-sex.is-f { color: #f472b6; }
 .hp-lv { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; font-weight: 800; flex: none; font-variant-numeric: tabular-nums; }
-.hp-lv small { font-size: 10px; color: var(--dim); margin-right: 1px; }
+.hp-lv small { font-size: 12px; color: var(--dim); margin-right: 1px; font-weight: 500; }
 .hp-bar-hit { display: flex; flex-direction: column; gap: 5px; }
 .hp-capsule {
   display: flex;
@@ -1422,7 +1446,7 @@ dialog.edit-dlg #editForm { display: flex; flex-direction: column; max-height: c
   border: 1px solid var(--line);
   background: var(--bg);
 }
-.hp-lbl { font-size: 10px; font-weight: 900; color: #f59e0b; letter-spacing: -.03em; flex: none; }
+.hp-lbl { font-size: 12px; font-weight: 900; color: #f59e0b; letter-spacing: -.03em; line-height: 1; flex: none; }
 .hp-track { flex: 1; height: 7px; border-radius: 999px; background: var(--panel); border: 1px solid var(--line); overflow: hidden; }
 .hp-fill { display: block; height: 100%; border-radius: 999px; }
 .hp-row3 { display: flex; align-items: center; justify-content: space-between; gap: 4px; }

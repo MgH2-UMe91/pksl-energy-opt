@@ -27,11 +27,11 @@
   PKO.TYPE_MAP = TYPE_MAP;
 
   const SORTS = [
-    { id: "cand_lv", label: "候補→Lv順" },
     { id: "level",   label: "Lv順" },
     { id: "energy",  label: "エナジー順" },
     { id: "sp",      label: "SP順" },
-    { id: "added",   label: "新しい順" }
+    { id: "added",   label: "新しい順" },
+    { id: "cand_lv", label: "候補→Lv順" }
   ];
   const CHIP_FILTERS = [
     { id: "all",   label: "すべて" },
@@ -41,10 +41,12 @@
     { id: "スキル", label: "スキル" }
   ];
 
-  let sortBy = "cand_lv";
+  let sortBy = "level";
   let chipFlt = "all";
   let filter = { q: "", type: "" };
   let cols = 0;            // 0=自動(スマホ2列/PC3列) | 2 | 3
+  let selecting = false;   // 「候補を選ぶ」モード中か
+  let pickOrder = null;    // 選択モード中はカードが飛ばないように入った瞬間の順を固定
   let autoMenuOpen = false;
   let msgTimer = 0;
 
@@ -105,13 +107,18 @@
       energyMap = new Map(list.map(it => [it.e.id, PKO.nitoDailyEnergy(it.e, param)]));
     }
 
-    list.sort((a, b) => {
-      if (sortBy === "cand_lv") return (b.isCand - a.isCand) || (b.e.lv - a.e.lv) || PKO.compareByLevel(a.e, b.e);
-      if (sortBy === "level") return PKO.compareByLevel(a.e, b.e);
-      if (sortBy === "energy" && energyMap) return (energyMap.get(b.e.id) - energyMap.get(a.e.id)) || PKO.compareByLevel(a.e, b.e);
-      if (sortBy === "sp") return PKO.compareBySp(a.e, b.e);
-      return ((b.e.updatedAt || 0) - (a.e.updatedAt || 0)) || (b.idx - a.idx);
-    });
+    if (selecting && Array.isArray(pickOrder)) {
+      const pos = new Map(pickOrder.map((id, k) => [id, k]));
+      list.sort((a, b) => (pos.get(a.e.id) ?? 99999) - (pos.get(b.e.id) ?? 99999));
+    } else {
+      list.sort((a, b) => {
+        if (sortBy === "cand_lv") return (b.isCand - a.isCand) || (b.e.lv - a.e.lv) || PKO.compareByLevel(a.e, b.e);
+        if (sortBy === "level") return PKO.compareByLevel(a.e, b.e);
+        if (sortBy === "energy" && energyMap) return (energyMap.get(b.e.id) - energyMap.get(a.e.id)) || PKO.compareByLevel(a.e, b.e);
+        if (sortBy === "sp") return PKO.compareBySp(a.e, b.e);
+        return ((b.e.updatedAt || 0) - (a.e.updatedAt || 0)) || (b.idx - a.idx);
+      });
+    }
     return list;
   }
 
@@ -247,7 +254,20 @@
         ? `<div class="pko-empty">条件に合うポケモンがいません。</div>`
         : `<div class="${gridCls}">${items.map(cardHtml).join("")}</div>`;
 
-    host.className = "pko-box-v3";
+    const pickBanner = selecting ? `
+      <div class="box-pick-banner" role="status">
+        <b>押して候補を切り替え</b>
+        <span>カラー＝候補 / グレー＝除外</span>
+      </div>` : "";
+
+    const fabHtml = box.length ? `
+      <button type="button" class="box-pick-fab${selecting ? " is-done" : ""}" data-act="togglePick" aria-pressed="${selecting ? "true" : "false"}">
+        ${selecting
+          ? '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13l4 4L19 7"/></svg><span>完了</span>'
+          : '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M8 12l3 3 5-6"/></svg><span>候補を選ぶ</span>'}
+      </button>` : "";
+
+    host.className = "pko-box-v3" + (selecting ? " is-selecting" : "");
     host.innerHTML = `
       <div class="box-ctrl-row">
         <div class="box-chips">
@@ -259,13 +279,14 @@
         <div class="box-sub-acts">
           <button type="button" class="btn small" data-act="sort">⇅ ${esc(sortLabel)}</button>
           <button type="button" class="btn small" data-act="cols">${colsLabel}</button>
-          <button type="button" class="btn small${autoMenuOpen ? " is-on" : ""}" data-act="autoMenu">候補一括 ▾</button>
+          <button type="button" class="btn small${autoMenuOpen ? " is-on" : ""}" data-act="autoMenu">自動で選び直す ▾</button>
         </div>
       </div>
       ${autoMenu}
+      ${pickBanner}
       ${advBar}
-      <p class="note box-hint">タップ: 候補切替 ／ HPバー: げんき・編集</p>
-      ${listHtml}`;
+      ${listHtml}
+      ${fabHtml}`;
   }
 
   function runAutoSelect(mode) {
@@ -285,7 +306,7 @@
 
   function onClick(ev) {
     const gkHit = ev.target.closest("[data-genki-id]");
-    if (gkHit) {
+    if (gkHit && !selecting) {
       ev.stopPropagation();
       const entry = S().box.find(x => x.id === gkHit.dataset.genkiId);
       if (entry) openGenkiSheet(entry);
@@ -294,9 +315,14 @@
     const card = ev.target.closest(".hp-card");
     if (card) {
       const id = card.dataset.id;
-      const r = PKO.toggleCandidate(S().box, id, limitOf());
-      if (r.refused) { showBoxMsg(`候補は${limitOf()}匹までです。先に他の個体を外してください`, "ng"); return; }
-      PKO.saveBox();
+      if (selecting) {
+        const r = PKO.toggleCandidate(S().box, id, limitOf());
+        if (r.refused) { showBoxMsg(`候補は${limitOf()}匹までです。先に他の個体を外してください`, "ng"); return; }
+        PKO.saveBox();
+      } else {
+        const entry = S().box.find(x => x.id === id);
+        if (entry) PKO.openBoxEdit(entry);
+      }
       return;
     }
     const chip = ev.target.closest("button[data-chip]");
@@ -324,6 +350,16 @@
     if (act === "search") { openSearchSheet(); return; }
     if (act === "clearAdv") { filter = { q: "", type: "" }; render(); return; }
     if (act === "autoMenu") { autoMenuOpen = !autoMenuOpen; render(); return; }
+    if (act === "togglePick") {
+      selecting = !selecting;
+      if (selecting) {
+        pickOrder = [...document.querySelectorAll("#boxV2 .hp-card")].map(el => el.dataset.id);
+      } else {
+        pickOrder = null;
+      }
+      render();
+      return;
+    }
     if (act === "cols") { cols = cols === 0 ? 3 : cols === 3 ? 2 : 0; savePrefs(); render(); return; }
     if (act === "sort") {
       const i = SORTS.findIndex(s => s.id === sortBy);
@@ -341,7 +377,7 @@
     PKO.on("cond", render);
     const showTab = PKO.showTab;
     PKO.showTab = function (name) {
-      if (name !== "box") autoMenuOpen = false;
+      if (name !== "box") { autoMenuOpen = false; selecting = false; pickOrder = null; }
       showTab(name);
       if (name === "box") render();
     };
