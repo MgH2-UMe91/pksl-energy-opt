@@ -1752,3 +1752,10 @@ dialog.edit-dlg #editForm { display: flex; flex-direction: column; max-height: c
   color: var(--in-ink);
 }
 .cc-swap.is-hit small { color: var(--in-ink); }
+.rec-edit-box {
+  padding: 8px 10px;
+  margin: 4px 0 8px;
+  border-radius: 10px;
+  background: var(--panel2);
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
+}

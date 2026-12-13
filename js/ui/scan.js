@@ -196,6 +196,7 @@
   let lastHomeShot = null;   // 直近で読み込んで記録したホーム画面スクショ { file, url }
   let includeHomeShot = true;
   let justRecorded = false;
+  let editRecId = null;
   let weekSel = null;
   let predSource = "auto";   // "auto"(立て直しがあれば最新・なければ週はじめ) | "rebuild" | "plan"
   let lastShareCtx = null;
@@ -707,7 +708,16 @@
       ${w.days.map(x => `<tr><td class="act-day">${PKO.DAY_NAMES[x.d]}</td><td>${x.cum != null ? fmt(x.cum) : "–"}</td><td>${x.daily != null ? fmt(x.daily) : "–"}</td><td>${x.pred != null ? fmt(x.pred) : "–"}</td><td>${diff(x.cum, x.pred)}</td><td>${x.predEnd != null ? fmt(x.predEnd) : "–"}</td></tr>`).join("")}
       </tbody></table></div>
       <p class="note">予測は最適化の結果から出した目安です(きのみ・スキルはその日の分を24時間に均等に、料理は条件タブの料理の時刻に足しています)。</p>
-      <details class="fold"><summary>記録の一覧(${recs.length})</summary><div class="inner">${recs.slice().reverse().map(r => `<div class="kv"><span>${esc(String(r.at).replace("T", " "))}</span><b>${fmt(r.total)} <button type="button" class="btn small danger" data-recdel="${esc(r.id)}">削除</button></b></div>`).join("") || '<p class="note">まだ記録がありません。</p>'}</div></details>
+      <details class="fold"${editRecId ? " open" : ""}><summary>記録の一覧(${recs.length})</summary><div class="inner">${recs.slice().reverse().map(r => {
+        if (editRecId === r.id) {
+          const [edDate, edTime] = String(r.at || "").split("T");
+          return `<div class="rec-edit-box">
+            <div class="grid2"><label class="field"><span>日付</span><input type="date" id="edRecDate" value="${esc(edDate || today())}"></label><label class="field"><span>時刻</span><input type="time" id="edRecTime" value="${esc((edTime || "").slice(0, 5) || nowHM())}"></label></div>
+            <div class="act-quick-row"><input type="number" id="edRecTotal" value="${esc(r.total)}" inputmode="numeric"><button type="button" class="btn primary small" data-recsave="${esc(r.id)}">保存</button><button type="button" class="btn small" id="edRecCancel">やめる</button></div>
+          </div>`;
+        }
+        return `<div class="kv"><span>${esc(String(r.at).replace("T", " "))}</span><b>${fmt(r.total)} <button type="button" class="btn small" data-recedit="${esc(r.id)}">編集</button> <button type="button" class="btn small danger" data-recdel="${esc(r.id)}">削除</button></b></div>`;
+      }).join("") || '<p class="note">まだ記録がありません。</p>'}</div></details>
     </div>`;
     $("actualHost").innerHTML = h;
   }
@@ -771,8 +781,24 @@
         if (err) { say($("homeMsg"), err, false); return; }
         justRecorded = true;
         actualHtml(); say($("homeMsg"), "記録しました", true);
+      } else if (t.dataset.recedit) {
+        editRecId = t.dataset.recedit;
+        actualHtml();
+      } else if (t.id === "edRecCancel") {
+        editRecId = null;
+        actualHtml();
+      } else if (t.dataset.recsave) {
+        const d = $("edRecDate").value, tm = $("edRecTime").value, tot = Number($("edRecTotal").value);
+        if (!d || !tm || !Number.isFinite(tot) || tot < 0) { say($("homeMsg"), "日付・時刻・総エナジーを正しく入れてください", false); return; }
+        const a = records().map(r => r.id === t.dataset.recsave ? { id: r.id, at: `${d}T${tm}`, total: Math.round(tot) } : r);
+        saveRecords(a);
+        weekSel = PKO.dayOfRecord(`${d}T${tm}`, S().cond).week;
+        editRecId = null;
+        actualHtml();
+        say($("homeMsg"), "記録を更新しました", true);
       } else if (t.dataset.recdel) {
         if (!confirm("この記録を削除します。よろしいですか?")) return;
+        if (editRecId === t.dataset.recdel) editRecId = null;
         saveRecords(records().filter(r => r.id !== t.dataset.recdel)); actualHtml();
       }
     });
