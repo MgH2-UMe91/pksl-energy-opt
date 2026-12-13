@@ -200,28 +200,73 @@
   const nowHM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
   const records = () => { const a = PKO.load("actual", []); return Array.isArray(a) ? a : []; };
   const saveRecords = a => { a.sort((x, y) => String(x.at).localeCompare(String(y.at))); PKO.save("actual", a); };
-  const shortNum = v => v >= 1000000 ? (v / 1000000).toFixed(1) + "M" : v >= 1000 ? Math.round(v / 1000) + "k" : String(Math.round(v));
+  const shortNum = v => {
+    if (v <= 0) return "0";
+    if (v >= 1000000) { const m = v / 1000000; return (Math.abs(m - Math.round(m)) < 0.05 ? Math.round(m) : m.toFixed(1)) + "M"; }
+    if (v >= 1000) return Math.round(v / 1000) + "k";
+    return String(Math.round(v));
+  };
 
-  function actualChartSvg(w, rbStartDay) {
+  // グラフのY軸用にキリのいい5〜6本の目盛りを作る
+  function niceTicks(rawMax) {
+    const target = Math.max(100000, rawMax || 0);
+    const rough = target / 5;
+    const pow = Math.pow(10, Math.floor(Math.log10(rough)));
+    const norm = rough / pow;
+    const mult = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10;
+    const step = mult * pow;
+    const top = Math.ceil(target / step) * step;
+    const ticks = [];
+    for (let v = 0; v <= top + step * 0.01; v += step) ticks.push(Math.round(v));
+    return { maxV: top, ticks };
+  }
+
+  // 主力メンバーの強み情報(種族名・Lv・食材絵文字・おてきの/きのみS/おてぼ/おてスピ/食確/スキ確)
+  function memberDetail(p) {
+    const entry = (S().box || []).find(b => b.id === p.id);
+    const poke = (S().db || []).find(d => d.name === (p.name || (entry && entry.name)));
+    const lv = entry ? entry.lv : (p.level || 1);
+    const species = p.name || (entry && entry.name) || p.label || "?";
+    const ings = (entry && PKO.entryIngs) ? PKO.entryIngs(entry, poke).filter(Boolean).map(n => PKO.ingEmoji(n)).join("") : "";
+    const badges = [];
+    if (entry) {
+      const th = [10, 25, 50, 75, 100];
+      const subs = (entry.subs || []).filter((_, i) => lv >= th[i]);
+      const hasBFS = subs.includes("きのみの数S");
+      const hasHB = subs.includes("おてぼ");
+      if (hasBFS && hasHB) badges.push({ text: "おてきの", bg: "rgba(245, 158, 11, 0.28)", fg: "#fcd34d" });
+      else if (hasBFS) badges.push({ text: "きのみS", bg: "rgba(245, 158, 11, 0.24)", fg: "#fbbf24" });
+      else if (hasHB) badges.push({ text: "おてぼ", bg: "rgba(56, 189, 248, 0.24)", fg: "#7dd3fc" });
+
+      const spTag = (subs.includes("おてスピM") ? "M" : "") + (subs.includes("おてスピS") ? "S" : "") + (entry.nu === "speedUp" ? "↑" : "");
+      if (spTag) badges.push({ text: "おてスピ" + spTag, bg: "rgba(99, 102, 241, 0.28)", fg: "#a5b4fc" });
+
+      const cat = p.category || (poke && poke.category) || "";
+      if (cat === "食材") {
+        const iTag = (subs.includes("食材確率M") ? "M" : "") + (subs.includes("食材確率S") ? "S" : "") + (entry.nu === "foodUp" ? "↑" : "");
+        if (iTag) badges.push({ text: "食確" + iTag, bg: "rgba(34, 197, 94, 0.24)", fg: "#86efac" });
+      } else if (cat === "スキル") {
+        const sTag = (subs.includes("スキル確率M") ? "M" : "") + (subs.includes("スキル確率S") ? "S" : "") + (entry.nu === "skillUp" ? "↑" : "");
+        if (sTag) badges.push({ text: "スキ確" + sTag, bg: "rgba(192, 132, 252, 0.26)", fg: "#e9d5ff" });
+      }
+    }
+    return { species, lv, ings, badges };
+  }
+
+  function actualChartSvg(w) {
     const vals = [];
     for (const x of w.days) { if (x.predEnd != null) vals.push(x.predEnd); if (x.cum != null) vals.push(x.cum); }
-    const maxV = Math.max(100000, ...vals) * 1.08;
-    const W = 360, H = 172, pl = 44, pr = 14, pt = 18, pb = 24;
+    const { maxV, ticks } = niceTicks(Math.max(100000, ...vals) * 1.04);
+    const W = 360, H = 192, pl = 46, pr = 14, pt = 14, pb = 24;
     const cw = W - pl - pr, ch = H - pt - pb;
     const xOf = d => pl + (d / 6) * cw;
     const yOf = v => pt + ch - (Math.max(0, v) / maxV) * ch;
-    const grid = [0, 0.5, 1].map(f => {
-      const v = maxV * f, y = yOf(v);
-      return `<line x1="${pl}" y1="${y.toFixed(1)}" x2="${W - pr}" y2="${y.toFixed(1)}" stroke="var(--line)" stroke-dasharray="${f === 0 ? "" : "3,3"}" stroke-width="1"/>
+    const grid = ticks.map((v, idx) => {
+      const y = yOf(v);
+      return `<line x1="${pl}" y1="${y.toFixed(1)}" x2="${W - pr}" y2="${y.toFixed(1)}" stroke="var(--line)" stroke-dasharray="${idx === 0 ? "" : "3,3"}" stroke-width="1"/>
         <text x="${pl - 6}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="var(--dim)" font-size="12">${shortNum(v)}</text>`;
     }).join("");
     const xLabels = PKO.DAY_NAMES.map((dn, d) => `<text x="${xOf(d).toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="${d === 5 ? "#3b82f6" : d === 6 ? "#ef4444" : "var(--dim)"}" font-size="12" font-weight="700">${dn}</text>`).join("");
-    let rbMark = "";
-    if (rbStartDay != null && rbStartDay >= 0 && rbStartDay <= 6) {
-      const rx = xOf(rbStartDay);
-      rbMark = `<line x1="${rx.toFixed(1)}" y1="${pt}" x2="${rx.toFixed(1)}" y2="${pt + ch}" stroke="var(--ok)" stroke-dasharray="3,3" stroke-width="1.5"/>
-        <text x="${Math.min(W - pr - 2, Math.max(pl + 2, rx)).toFixed(1)}" y="${pt - 4}" text-anchor="${rbStartDay >= 5 ? "end" : "middle"}" fill="var(--ok)" font-size="12" font-weight="700">🔄立て直し</text>`;
-    }
     const predPts = w.days.filter(x => x.predEnd != null).map(x => `${xOf(x.d).toFixed(1)},${yOf(x.predEnd).toFixed(1)}`);
     const predLine = predPts.length >= 2 ? `<polyline fill="none" stroke="var(--accent)" stroke-opacity="0.55" stroke-width="2" stroke-dasharray="5,4" points="${predPts.join(" ")}"/>` : "";
     const predDots = w.days.filter(x => x.predEnd != null).map(x => `<circle cx="${xOf(x.d).toFixed(1)}" cy="${yOf(x.predEnd).toFixed(1)}" r="2.8" fill="var(--accent)" fill-opacity="0.65"/>`).join("");
@@ -235,10 +280,9 @@
       <div class="act-chart-leg">
         <span><i class="leg-act"></i>実績</span>
         <span><i class="leg-pred"></i>予測</span>
-        ${rbStartDay != null ? '<span><i class="leg-rb"></i>立て直し地点</span>' : ""}
       </div>
       <svg viewBox="0 0 ${W} ${H}" class="act-chart-svg" role="img" aria-label="月曜から日曜の予測と実績の推移グラフ">
-        ${grid}${rbMark}${predLine}${predDots}${actLine}${actDots}${lastLbl}${xLabels}
+        ${grid}${predLine}${predDots}${actLine}${actDots}${lastLbl}${xLabels}
       </svg>
     </div>`;
   }
@@ -247,9 +291,10 @@
     const c = S().cond || PKO.defaultCond();
     const field = (PKO.MODES.find(m => m[0] === c.mode) || [, "ワカクサ本島"])[1];
     const genre = c.genre || "全ジャンル";
+    const camp = c.camp ? "キャンチケあり" : "キャンチケなし";
     const actDays = ctx.w.days.filter(x => x.cum != null);
     const last = actDays[actDays.length - 1];
-    const lines = [`🌙 ${field}（${genre}） ${ctx.week}〜`];
+    const lines = [`🌙 ${field}（${genre}・${camp}） ${ctx.week}〜`];
     if (last) {
       let diffStr = "";
       if (last.pred != null) {
@@ -261,7 +306,7 @@
     } else if (ctx.result && ctx.result.dayTot) {
       lines.push(`📈 週間予測 ${fmt(ctx.result.dayTot.reduce((a, b) => a + b, 0))}`);
     }
-    if (ctx.topPokes.length) lines.push(`⭐ 主力：${ctx.topPokes.map(p => p.label).join("・")}`);
+    if (ctx.topPokes.length) lines.push(`⭐ 主力：${ctx.topPokes.map(p => memberDetail(p).species).join("・")}`);
     lines.push("#ポケモンスリープ #編成ナビ");
     return lines.join("\n");
   }
@@ -295,19 +340,29 @@
     const c = S().cond || PKO.defaultCond();
     const field = (PKO.MODES.find(m => m[0] === c.mode) || [, "ワカクサ本島"])[1];
     const genre = c.genre || "全ジャンル";
-    const font = '"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif';
+    const camp = c.camp ? "キャンチケあり" : "キャンチケなし";
+    const font = '"Hiragino Sans","Yu Gothic UI","Meiryo","Apple Color Emoji","Segoe UI Emoji",sans-serif';
 
     // ヘッダ
     g.fillStyle = "#f8fafc";
-    g.font = `800 38px ${font}`;
-    g.fillText(`${field}  ·  ${genre}`, 54, 82);
+    g.font = `800 34px ${font}`;
+    const titleStr = `${field}  ·  ${genre}`;
+    g.fillText(titleStr, 48, 72);
+    const campX = 48 + g.measureText(titleStr).width + 18;
+    g.font = `800 18px ${font}`;
+    const campW = g.measureText(camp).width + 24;
+    rrect(campX, 45, campW, 34, 17);
+    g.fillStyle = c.camp ? "rgba(245, 158, 11, 0.28)" : "rgba(148, 163, 184, 0.22)";
+    g.fill();
+    g.fillStyle = c.camp ? "#fcd34d" : "#cbd5e1";
+    g.fillText(camp, campX + 12, 68);
     g.fillStyle = "#94a3b8";
-    g.font = `600 22px ${font}`;
-    g.fillText(`${ctx.week}〜   ${ctx.srcLabel}`, 56, 120);
+    g.font = `600 20px ${font}`;
+    g.fillText(`${ctx.week}〜   ${ctx.srcLabel}`, 50, 108);
 
-    // 左カード: KPI + 主力メンバー
-    rrect(54, 152, 470, 445, 24);
-    g.fillStyle = "rgba(30, 41, 59, 0.78)";
+    // 左カード: KPI + 主力メンバー(種族名・Lv・食材絵文字・強みバッジ)
+    rrect(48, 134, 520, 480, 22);
+    g.fillStyle = "rgba(30, 41, 59, 0.80)";
     g.fill();
     g.strokeStyle = "rgba(148, 163, 184, 0.22)";
     g.lineWidth = 2;
@@ -316,92 +371,112 @@
     const actDays = ctx.w.days.filter(x => x.cum != null);
     const last = actDays[actDays.length - 1];
     g.fillStyle = "#94a3b8";
-    g.font = `700 22px ${font}`;
-    g.fillText(last ? `実績累計（${PKO.DAY_NAMES[last.d]}曜まで）` : "週間予測エナジー", 86, 206);
+    g.font = `700 20px ${font}`;
+    g.fillText(last ? `実績累計（${PKO.DAY_NAMES[last.d]}曜まで）` : "週間予測エナジー", 76, 178);
 
     const mainVal = last ? last.cum : (ctx.result && ctx.result.dayTot ? ctx.result.dayTot.reduce((a, b) => a + b, 0) : 0);
     g.fillStyle = "#ffffff";
-    g.font = `800 58px ${font}`;
-    g.fillText(fmt(mainVal), 84, 276);
+    g.font = `800 50px ${font}`;
+    g.fillText(fmt(mainVal), 74, 236);
 
     if (last && last.pred != null) {
       const diffV = last.cum - last.pred;
       const pctV = last.pred > 0 ? (diffV / last.pred * 100).toFixed(1) : "0.0";
       const pos = diffV >= 0;
-      rrect(84, 300, 390, 48, 14);
+      rrect(74, 252, 464, 42, 12);
       g.fillStyle = pos ? "rgba(34, 197, 94, 0.18)" : "rgba(239, 68, 68, 0.2)";
       g.fill();
       g.fillStyle = pos ? "#4ade80" : "#f87171";
-      g.font = `800 24px ${font}`;
-      g.fillText(`予測比 ${pos ? "+" : ""}${fmt(diffV)} (${pos ? "+" : ""}${pctV}%)`, 102, 333);
+      g.font = `800 22px ${font}`;
+      g.fillText(`予測比 ${pos ? "+" : ""}${fmt(diffV)} (${pos ? "+" : ""}${pctV}%)`, 90, 281);
     }
 
-    // 主力メンバー
+    // 主力メンバー(稼働時間順・時間表記なし・2段構成でバッジ切れなし)
     g.fillStyle = "#cbd5e1";
-    g.font = `700 20px ${font}`;
-    g.fillText("今週の主力メンバー（稼働時間）", 86, 398);
+    g.font = `700 17px ${font}`;
+    g.fillText("今週の主力メンバー", 76, 326);
+
     ctx.topPokes.slice(0, 5).forEach((p, idx) => {
-      const py = 434 + idx * 32;
-      g.fillStyle = "#e2e8f0";
-      g.font = `700 21px ${font}`;
-      g.fillText(`• ${p.label}`, 88, py);
+      const d = memberDetail(p);
+      const ry = 338 + idx * 54;
+      rrect(72, ry, 472, 49, 10);
+      g.fillStyle = "rgba(15, 23, 42, 0.58)";
+      g.fill();
+
+      const hasB = d.badges.length > 0;
+      const topY = hasB ? ry + 21 : ry + 31;
+      let curX = 84;
+      g.fillStyle = "#f8fafc";
+      g.font = `800 17px ${font}`;
+      const spName = d.species.length > 10 ? d.species.slice(0, 10) + "…" : d.species;
+      g.fillText(spName, curX, topY);
+      curX += g.measureText(spName).width + 8;
+
       g.fillStyle = "#94a3b8";
-      g.font = `600 19px ${font}`;
-      const hrs = `${Math.round(p.hours)}h`;
-      g.fillText(hrs, 488 - g.measureText(hrs).width, py);
+      g.font = `700 15px ${font}`;
+      const lvStr = `Lv.${d.lv}`;
+      g.fillText(lvStr, curX, topY);
+      curX += g.measureText(lvStr).width + 10;
+
+      if (d.ings) {
+        g.font = `16px ${font}`;
+        g.fillText(d.ings, curX, topY);
+      }
+
+      if (hasB) {
+        let bx = 84;
+        g.font = `700 13px ${font}`;
+        for (const b of d.badges) {
+          const bw = g.measureText(b.text).width + 14;
+          if (bx + bw > 536) break;
+          rrect(bx, ry + 26, bw, 19, 9);
+          g.fillStyle = b.bg;
+          g.fill();
+          g.fillStyle = b.fg;
+          g.fillText(b.text, bx + 7, ry + 40);
+          bx += bw + 6;
+        }
+      }
     });
 
-    // 右カード: 折れ線グラフ
-    rrect(554, 152, 592, 445, 24);
-    g.fillStyle = "rgba(30, 41, 59, 0.78)";
+    // 右カード: 折れ線グラフ(5〜6本目盛り)
+    rrect(590, 134, 562, 480, 22);
+    g.fillStyle = "rgba(30, 41, 59, 0.80)";
     g.fill();
     g.strokeStyle = "rgba(148, 163, 184, 0.22)";
     g.lineWidth = 2;
     g.stroke();
 
     g.fillStyle = "#e2e8f0";
-    g.font = `800 24px ${font}`;
-    g.fillText("予測 vs 実績（月〜日 累計）", 588, 202);
+    g.font = `800 22px ${font}`;
+    g.fillText("予測 vs 実績（月〜日 累計）", 620, 182);
 
     // 凡例
-    g.fillStyle = "#4ade80"; g.fillRect(920, 188, 22, 6);
-    g.fillStyle = "#cbd5e1"; g.font = `600 18px ${font}`; g.fillText("実績", 950, 198);
-    g.fillStyle = "#818cf8"; g.fillRect(1018, 188, 22, 6);
-    g.fillStyle = "#cbd5e1"; g.fillText("予測", 1048, 198);
+    g.fillStyle = "#4ade80"; g.fillRect(932, 169, 20, 6);
+    g.fillStyle = "#cbd5e1"; g.font = `600 17px ${font}`; g.fillText("実績", 958, 179);
+    g.fillStyle = "#818cf8"; g.fillRect(1022, 169, 20, 6);
+    g.fillStyle = "#cbd5e1"; g.fillText("予測", 1048, 179);
 
-    const gx = 648, gy = 236, gw = 464, gh = 296;
+    const gx = 682, gy = 222, gw = 438, gh = 320;
     const vals = [];
     for (const x of ctx.w.days) { if (x.predEnd != null) vals.push(x.predEnd); if (x.cum != null) vals.push(x.cum); }
-    const maxV = Math.max(100000, ...vals) * 1.08;
+    const { maxV, ticks } = niceTicks(Math.max(100000, ...vals) * 1.04);
     const cx = d => gx + (d / 6) * gw;
     const cy = v => gy + gh - (Math.max(0, v) / maxV) * gh;
 
-    // 横グリッド
-    [0, 0.5, 1].forEach(f => {
-      const y = cy(maxV * f);
-      g.strokeStyle = "rgba(148, 163, 184, 0.22)";
+    // 横グリッド(5〜6本)
+    ticks.forEach((v, idx) => {
+      const y = cy(v);
+      g.strokeStyle = idx === 0 ? "rgba(148, 163, 184, 0.45)" : "rgba(148, 163, 184, 0.22)";
       g.lineWidth = 1.5;
-      g.setLineDash(f === 0 ? [] : [6, 6]);
+      g.setLineDash(idx === 0 ? [] : [5, 5]);
       g.beginPath(); g.moveTo(gx, y); g.lineTo(gx + gw, y); g.stroke();
       g.setLineDash([]);
       g.fillStyle = "#94a3b8";
-      g.font = `600 18px ${font}`;
-      const lbl = shortNum(maxV * f);
-      g.fillText(lbl, gx - 12 - g.measureText(lbl).width, y + 6);
+      g.font = `600 17px ${font}`;
+      const lbl = shortNum(v);
+      g.fillText(lbl, gx - 10 - g.measureText(lbl).width, y + 6);
     });
-
-    // 立て直し地点マーカー
-    if (ctx.rbStartDay != null) {
-      const rx = cx(ctx.rbStartDay);
-      g.strokeStyle = "rgba(74, 222, 128, 0.65)";
-      g.lineWidth = 2;
-      g.setLineDash([6, 6]);
-      g.beginPath(); g.moveTo(rx, gy); g.lineTo(rx, gy + gh); g.stroke();
-      g.setLineDash([]);
-      g.fillStyle = "#4ade80";
-      g.font = `700 16px ${font}`;
-      g.fillText("🔄立て直し", Math.min(gx + gw - 85, Math.max(gx, rx - 35)), gy - 8);
-    }
 
     // 予測線
     const pDays = ctx.w.days.filter(x => x.predEnd != null);
@@ -439,7 +514,7 @@
     // フッター
     g.fillStyle = "#64748b";
     g.font = `600 18px ${font}`;
-    g.fillText("編成ナビ for ポケモンスリープ（非公式）", 56, 642);
+    g.fillText("編成ナビ for ポケモンスリープ（非公式）", 50, 648);
     return cv;
   }
 
@@ -541,7 +616,7 @@
         <button type="button" class="act-sw-btn${activeSrc === "plan" ? " active" : ""}" data-predsrc="plan">週はじめの予定</button>
       </div><p class="note" style="margin:6px 0 8px;">${activeSrc === "rebuild" ? `立て直し(${esc(rbNote)})から先を新しい予測で塗り替えています。` : "週はじめに計算した予定と比べています。"}</p>` : ""}
       ${result ? "" : '<p class="note">最適化の結果がないため、予測は出せません。</p>'}
-      ${actualChartSvg(w, rbStartDay)}
+      ${actualChartSvg(w)}
       <div class="btnrow act-share-row">
         <button type="button" class="btn primary small" id="btnActShareImg">🖼 Xシェア画像を作る</button>
         <button type="button" class="btn small" id="btnActCopyTxt">📋 テキストをコピー</button>
