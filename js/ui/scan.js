@@ -371,10 +371,13 @@
     const camp = c.camp ? "キャンチケあり" : "キャンチケなし";
     const font = '"Hiragino Sans","Yu Gothic UI","Meiryo","Apple Color Emoji","Segoe UI Emoji",sans-serif';
 
-    let rx = 44;
+    const lx = 34;
+    const shotW = 312, shotGap = 24;
+    const mainW = useShot ? (W - lx - shotW - shotGap - 34) : (W - lx * 2);
+
     if (useShot) {
-      // 左側にホーム画面スクショを合成(上の時計・ステータスバー約5.8%と下メニュー約11.5%をトリミング)
-      const sx = 34, sy = 34, sw = 312, sh = 594;
+      // 右端にホーム画面スクショを合成(上の時計・ステータスバー約5.8%と下メニュー約11.5%をトリミング)
+      const sx = W - 34 - shotW, sy = 34, sw = shotW, sh = 594;
       g.save();
       rrect(sx, sy, sw, sh, 22);
       g.clip();
@@ -390,17 +393,14 @@
       g.strokeStyle = "rgba(255, 255, 255, 0.22)";
       g.lineWidth = 2.5;
       g.stroke();
-      rx = 372;
     }
 
-    const rightW = W - rx - 34;
-
-    // ヘッダ
+    // ヘッダ(左〜中央の上)
     g.fillStyle = "#f8fafc";
     g.font = `800 ${useShot ? 30 : 34}px ${font}`;
     const titleStr = `${field}  ·  ${genre}`;
-    g.fillText(titleStr, rx, 68);
-    const campX = rx + g.measureText(titleStr).width + 14;
+    g.fillText(titleStr, lx, 68);
+    const campX = lx + g.measureText(titleStr).width + 14;
     g.font = `800 16px ${font}`;
     const campW = g.measureText(camp).width + 20;
     rrect(campX, 44, campW, 30, 15);
@@ -415,12 +415,13 @@
     g.font = `600 17px ${font}`;
     const rbt = randomBerryText(c);
     const subParts = [shareDateRange(ctx.week, last), rbt].filter(Boolean);
-    g.fillText(subParts.join("   "), rx + 2, 100);
+    g.fillText(subParts.join("   "), lx + 2, 100);
 
     const gap = 18;
-    const memW = useShot ? Math.round(rightW * 0.50) : 520;
-    const chW = rightW - memW - gap;
+    const memW = useShot ? Math.round(mainW * 0.50) : 520;
+    const chW = mainW - memW - gap;
     const cardY = 122, cardH = 506;
+    const rx = lx;
 
     // 左カード: KPI + 主力メンバー(種族名・Lv・食材絵文字・強みバッジ)
     rrect(rx, cardY, memW, cardH, 20);
