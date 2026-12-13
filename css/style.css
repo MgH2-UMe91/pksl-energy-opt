@@ -1760,3 +1760,13 @@ dialog.edit-dlg #editForm { display: flex; flex-direction: column; max-height: c
   background: var(--panel2);
   border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line));
 }
+
+/* 新しい版の知らせ(js/app.js の swNotice):計算中・入力中・ダイアログ中は自動で読み直さず、ここから読み直す */
+.sw-update {
+  position: fixed; left: 50%; transform: translateX(-50%);
+  bottom: calc(84px + env(safe-area-inset-bottom, 0px)); z-index: 1000;
+  display: flex; align-items: center; gap: 10px;
+  padding: 8px 10px 8px 14px; border-radius: 999px;
+  background: var(--panel); color: var(--text); border: 1px solid var(--line);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .18); font-size: 14px; white-space: nowrap;
+}

@@ -69,11 +69,28 @@
   try { swDev = localStorage.getItem("pkopt_sw_dev") === "1"; } catch (e) { /* 何もしない */ }
   PKO.swEnabled = "serviceWorker" in navigator && location.protocol !== "file:" && (!devHost || swDev);
   if (PKO.swEnabled) {
+    // 新しい版に入れ替わったら読み直す。ただし、初めて開いたとき(前の版がない)は読み直さない。
+    // 計算中・入力中・ダイアログが開いているときは読み直さず、「更新があります」を出して、押したら読み直す
+    const hadController = !!navigator.serviceWorker.controller;
     let swReloaded = false;
+    const swBusy = () => {
+      if (PKO.optimizerBusy && PKO.optimizerBusy()) return true;
+      if (document.querySelector("dialog[open]")) return true;
+      const a = document.activeElement;
+      return !!(a && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)));
+    };
+    const swReload = () => { if (swReloaded) return; swReloaded = true; location.reload(); };
+    const swNotice = () => {
+      if (document.getElementById("swUpdate")) return;
+      const bar = document.createElement("div");
+      bar.id = "swUpdate"; bar.className = "sw-update"; bar.setAttribute("role", "status");
+      bar.innerHTML = '<span>更新があります</span><button type="button" class="btn primary small">読み直す</button>';
+      bar.querySelector("button").addEventListener("click", swReload);
+      document.body.appendChild(bar);
+    };
     navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (swReloaded) return;
-      swReloaded = true;
-      location.reload();
+      if (!hadController || swReloaded) return;
+      if (swBusy()) swNotice(); else swReload();
     });
     navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(e => console.warn("Service Worker を登録できませんでした", e));
   }
