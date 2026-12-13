@@ -554,8 +554,8 @@ async function testSleepSync(box, patterns) {
   const go = (extra, msg) => runWorker(Object.assign({ candidates: imp.box, cond: Object.assign({}, base, extra), recipeLv: p.recipeLv, stock: p.stock }, msg || {}));
   const days = s => s.split("").map(c => c === "1");
   const nightOf = d => (d - 1) * 3 + 2;
-  // ボックスの子:元気 < 100 で、min(100, 元気 + 切り上げ(スコア × 性格(0.88 / 1 / 1.2) ÷ 20))。チームの子は減らない
-  const boxOk = L => L.up.every(([i, a, b]) => L.team.includes(i) ? b >= a : (a < 100 && [0.88, 1, 1.2].some(f => Math.abs(b - Math.min(100, a + Math.ceil(L.score * f / 20 - 1e-9))) < 1e-9)));
+  // ボックスの子:元気 < 100 で、min(100, 元気 + スコア × 性格(0.88 / 1 / 1.2) ÷ 20)。端数は小数のまま(2026-12-09 本人)。チームの子は減らない
+  const boxOk = L => L.up.every(([i, a, b]) => L.team.includes(i) ? b >= a : (a < 100 && [0.88, 1, 1.2].some(f => Math.abs(b - Math.min(100, a + L.score * f / 20)) < 1e-9)));
   const boxUps = L => L.up.filter(([i]) => !L.team.includes(i)).length;
   const fmt = L => L.map(x => `${PKO.DAY_NAMES[x.d]}${x.night ? "夜" : "昼寝"}@${x.t.toFixed(2)}:${x.score}`).join(" ");
   try {
@@ -563,12 +563,12 @@ async function testSleepSync(box, patterns) {
     const r = await go({}), L = r.syncLog || [];
     check(`既定:火〜日の6回、起床と同時に前の夜の睡眠チームが回復(週間 ${Math.round(r.total).toLocaleString()})`,
       r.sleepSync.night.eff === 100 && r.sleepSync.nap.eff === 0 && L.length === 6 && L.every((x, k) => x.night && x.d === k + 1 && x.t === 0 && x.score === 100 && deepEq(x.team, r.sched[nightOf(x.d)]) && boxOk(x)), fmt(L));
-    // ② ボックスの子:週の初めの元気を50にすると、使われていない候補も火曜の朝に 50 → 55(下がる性格も 4.4 の切り上げで55)か56(上がる性格)
+    // ② ボックスの子:週の初めの元気を50にすると、使われていない候補も火曜の朝に 50 → 55(下がる性格は54.4、上がる性格は56)
     const r2 = await go({ e0: 50 }), L2 = r2.syncLog || [], used = new Set(r2.sched.flat());
     const idle = r2.pokes.map((_, i) => i).filter(i => !used.has(i)), tue2 = L2.find(x => x.d === 1);
     const gain = i => { const u = tue2 && tue2.up.find(y => y[0] === i); return u ? u[2] - u[1] : 0; };
     check(`ボックスの回復(週の初めの元気50):使われていない${idle.length}匹は火曜の朝に +${[...new Set(idle.map(gain))].join("・+")}、ほかのボックスの子も式どおり`,
-      idle.length > 0 && idle.every(i => [5, 6].includes(gain(i))) && L2.every(boxOk) && L2.some(x => boxUps(x) > 0), fmt(L2));
+      idle.length > 0 && idle.every(i => [4.4, 5, 6].some(g => Math.abs(gain(i) - g) < 1e-9)) && L2.every(boxOk) && L2.some(x => boxUps(x) > 0), fmt(L2));
     // ③ ボックスの回復を切る(PKO.SIM_FIX.box = false):ボックスの子は変わらない
     const rb = await go({ e0: 50 }, { simFix: { box: false } });
     check(`ボックスの回復を切る:ボックスの子の元気は変わらない(週の初めの元気50。週間 切る ${Math.round(rb.total).toLocaleString()} / 入れる ${Math.round(r2.total).toLocaleString()})`, (rb.syncLog || []).length === 6 && rb.syncLog.every(x => boxUps(x) === 0));
@@ -589,6 +589,13 @@ async function testSleepSync(box, patterns) {
     const t8 = await go({ bed: "23:00", nightSyncAt: 8 }), t3 = await go({ bed: "23:00", nightSyncAt: 3 });
     check(`同期の時刻:編成替えと同じ8時間後は替える前のチーム、3時間後はその時刻のチーム(${fmt(t8.syncLog.slice(0, 2))} / ${fmt(t3.syncLog.slice(0, 2))})`,
       t8.syncLog.length === 6 && t8.syncLog.every(x => Math.abs(x.t - 8) < 1e-9 && deepEq(x.team, t8.sched[x.d * 3])) && t3.syncLog.length === 6 && t3.syncLog.every(x => x.t >= 3 - 1e-9 && x.t < 3.5 && deepEq(x.team, t3.sched[x.d * 3])));
+    // ⑧ 睡眠中にためたげんき回復は、起きたときの回復のあとに出す(T-002)。寝ていたチームにげんき回復の子がいれば、同期で上限(100か105)より上になる子がいる。
+    //    PKO.SIM_FIX.stored = false で前の計算(睡眠中に足すので、起きたときの回復で上限までに収まる)
+    const healIn = r.sched.some((b, k) => k % 3 === 2 && b.some(i => /げんき(オール|エール|チャージ)/.test(r.pokes[i].skillType || "")));
+    const rs = await go({}, { simFix: { stored: false } });
+    const over = L => L.some(x => x.night && x.up.some(([i, a, b]) => x.team.includes(i) && b > 105 + 1e-9));
+    log("T-002", `寝ていたチームにげんき回復の子 ${healIn ? "あり" : "なし"}・週間 起きてから ${Math.round(r.total).toLocaleString()} / 睡眠中 ${Math.round(rs.total).toLocaleString()}`);
+    check("ためたげんき回復を起きてから出す:同期で上限より上になる子がいる(前の計算ではいない)", healIn ? over(L) && !over(rs.syncLog || []) : !over(L));
     let msg = "";
     try { await go({ bed: "23:00", nightSyncAt: 16 }); } catch (err) { msg = err.message; }
     check("同期の時刻が就寝より後の条件は、計算せずに理由を返す", msg.includes("就寝より前"), msg);
@@ -703,7 +710,7 @@ function testNatureHeal() {
 
 // 3j. 候補の並び順(T-016、js/worker.js の multiOrderGen):並び順を変えて何回か探し、いちばんよい編成を採る
 async function testOrderStable(box, patterns) {
-  section("3j. 候補の並び順を変えても結果がほぼ同じ(並び順を変えて何回か探し、いちばんよい編成を採る)");
+  section("3j. 候補の並び順を変えても結果が同じ(決まった順に並べ直し、きのみ順・レベル順・スキル順で探して、並び順ごとに仕上げる。T-016・T-005)");
   if (document.getElementById("skipOracle").checked) { log("skip", "飛ばしました"); return; }
   const imp = PKO.importText([], JSON.stringify(box), pokemonDB);
   const mix = imp.box.slice();
@@ -714,7 +721,30 @@ async function testOrderStable(box, patterns) {
   const ts = [a, b, c].map(r => r.total), lo = Math.min(...ts), hi = Math.max(...ts);
   check(`${p.name}:同じ入力なら同じ結果(${Math.round(a.total).toLocaleString()})`, a.total === a2.total && deepEq(a.sched, a2.sched));
   check(`${p.name}:入れた順・逆順・混ぜた順の週合計の差が1%以内(${ts.map(t => Math.round(t).toLocaleString()).join(" / ")})`, hi / lo - 1 < 0.01);
+  // T-005:候補を決まった順に並べ直してから探すので、入れた順によらず、まったく同じ編成・同じ週合計になる
+  const idsOf = r => JSON.stringify(r.sched.map(blk => blk.map(i => r.pokes[i].id).sort()));
+  check(`${p.name}:入れた順・逆順・混ぜた順で、まったく同じ編成と週合計(T-005)`, a.total === b.total && a.total === c.total && idsOf(a) === idsOf(b) && idsOf(a) === idsOf(c), ts.join(" / "));
   check(`${p.name}:5体固定の週合計は、最良の編成の週合計以下(どの並び順でも)`, [a, b, c].every(r => r.baseTotal > 0 && r.baseTotal <= r.total * (1 + 1e-9)));
+}
+
+// 3l. 画面の週合計での仕上げ(T-022、js/worker.js の tlRefineGen):探索のあと、前の時間帯の子に戻す・ほかの候補に替えるを試し、週合計が下がらないものだけ残す
+async function testTlRefine(box, patterns) {
+  section("3l. 画面の週合計での仕上げ(T-022):週合計を下げない(同じなら入れ替えを減らす)");
+  if (document.getElementById("skipOracle").checked) { log("skip", "飛ばしました"); return; }
+  const imp = PKO.importText([], JSON.stringify(box), pokemonDB);
+  const p = patterns[0];
+  const cond = Object.assign({}, p.cond, { effort: "fast" });
+  const r = await runWorker({ candidates: imp.box, cond, recipeLv: p.recipeLv, stock: p.stock });
+  const t = r.tlRefine;
+  const sw = r.sched.reduce((a, b, i) => a + (i ? b.filter(x => !r.sched[i - 1].includes(x)).length : 0), 0);
+  check("仕上げの記録が結果にある", !!t && t.checks >= 0 && t.screens >= t.checks, JSON.stringify(t));
+  if (!t) return;
+  check(`仕上げで週合計が下がらない(${Math.round(t.before).toLocaleString()} → ${Math.round(t.after).toLocaleString()})`, t.after >= t.before - 1e-6);
+  check(`週合計が同じなら、入れ替えは減っている(入れ替え ${t.swapsBefore} → ${t.swapsAfter}、残した替え方 ${t.kept})`, t.after > t.before + 1e-6 || t.swapsAfter < t.swapsBefore || t.kept === 0);
+  check(`画面の週合計は、仕上げのあとの値と同じ(${Math.round(r.total).toLocaleString()})`, Math.abs(r.total - t.after) <= 1e-6 * Math.max(1, r.total));
+  check(`画面の入れ替えの回数は、仕上げのあとの回数と同じ(${sw})`, sw === t.swapsAfter);
+  const r2 = await runWorker({ candidates: imp.box, cond, recipeLv: p.recipeLv, stock: p.stock });
+  check("同じ入力なら、仕上げのあとも同じ編成・同じ週合計", r2.total === r.total && deepEq(r2.sched, r.sched) && r2.tlRefine.kept === t.kept);
 }
 
 async function testRebuild(box, patterns) {
@@ -739,7 +769,10 @@ async function testRebuild(box, patterns) {
   const w2 = await rb({ meal: 7, cc: 30, pot: 20 });
   const tk = cond.camp ? 1.5 : 1;
   check(`料理チャンス30%・なべ+20を入れると、水曜の昼ごはんに効く(積み上げ ${(w.meals[7].ccStack * 100).toFixed(1)}% → ${(w2.meals[7].ccStack * 100).toFixed(1)}%・なべ ${w.meals[7].cap} → ${w2.meals[7].cap})`, Math.abs(w2.meals[7].ccStack - w.meals[7].ccStack - 0.3) < 1e-9 && Math.abs(w2.meals[7].cap - w.meals[7].cap - Math.round(20 * tk)) <= 1);
-  check(`料理チャンス・なべの増加で、残りの合計が増える(${Math.round(w.total).toLocaleString()} → ${Math.round(w2.total).toLocaleString()})`, w2.total > w.total);
+  // 別々に探した週合計どうしは探索のぶれで逆になることがあるので、水曜の昼からの編成を同じにして比べる(予定のままの見込みの欄を使う)
+  const wSched = w.sched.map(b => b.map(i => w.pokes[i].id));
+  const w2s = await rb({ meal: 7, cc: 30, pot: 20, planSched: wSched });
+  check(`料理チャンス・なべの増加で、同じ編成の残りの合計が増える(${Math.round(w.total).toLocaleString()} → ${Math.round(w2s.rebuild.planTotal || 0).toLocaleString()})`, w2s.rebuild.planTotal > w.total);
   const w3 = await rb({ meal: 7, cooked: true });
   check("「このごはんはもう作った」:水曜の昼ごはんも作らず、夜ごはんから", w3.rebuild.startMeal === 8 && !w3.meals[7].recipe && !w3.meals[7].cap && w3.meals[8].cap > 0);
 }
@@ -862,6 +895,7 @@ async function main() {
     await testSleepSync(box, patterns);
     await testWeekPlan(box, patterns);
     await testOrderStable(box, patterns);
+    await testTlRefine(box, patterns);
     await testRebuild(box, patterns);
   } catch (err) { fail++; log("ng", "テストの途中で止まりました:" + err.message, err.stack); }
   const s = document.getElementById("summary");
