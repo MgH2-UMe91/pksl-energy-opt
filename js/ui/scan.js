@@ -742,7 +742,7 @@
       } else if (t.id === "weekSel") { weekSel = t.value; actualHtml(); }
     });
     host.addEventListener("click", async ev => {
-      const t = ev.target;
+      const t = ev.target.closest("button") || ev.target;
       const pbtn = t.closest("[data-predsrc]");
       if (pbtn) { predSource = pbtn.dataset.predsrc; actualHtml(); return; }
       if (t.id === "btnActShareImg" || t.id === "btnAfterRecShare") { justRecorded = false; openShareModal(); return; }
