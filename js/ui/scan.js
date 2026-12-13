@@ -401,7 +401,7 @@
     g.fillStyle = "#94a3b8";
     g.font = `600 17px ${font}`;
     const rbt = randomBerryText(c);
-    const subParts = [`${ctx.week}〜`, rbt, ctx.srcLabel].filter(Boolean);
+    const subParts = [`${ctx.week}〜`, rbt].filter(Boolean);
     g.fillText(subParts.join("   "), rx + 2, 100);
 
     const gap = 18;
