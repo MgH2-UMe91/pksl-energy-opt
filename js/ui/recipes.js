@@ -87,7 +87,7 @@
     </div>
     <div class="panel">
       <h2>レシピごとのレベル</h2>
-      <div class="subtabs" role="tablist">${PKO.GENRES.map(([g, name]) => `<button type="button" role="tab" data-rgenre="${esc(g)}" class="${g === sel ? "active" : ""} ${wk === g ? "this" : ""}" aria-selected="${g === sel}">${esc(name)}${wk === g ? "<small>今週</small>" : ""}</button>`).join("")}</div>
+      <div class="subtabs" role="tablist">${PKO.GENRES.map(([g, name]) => `<button type="button" role="tab" data-rgenre="${esc(g)}" title="${esc(name)}" class="${g === sel ? "active" : ""} ${wk === g ? "this" : ""}" aria-selected="${g === sel}">${esc(g)}${wk === g ? "<small>今週</small>" : ""}</button>`).join("")}</div>
       <div class="rlv" id="rlvList">${listHtml(sel)}</div>
     </div>`;
     renderAvg();
