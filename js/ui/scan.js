@@ -199,6 +199,7 @@
   let weekSel = null;
   let predSource = "auto";   // "auto"(立て直しがあれば最新・なければ週はじめ) | "rebuild" | "plan"
   let lastShareCtx = null;
+  const X_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>';
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   const nowHM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
   const records = () => { const a = PKO.load("actual", []); return Array.isArray(a) ? a : []; };
@@ -326,11 +327,12 @@
     return lines.join("\n");
   }
 
-  function renderShareCanvas(ctx) {
+  function renderShareCanvas(ctx, homeImg) {
     const W = 1200, H = 675;
     const cv = document.createElement("canvas");
     cv.width = W; cv.height = H;
     const g = cv.getContext("2d");
+    const useShot = !!(homeImg && homeImg.complete && homeImg.naturalWidth > 0);
     // 背景グラデーション
     const bg = g.createLinearGradient(0, 0, W, H);
     bg.addColorStop(0, "#0f172a");
@@ -340,7 +342,7 @@
     g.fillRect(0, 0, W, H);
 
     // 装飾の淡い光
-    const glow = g.createRadialGradient(980, 120, 20, 980, 120, 360);
+    const glow = g.createRadialGradient(980, 120, 20, 980, 120, 380);
     glow.addColorStop(0, "rgba(129, 140, 248, 0.22)");
     glow.addColorStop(1, "rgba(129, 140, 248, 0)");
     g.fillStyle = glow;
@@ -358,27 +360,57 @@
     const camp = c.camp ? "キャンチケあり" : "キャンチケなし";
     const font = '"Hiragino Sans","Yu Gothic UI","Meiryo","Apple Color Emoji","Segoe UI Emoji",sans-serif';
 
+    let rx = 44;
+    if (useShot) {
+      // 左側にホーム画面スクショを合成(上の時計・ステータスバー約5.8%と下メニュー約11.5%をトリミング)
+      const sx = 34, sy = 34, sw = 312, sh = 594;
+      g.save();
+      rrect(sx, sy, sw, sh, 22);
+      g.clip();
+      const topCut = Math.round(homeImg.naturalHeight * 0.058);
+      const botCut = Math.round(homeImg.naturalHeight * 0.115);
+      const srcH = Math.max(1, homeImg.naturalHeight - topCut - botCut);
+      const srcW = homeImg.naturalWidth;
+      const scale = Math.max(sw / srcW, sh / srcH);
+      const dw = srcW * scale, dh = srcH * scale;
+      g.drawImage(homeImg, 0, topCut, srcW, srcH, sx + (sw - dw) / 2, sy + (sh - dh) / 2, dw, dh);
+      g.restore();
+      rrect(sx, sy, sw, sh, 22);
+      g.strokeStyle = "rgba(255, 255, 255, 0.22)";
+      g.lineWidth = 2.5;
+      g.stroke();
+      rx = 372;
+    }
+
+    const rightW = W - rx - 34;
+
     // ヘッダ
     g.fillStyle = "#f8fafc";
-    g.font = `800 34px ${font}`;
+    g.font = `800 ${useShot ? 30 : 34}px ${font}`;
     const titleStr = `${field}  ·  ${genre}`;
-    g.fillText(titleStr, 48, 72);
-    const campX = 48 + g.measureText(titleStr).width + 18;
-    g.font = `800 18px ${font}`;
-    const campW = g.measureText(camp).width + 24;
-    rrect(campX, 45, campW, 34, 17);
+    g.fillText(titleStr, rx, 68);
+    const campX = rx + g.measureText(titleStr).width + 14;
+    g.font = `800 16px ${font}`;
+    const campW = g.measureText(camp).width + 20;
+    rrect(campX, 44, campW, 30, 15);
     g.fillStyle = c.camp ? "rgba(245, 158, 11, 0.28)" : "rgba(148, 163, 184, 0.22)";
     g.fill();
     g.fillStyle = c.camp ? "#fcd34d" : "#cbd5e1";
-    g.fillText(camp, campX + 12, 68);
+    g.fillText(camp, campX + 10, 64);
+
     g.fillStyle = "#94a3b8";
-    g.font = `600 19px ${font}`;
+    g.font = `600 17px ${font}`;
     const rbt = randomBerryText(c);
     const subParts = [`${ctx.week}〜`, rbt, ctx.srcLabel].filter(Boolean);
-    g.fillText(subParts.join("   "), 50, 108);
+    g.fillText(subParts.join("   "), rx + 2, 100);
+
+    const gap = 18;
+    const memW = useShot ? Math.round(rightW * 0.50) : 520;
+    const chW = rightW - memW - gap;
+    const cardY = 122, cardH = 506;
 
     // 左カード: KPI + 主力メンバー(種族名・Lv・食材絵文字・強みバッジ)
-    rrect(48, 134, 520, 480, 22);
+    rrect(rx, cardY, memW, cardH, 20);
     g.fillStyle = "rgba(30, 41, 59, 0.80)";
     g.fill();
     g.strokeStyle = "rgba(148, 163, 184, 0.22)";
@@ -388,76 +420,78 @@
     const actDays = ctx.w.days.filter(x => x.cum != null);
     const last = actDays[actDays.length - 1];
     g.fillStyle = "#94a3b8";
-    g.font = `700 20px ${font}`;
-    g.fillText(last ? `実績累計（${PKO.DAY_NAMES[last.d]}曜まで）` : "週間予測エナジー", 76, 178);
+    g.font = `700 17px ${font}`;
+    g.fillText(last ? `実績累計（${PKO.DAY_NAMES[last.d]}曜まで）` : "週間予測エナジー", rx + 20, cardY + 38);
 
     const mainVal = last ? last.cum : (ctx.result && ctx.result.dayTot ? ctx.result.dayTot.reduce((a, b) => a + b, 0) : 0);
     g.fillStyle = "#ffffff";
-    g.font = `800 50px ${font}`;
-    g.fillText(fmt(mainVal), 74, 236);
+    g.font = `800 ${useShot ? 44 : 50}px ${font}`;
+    g.fillText(fmt(mainVal), rx + 18, cardY + 90);
 
     if (last && last.pred != null) {
       const diffV = last.cum - last.pred;
       const pctV = last.pred > 0 ? (diffV / last.pred * 100).toFixed(1) : "0.0";
       const pos = diffV >= 0;
-      rrect(74, 252, 464, 42, 12);
+      rrect(rx + 18, cardY + 104, memW - 36, 36, 10);
       g.fillStyle = pos ? "rgba(34, 197, 94, 0.18)" : "rgba(239, 68, 68, 0.2)";
       g.fill();
       g.fillStyle = pos ? "#4ade80" : "#f87171";
-      g.font = `800 22px ${font}`;
-      g.fillText(`予測比 ${pos ? "+" : ""}${fmt(diffV)} (${pos ? "+" : ""}${pctV}%)`, 90, 281);
+      g.font = `800 18px ${font}`;
+      g.fillText(`予測比 ${pos ? "+" : ""}${fmt(diffV)} (${pos ? "+" : ""}${pctV}%)`, rx + 30, cardY + 128);
     }
 
     // 主力メンバー(稼働時間順・時間表記なし・2段構成でバッジ切れなし)
     g.fillStyle = "#cbd5e1";
-    g.font = `700 17px ${font}`;
-    g.fillText("今週の主力メンバー", 76, 326);
+    g.font = `700 16px ${font}`;
+    g.fillText("今週の主力メンバー", rx + 20, cardY + 168);
 
     ctx.topPokes.slice(0, 5).forEach((p, idx) => {
       const d = memberDetail(p);
-      const ry = 338 + idx * 54;
-      rrect(72, ry, 472, 49, 10);
+      const ry = cardY + 180 + idx * 62;
+      rrect(rx + 16, ry, memW - 32, 55, 10);
       g.fillStyle = "rgba(15, 23, 42, 0.58)";
       g.fill();
 
       const hasB = d.badges.length > 0;
-      const topY = hasB ? ry + 21 : ry + 31;
-      let curX = 84;
+      const topY = hasB ? ry + 23 : ry + 34;
+      let curX = rx + 26;
       g.fillStyle = "#f8fafc";
-      g.font = `800 17px ${font}`;
-      const spName = d.species.length > 10 ? d.species.slice(0, 10) + "…" : d.species;
+      g.font = `800 16px ${font}`;
+      const maxChars = useShot ? 8 : 10;
+      const spName = d.species.length > maxChars ? d.species.slice(0, maxChars) + "…" : d.species;
       g.fillText(spName, curX, topY);
-      curX += g.measureText(spName).width + 8;
+      curX += g.measureText(spName).width + 7;
 
       g.fillStyle = "#94a3b8";
-      g.font = `700 15px ${font}`;
+      g.font = `700 14px ${font}`;
       const lvStr = `Lv.${d.lv}`;
       g.fillText(lvStr, curX, topY);
-      curX += g.measureText(lvStr).width + 10;
+      curX += g.measureText(lvStr).width + 8;
 
       if (d.ings) {
-        g.font = `16px ${font}`;
+        g.font = `15px ${font}`;
         g.fillText(d.ings, curX, topY);
       }
 
       if (hasB) {
-        let bx = 84;
-        g.font = `700 13px ${font}`;
+        let bx = rx + 26;
+        g.font = `700 12.5px ${font}`;
         for (const b of d.badges) {
-          const bw = g.measureText(b.text).width + 14;
-          if (bx + bw > 536) break;
-          rrect(bx, ry + 26, bw, 19, 9);
+          const bw = g.measureText(b.text).width + 12;
+          if (bx + bw > rx + memW - 22) break;
+          rrect(bx, ry + 30, bw, 19, 9);
           g.fillStyle = b.bg;
           g.fill();
           g.fillStyle = b.fg;
-          g.fillText(b.text, bx + 7, ry + 40);
-          bx += bw + 6;
+          g.fillText(b.text, bx + 6, ry + 44);
+          bx += bw + 5;
         }
       }
     });
 
     // 右カード: 折れ線グラフ(5〜6本目盛り)
-    rrect(590, 134, 562, 480, 22);
+    const cxCard = rx + memW + gap;
+    rrect(cxCard, cardY, chW, cardH, 20);
     g.fillStyle = "rgba(30, 41, 59, 0.80)";
     g.fill();
     g.strokeStyle = "rgba(148, 163, 184, 0.22)";
@@ -465,16 +499,16 @@
     g.stroke();
 
     g.fillStyle = "#e2e8f0";
-    g.font = `800 22px ${font}`;
-    g.fillText("予測 vs 実績（月〜日 累計）", 620, 182);
+    g.font = `800 19px ${font}`;
+    g.fillText("予測 vs 実績（累計）", cxCard + 20, cardY + 38);
 
     // 凡例
-    g.fillStyle = "#4ade80"; g.fillRect(932, 169, 20, 6);
-    g.fillStyle = "#cbd5e1"; g.font = `600 17px ${font}`; g.fillText("実績", 958, 179);
-    g.fillStyle = "#818cf8"; g.fillRect(1022, 169, 20, 6);
-    g.fillStyle = "#cbd5e1"; g.fillText("予測", 1048, 179);
+    g.fillStyle = "#4ade80"; g.fillRect(cxCard + chW - 145, cardY + 26, 16, 5);
+    g.fillStyle = "#cbd5e1"; g.font = `600 15px ${font}`; g.fillText("実績", cxCard + chW - 124, cardY + 35);
+    g.fillStyle = "#818cf8"; g.fillRect(cxCard + chW - 78, cardY + 26, 16, 5);
+    g.fillStyle = "#cbd5e1"; g.fillText("予測", cxCard + chW - 57, cardY + 35);
 
-    const gx = 682, gy = 222, gw = 438, gh = 320;
+    const gx = cxCard + 64, gy = cardY + 70, gw = chW - 86, gh = 376;
     const vals = [];
     for (const x of ctx.w.days) { if (x.predEnd != null) vals.push(x.predEnd); if (x.cum != null) vals.push(x.cum); }
     const { maxV, ticks } = niceTicks(Math.max(100000, ...vals) * 1.04);
@@ -490,17 +524,17 @@
       g.beginPath(); g.moveTo(gx, y); g.lineTo(gx + gw, y); g.stroke();
       g.setLineDash([]);
       g.fillStyle = "#94a3b8";
-      g.font = `600 17px ${font}`;
+      g.font = `600 15px ${font}`;
       const lbl = shortNum(v);
-      g.fillText(lbl, gx - 10 - g.measureText(lbl).width, y + 6);
+      g.fillText(lbl, gx - 8 - g.measureText(lbl).width, y + 5);
     });
 
     // 予測線
     const pDays = ctx.w.days.filter(x => x.predEnd != null);
     if (pDays.length >= 2) {
       g.strokeStyle = "#818cf8";
-      g.lineWidth = 4;
-      g.setLineDash([10, 8]);
+      g.lineWidth = 3.5;
+      g.setLineDash([8, 6]);
       g.beginPath();
       pDays.forEach((x, i) => { if (i === 0) g.moveTo(cx(x.d), cy(x.predEnd)); else g.lineTo(cx(x.d), cy(x.predEnd)); });
       g.stroke();
@@ -509,49 +543,57 @@
     // 実績線
     if (actDays.length >= 2) {
       g.strokeStyle = "#4ade80";
-      g.lineWidth = 6;
+      g.lineWidth = 5;
       g.lineCap = "round"; g.lineJoin = "round";
       g.beginPath();
       actDays.forEach((x, i) => { if (i === 0) g.moveTo(cx(x.d), cy(x.cum)); else g.lineTo(cx(x.d), cy(x.cum)); });
       g.stroke();
     }
     actDays.forEach(x => {
-      g.beginPath(); g.arc(cx(x.d), cy(x.cum), 8, 0, Math.PI * 2);
+      g.beginPath(); g.arc(cx(x.d), cy(x.cum), 7, 0, Math.PI * 2);
       g.fillStyle = "#4ade80"; g.fill();
-      g.strokeStyle = "#0f172a"; g.lineWidth = 3; g.stroke();
+      g.strokeStyle = "#0f172a"; g.lineWidth = 2.5; g.stroke();
     });
 
     // 曜日ラベル
     PKO.DAY_NAMES.forEach((dn, d) => {
       g.fillStyle = d === 5 ? "#60a5fa" : d === 6 ? "#f87171" : "#cbd5e1";
-      g.font = `700 20px ${font}`;
-      g.fillText(dn, cx(d) - 10, gy + gh + 32);
+      g.font = `700 17px ${font}`;
+      g.fillText(dn, cx(d) - 8, gy + gh + 28);
     });
 
     // フッター
     g.fillStyle = "#64748b";
-    g.font = `600 18px ${font}`;
-    g.fillText("編成ナビ for ポケモンスリープ（非公式）", 50, 648);
+    g.font = `600 16px ${font}`;
+    g.fillText("編成ナビ for ポケモンスリープ（非公式）", rx, 654);
     return cv;
   }
 
-  function openShareModal() {
+  async function openShareModal() {
     const dlg = $("shareImgDlg"), wrap = $("shareImgWrap"), optEl = $("shareHomeOpt"), msg = $("shareImgMsg");
     if (!dlg || !wrap || !lastShareCtx) return;
     if (msg) { msg.textContent = ""; msg.className = "msg"; }
-    const cv = renderShareCanvas(lastShareCtx);
-    const dataUrl = cv.toDataURL("image/png");
-    wrap.innerHTML = `<img src="${dataUrl}" alt="今週の実績シェア画像" class="share-img-preview">`;
+    let loadedImg = null;
+    if (lastHomeShot && lastHomeShot.file) {
+      try { loadedImg = await loadImg(lastHomeShot.file); } catch (e) { loadedImg = null; }
+    }
+    let curCv = null, curUrl = "";
+    const redraw = () => {
+      curCv = renderShareCanvas(lastShareCtx, includeHomeShot ? loadedImg : null);
+      curUrl = curCv.toDataURL("image/png");
+      wrap.innerHTML = `<img src="${curUrl}" alt="今週の実績シェア画像" class="share-img-preview">`;
+    };
+    redraw();
     if (optEl) {
-      if (lastHomeShot && lastHomeShot.file) {
+      if (loadedImg) {
         optEl.classList.remove("hidden");
         optEl.innerHTML = `<label class="share-home-toggle">
           <input type="checkbox" id="chkIncludeHome"${includeHomeShot ? " checked" : ""}>
-          <span>読み込んだホーム画面スクショも一緒に使う（2枚で共有）</span>
+          <span>読み込んだホーム画面を1枚に合成（時計トリミング済み）</span>
           ${lastHomeShot.url ? `<img src="${lastHomeShot.url}" alt="読み込んだスクショ" class="share-home-thumb">` : ""}
         </label>`;
         const chk = optEl.querySelector("#chkIncludeHome");
-        if (chk) chk.addEventListener("change", () => { includeHomeShot = chk.checked; });
+        if (chk) chk.addEventListener("change", () => { includeHomeShot = chk.checked; redraw(); });
       } else {
         optEl.classList.add("hidden");
         optEl.innerHTML = "";
@@ -563,24 +605,23 @@
     const bShare = $("btnShareNative"), bDl = $("btnShareDownload"), bCopy = $("btnShareCopyText");
     if (bShare) bShare.onclick = async () => {
       try {
-        const blob = await new Promise(ok => cv.toBlob(ok, "image/png"));
+        const blob = await new Promise(ok => curCv.toBlob(ok, "image/png"));
         const reportFile = new File([blob], fname, { type: "image/png" });
-        const files = (includeHomeShot && lastHomeShot && lastHomeShot.file) ? [lastHomeShot.file, reportFile] : [reportFile];
-        if (navigator.canShare && navigator.canShare({ files })) {
-          await navigator.share({ files, text, title: "編成ナビ 実績レポート" });
-          if (msg) say(msg, files.length > 1 ? "2枚の画像で共有シートを開きました" : "共有シートを開きました", true);
+        if (navigator.canShare && navigator.canShare({ files: [reportFile] })) {
+          await navigator.share({ files: [reportFile], text, title: "編成ナビ 実績レポート" });
+          if (msg) say(msg, "共有シートを開きました", true);
           return;
         }
       } catch (e) {
         if (e && e.name === "AbortError") return;
       }
       // 非対応環境(PCブラウザ等): PNG保存＋X投稿画面を開く
-      const a = document.createElement("a"); a.href = dataUrl; a.download = fname; a.click();
+      const a = document.createElement("a"); a.href = curUrl; a.download = fname; a.click();
       window.open(`https://x.com/intent/tweet?text=${encodeURIComponent(text)}`, "_blank", "noopener");
       if (msg) say(msg, "画像を保存し、Xの投稿画面を開きました（画像を添付して投稿してください）", true);
     };
     if (bDl) bDl.onclick = () => {
-      const a = document.createElement("a"); a.href = dataUrl; a.download = fname; a.click();
+      const a = document.createElement("a"); a.href = curUrl; a.download = fname; a.click();
       if (msg) say(msg, "PNG画像を保存しました", true);
     };
     if (bCopy) bCopy.onclick = async () => {
@@ -615,11 +656,11 @@
       </div>
       <div class="act-tip">💡 <b>翌朝の朝ごはん前</b>に記録するのがおすすめ！朝ごはん前の記録は自動で「前日1日分」として集計されます（日曜日は<b>日曜日の夜</b>に記録）。</div>
       <div class="msg" id="homeMsg"></div>
-      ${justRecorded ? `<div class="act-post-cta"><span>✨ 記録しました！このまま朝のXポストを作りますか？</span><button type="button" class="btn primary small" id="btnAfterRecShare">🖼 ポストを作る</button></div>` : ""}
+      ${justRecorded ? `<div class="act-post-cta"><span>✨ 記録しました！このまま朝のXポストを作りますか？</span><button type="button" class="btn primary small btn-x" id="btnAfterRecShare">${X_SVG}<span>Xでシェア</span></button></div>` : ""}
       ${homes.map((x, i) => `<div class="scan-home ${x.total == null || !x.time || x.unsure ? "low" : ""}">${crop(x.crop)}${x.error ? `<p class="msg ng">${esc(x.error)}</p>` : ""}
         <div class="grid2"><label class="field"><span>日付</span><input type="date" data-home="date" data-i="${i}" value="${esc(x.date)}"></label><label class="field"><span>時刻${x.time ? (x.timeFrom ? `(${esc(x.timeFrom)}から)` : "") : " ⚠"}</span><input type="time" data-home="time" data-i="${i}" value="${esc(x.time || "")}"></label></div>
         <label class="field"><span>総エナジー${x.total == null || x.unsure ? " ⚠" : ""}</span><input type="number" data-home="total" data-i="${i}" value="${x.total ?? ""}" inputmode="numeric"></label>
-        <div class="btnrow"><button type="button" class="btn primary small" data-homeaddpost="${i}">記録してXポスト</button><button type="button" class="btn small" data-homeadd="${i}">記録のみ</button><button type="button" class="btn small" data-homedrop="${i}">消す</button></div></div>`).join("")}
+        <div class="btnrow"><button type="button" class="btn primary small btn-x" data-homeaddpost="${i}">${X_SVG}<span>記録してXでシェア</span></button><button type="button" class="btn small" data-homeadd="${i}">記録のみ</button><button type="button" class="btn small" data-homedrop="${i}">消す</button></div></div>`).join("")}
       <div class="act-quick">
         <div class="grid2"><label class="field"><span>日付</span><input type="date" id="manDate" value="${today()}"></label><label class="field"><span>時刻</span><input type="time" id="manTime" value="${nowHM()}"></label></div>
         <div class="act-quick-row">
@@ -640,12 +681,12 @@
       ${result ? "" : '<p class="note">最適化の結果がないため、予測は出せません。</p>'}
       ${actualChartSvg(w)}
       <div class="btnrow act-share-row">
-        <button type="button" class="btn primary small" id="btnActShareImg">🖼 Xシェア画像を作る</button>
+        <button type="button" class="btn primary small btn-x" id="btnActShareImg">${X_SVG}<span>Xでシェア</span></button>
         <button type="button" class="btn small" id="btnActCopyTxt">📋 テキストをコピー</button>
       </div>
       <div class="msg" id="actShareMsg"></div>
-      <div class="tablewrap"><table class="ing"><thead><tr><th>曜日</th><th>実績(累計)</th><th>その日の分</th><th>予測(同時刻)</th><th>差</th><th>予測(1日計)</th></tr></thead><tbody>
-      ${w.days.map(x => `<tr><td>${PKO.DAY_NAMES[x.d]}${x.rec ? `<br><small class="note">${esc(String(x.rec.at).slice(5, 16).replace("T", " "))}</small>` : ""}</td><td>${x.cum != null ? fmt(x.cum) : "–"}</td><td>${x.daily != null ? fmt(x.daily) : "–"}</td><td>${x.pred != null ? fmt(x.pred) : "–"}</td><td>${diff(x.cum, x.pred)}</td><td>${x.predEnd != null ? fmt(x.predEnd) : "–"}</td></tr>`).join("")}
+      <div class="tablewrap"><table class="ing act-table"><thead><tr><th>曜</th><th>実績</th><th>日分</th><th>予測</th><th>差</th><th>1日計予</th></tr></thead><tbody>
+      ${w.days.map(x => `<tr><td class="act-day">${PKO.DAY_NAMES[x.d]}</td><td>${x.cum != null ? fmt(x.cum) : "–"}</td><td>${x.daily != null ? fmt(x.daily) : "–"}</td><td>${x.pred != null ? fmt(x.pred) : "–"}</td><td>${diff(x.cum, x.pred)}</td><td>${x.predEnd != null ? fmt(x.predEnd) : "–"}</td></tr>`).join("")}
       </tbody></table></div>
       <p class="note">予測は最適化の結果から出した目安です(きのみ・スキルはその日の分を24時間に均等に、料理は条件タブの料理の時刻に足しています)。</p>
       <details class="fold"><summary>記録の一覧(${recs.length})</summary><div class="inner">${recs.slice().reverse().map(r => `<div class="kv"><span>${esc(String(r.at).replace("T", " "))}</span><b>${fmt(r.total)} <button type="button" class="btn small danger" data-recdel="${esc(r.id)}">削除</button></b></div>`).join("") || '<p class="note">まだ記録がありません。</p>'}</div></details>
