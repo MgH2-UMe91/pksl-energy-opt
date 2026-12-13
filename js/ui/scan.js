@@ -287,14 +287,26 @@
     </div>`;
   }
 
+  function randomBerryText(c) {
+    if (!c) return "";
+    if (c.mode === "wakakusa" || c.mode === "cyan") {
+      const m = c.main || "", subs = [c.sub1, c.sub2].filter(Boolean);
+      if (m || subs.length) return `きのみ:${m ? "★" + m : ""}${m && subs.length ? "/" : ""}${subs.join("・")}`;
+    } else if (c.mode === "normal" && Array.isArray(c.favs) && c.favs.length) {
+      return `きのみ:${c.favs.join("・")}`;
+    }
+    return "";
+  }
+
   function buildShareText(ctx) {
     const c = S().cond || PKO.defaultCond();
     const field = (PKO.MODES.find(m => m[0] === c.mode) || [, "ワカクサ本島"])[1];
     const genre = c.genre || "全ジャンル";
     const camp = c.camp ? "キャンチケあり" : "キャンチケなし";
+    const rbt = randomBerryText(c);
     const actDays = ctx.w.days.filter(x => x.cum != null);
     const last = actDays[actDays.length - 1];
-    const lines = [`🌙 ${field}（${genre}・${camp}） ${ctx.week}〜`];
+    const lines = [`🌙 ${field}（${genre}・${camp}${rbt ? " / " + rbt : ""}） ${ctx.week}〜`];
     if (last) {
       let diffStr = "";
       if (last.pred != null) {
@@ -357,8 +369,10 @@
     g.fillStyle = c.camp ? "#fcd34d" : "#cbd5e1";
     g.fillText(camp, campX + 12, 68);
     g.fillStyle = "#94a3b8";
-    g.font = `600 20px ${font}`;
-    g.fillText(`${ctx.week}〜   ${ctx.srcLabel}`, 50, 108);
+    g.font = `600 19px ${font}`;
+    const rbt = randomBerryText(c);
+    const subParts = [`${ctx.week}〜`, rbt, ctx.srcLabel].filter(Boolean);
+    g.fillText(subParts.join("   "), 50, 108);
 
     // 左カード: KPI + 主力メンバー(種族名・Lv・食材絵文字・強みバッジ)
     rrect(48, 134, 520, 480, 22);
