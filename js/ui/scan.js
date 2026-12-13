@@ -376,15 +376,21 @@
     const mainW = useShot ? (W - lx - shotW - shotGap - 34) : (W - lx * 2);
 
     if (useShot) {
-      // 右端にホーム画面スクショを合成(上の時計・ステータスバー約5.8%と下メニュー約11.5%をトリミング)
-      const sx = W - 34 - shotW, sy = 34, sw = shotW, sh = 594;
+      // 右端にホーム画面スクショを合成(端末の縦横比に合わせて上の時計と下メニューを自動トリミング、左右は切らない)
+      const aspect = homeImg.naturalHeight / Math.max(1, homeImg.naturalWidth);
+      const topRatio = aspect >= 1.9 ? 0.058 : 0.038;
+      const botRatio = 0.112;
+      const topCut = Math.round(homeImg.naturalHeight * topRatio);
+      const botCut = Math.round(homeImg.naturalHeight * botRatio);
+      const srcH = Math.max(1, homeImg.naturalHeight - topCut - botCut);
+      const srcW = homeImg.naturalWidth;
+      const sw = shotW;
+      const sh = Math.min(594, Math.round(sw * (srcH / srcW)));
+      const sx = W - 34 - sw;
+      const sy = Math.round((H - sh) / 2);
       g.save();
       rrect(sx, sy, sw, sh, 22);
       g.clip();
-      const topCut = Math.round(homeImg.naturalHeight * 0.058);
-      const botCut = Math.round(homeImg.naturalHeight * 0.115);
-      const srcH = Math.max(1, homeImg.naturalHeight - topCut - botCut);
-      const srcW = homeImg.naturalWidth;
       const scale = Math.max(sw / srcW, sh / srcH);
       const dw = srcW * scale, dh = srcH * scale;
       g.drawImage(homeImg, 0, topCut, srcW, srcH, sx + (sw - dw) / 2, sy + (sh - dh) / 2, dw, dh);
