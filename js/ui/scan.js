@@ -230,10 +230,11 @@
 
   // 主力メンバーの強み情報(種族名・Lv・食材絵文字・おてきの/きのみS/おてぼ/おてスピ/食確/スキ確)
   function memberDetail(p) {
-    const entry = (S().box || []).find(b => b.id === p.id);
-    const poke = (S().db || []).find(d => d.name === (p.name || (entry && entry.name)));
+    const box = S().box || [];
+    const entry = box.find(b => b.id === p.id) || box.find(b => b.p === p.name && b.lv === p.level) || box.find(b => b.label === p.label);
+    const species = p.name || (entry && entry.p) || p.label || "?";
+    const poke = (S().db || []).find(d => d.name === species);
     const lv = entry ? entry.lv : (p.level || 1);
-    const species = p.name || (entry && entry.name) || p.label || "?";
     const ings = (entry && PKO.entryIngs) ? PKO.entryIngs(entry, poke).filter(Boolean).map(n => PKO.ingEmoji(n)).join("") : "";
     const badges = [];
     if (entry) {

@@ -5,7 +5,7 @@
  *  ・それ以外(tests/ など)は保存しない
  * 版を上げるときは VERSION を変える(古い保存は消える。読み取りの部品は OCR_VERSION を変えたときだけ消す) */
 "use strict";
-const VERSION = "pkopt-shell-2026-12-13j";
+const VERSION = "pkopt-shell-2026-12-13k";
 const OCR_VERSION = "pkopt-ocr-2026-12-09a";
 // テストが JSON として読むので、配列の中にコメントを書かない
 const SHELL = [
@@ -51,13 +51,16 @@ self.addEventListener("fetch", ev => {
   }
   const key = path === "" ? "./" : path;
   if (!SHELL.includes(key) && req.mode !== "navigate") return;
-  // 画面のファイル:保存したものをすぐ返し、裏で更新する
+  // 画面のファイル:オンライン時は最新版をすぐ取りに行って保存し、オフライン時だけ保存したものを返す
   ev.respondWith((async () => {
     const c = await caches.open(VERSION);
+    try {
+      const res = await fetch(req, { cache: "no-cache" });
+      if (res && res.ok && SHELL.includes(key)) c.put(req, res.clone());
+      if (res && res.ok) return res;
+    } catch (e) { /* オフライン時は下のキャッシュへ */ }
     const cached = await c.match(req.mode === "navigate" ? "index.html" : req, { ignoreSearch: true });
-    const update = fetch(req).then(res => { if (res.ok && SHELL.includes(key)) c.put(req, res.clone()); return res; }).catch(() => null);
-    if (cached) { ev.waitUntil(update); return cached; }
-    return (await update) || new Response("通信できず、保存したファイルもありません", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+    return cached || new Response("通信できず、保存したファイルもありません", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
   })());
 });
 

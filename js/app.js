@@ -68,7 +68,15 @@
   let swDev = false;
   try { swDev = localStorage.getItem("pkopt_sw_dev") === "1"; } catch (e) { /* 何もしない */ }
   PKO.swEnabled = "serviceWorker" in navigator && location.protocol !== "file:" && (!devHost || swDev);
-  if (PKO.swEnabled) navigator.serviceWorker.register("sw.js").catch(e => console.warn("Service Worker を登録できませんでした", e));
+  if (PKO.swEnabled) {
+    let swReloaded = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (swReloaded) return;
+      swReloaded = true;
+      location.reload();
+    });
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(e => console.warn("Service Worker を登録できませんでした", e));
+  }
 
   // 読み取りの部品を、通信なしでも使えるように保存する
   const OCR_CACHE = PKO.OCR_CACHE || "pkopt-ocr-2026-12-09a";   // defs.js・sw.js の OCR_VERSION と同じ名前
