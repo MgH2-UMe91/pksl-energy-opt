@@ -114,7 +114,7 @@
     const stale = PKO.isResultStale ? PKO.isResultStale() : false;
     const mid = hasRes && !stale;
     const onRebuild = document.body.dataset.tab === "rebuild";
-    if (title) title.textContent = mid ? "戦いの週（結果あり）" : (stale ? "条件が変更されています" : "計算メニュー");
+    if (title) title.textContent = mid ? "今週の結果あり" : (stale ? "条件が変更されています" : "計算メニュー");
     const rbItem = {
       primary: mid,
       ico: "🔄",

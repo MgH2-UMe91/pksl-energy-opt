@@ -453,7 +453,19 @@
     const text = buildShareText(lastShareCtx);
     const fname = `pksl-week-${lastShareCtx.week}.png`;
 
-    const bShare = $("btnShareNative"), bDl = $("btnShareDownload"), bCopy = $("btnShareCopyText");
+    const bDirectX = $("btnShareDirectX"), bShare = $("btnShareNative"), bDl = $("btnShareDownload"), bCopy = $("btnShareCopyText");
+    if (bDirectX) bDirectX.onclick = async () => {
+      let copied = false;
+      try {
+        if (navigator.clipboard && window.ClipboardItem) {
+          const blob = await new Promise(ok => cv.toBlob(ok, "image/png"));
+          await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+          copied = true;
+        }
+      } catch (e) { /* 非対応・拒否時はそのままXを開く */ }
+      window.open(`https://x.com/intent/tweet?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+      if (msg) say(msg, copied ? "画像をコピーしてXの投稿画面を開きました（ペーストで画像を添付できます）" : "Xの投稿画面を開きました（画像は「PNG保存」または長押し保存して添付できます）", true);
+    };
     if (bShare) bShare.onclick = async () => {
       try {
         const blob = await new Promise(ok => cv.toBlob(ok, "image/png"));
