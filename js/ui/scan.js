@@ -606,7 +606,7 @@
         <h2>実績を記録</h2>
         <label class="btn primary small act-cam-btn" title="ホーム画面のスクショを読む"><input type="file" id="homeFile" accept="image/*" multiple class="visually-hidden" aria-label="ホーム画面のスクショから総エナジーを読む"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>スクショを読む</span></label>
       </div>
-      <div class="act-tip">💡 <b>翌朝の朝ごはん前</b>に記録するのがおすすめ！朝ごはん前の記録は自動で「前日1日分」として集計されます（日曜分のみ月曜4:00前に記録）。</div>
+      <div class="act-tip">💡 <b>翌朝の朝ごはん前</b>に記録するのがおすすめ！朝ごはん前の記録は自動で「前日1日分」として集計されます（日曜日は<b>日曜日の夜</b>に記録）。</div>
       <div class="msg" id="homeMsg"></div>
       ${homes.map((x, i) => `<div class="scan-home ${x.total == null || !x.time || x.unsure ? "low" : ""}">${crop(x.crop)}${x.error ? `<p class="msg ng">${esc(x.error)}</p>` : ""}
         <div class="grid2"><label class="field"><span>日付</span><input type="date" data-home="date" data-i="${i}" value="${esc(x.date)}"></label><label class="field"><span>時刻${x.time ? (x.timeFrom ? `(${esc(x.timeFrom)}から)` : "") : " ⚠"}</span><input type="time" data-home="time" data-i="${i}" value="${esc(x.time || "")}"></label></div>
