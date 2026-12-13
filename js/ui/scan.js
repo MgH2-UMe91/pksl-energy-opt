@@ -192,7 +192,10 @@
   }
 
   /* ================= ホーム画面 → 実績 ================= */
-  let homes = [];   // [{ crop, date, time, total, error }]
+  let homes = [];   // [{ crop, date, time, total, error, file, previewUrl }]
+  let lastHomeShot = null;   // 直近で読み込んで記録したホーム画面スクショ { file, url }
+  let includeHomeShot = true;
+  let justRecorded = false;
   let weekSel = null;
   let predSource = "auto";   // "auto"(立て直しがあれば最新・なければ週はじめ) | "rebuild" | "plan"
   let lastShareCtx = null;
@@ -533,35 +536,39 @@
   }
 
   function openShareModal() {
-    const dlg = $("shareImgDlg"), wrap = $("shareImgWrap"), msg = $("shareImgMsg");
+    const dlg = $("shareImgDlg"), wrap = $("shareImgWrap"), optEl = $("shareHomeOpt"), msg = $("shareImgMsg");
     if (!dlg || !wrap || !lastShareCtx) return;
     if (msg) { msg.textContent = ""; msg.className = "msg"; }
     const cv = renderShareCanvas(lastShareCtx);
     const dataUrl = cv.toDataURL("image/png");
     wrap.innerHTML = `<img src="${dataUrl}" alt="今週の実績シェア画像" class="share-img-preview">`;
+    if (optEl) {
+      if (lastHomeShot && lastHomeShot.file) {
+        optEl.classList.remove("hidden");
+        optEl.innerHTML = `<label class="share-home-toggle">
+          <input type="checkbox" id="chkIncludeHome"${includeHomeShot ? " checked" : ""}>
+          <span>読み込んだホーム画面スクショも一緒に使う（2枚で共有）</span>
+          ${lastHomeShot.url ? `<img src="${lastHomeShot.url}" alt="読み込んだスクショ" class="share-home-thumb">` : ""}
+        </label>`;
+        const chk = optEl.querySelector("#chkIncludeHome");
+        if (chk) chk.addEventListener("change", () => { includeHomeShot = chk.checked; });
+      } else {
+        optEl.classList.add("hidden");
+        optEl.innerHTML = "";
+      }
+    }
     const text = buildShareText(lastShareCtx);
     const fname = `pksl-week-${lastShareCtx.week}.png`;
 
-    const bDirectX = $("btnShareDirectX"), bShare = $("btnShareNative"), bDl = $("btnShareDownload"), bCopy = $("btnShareCopyText");
-    if (bDirectX) bDirectX.onclick = async () => {
-      let copied = false;
-      try {
-        if (navigator.clipboard && window.ClipboardItem) {
-          const blob = await new Promise(ok => cv.toBlob(ok, "image/png"));
-          await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-          copied = true;
-        }
-      } catch (e) { /* 非対応・拒否時はそのままXを開く */ }
-      window.open(`https://x.com/intent/tweet?text=${encodeURIComponent(text)}`, "_blank", "noopener");
-      if (msg) say(msg, copied ? "画像をコピーしてXの投稿画面を開きました（ペーストで画像を添付できます）" : "Xの投稿画面を開きました（画像は「PNG保存」または長押し保存して添付できます）", true);
-    };
+    const bShare = $("btnShareNative"), bDl = $("btnShareDownload"), bCopy = $("btnShareCopyText");
     if (bShare) bShare.onclick = async () => {
       try {
         const blob = await new Promise(ok => cv.toBlob(ok, "image/png"));
-        const file = new File([blob], fname, { type: "image/png" });
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-          await navigator.share({ files: [file], text, title: "編成ナビ 実績レポート" });
-          if (msg) say(msg, "共有シートを開きました", true);
+        const reportFile = new File([blob], fname, { type: "image/png" });
+        const files = (includeHomeShot && lastHomeShot && lastHomeShot.file) ? [lastHomeShot.file, reportFile] : [reportFile];
+        if (navigator.canShare && navigator.canShare({ files })) {
+          await navigator.share({ files, text, title: "編成ナビ 実績レポート" });
+          if (msg) say(msg, files.length > 1 ? "2枚の画像で共有シートを開きました" : "共有シートを開きました", true);
           return;
         }
       } catch (e) {
@@ -608,10 +615,11 @@
       </div>
       <div class="act-tip">💡 <b>翌朝の朝ごはん前</b>に記録するのがおすすめ！朝ごはん前の記録は自動で「前日1日分」として集計されます（日曜日は<b>日曜日の夜</b>に記録）。</div>
       <div class="msg" id="homeMsg"></div>
+      ${justRecorded ? `<div class="act-post-cta"><span>✨ 記録しました！このまま朝のXポストを作りますか？</span><button type="button" class="btn primary small" id="btnAfterRecShare">🖼 ポストを作る</button></div>` : ""}
       ${homes.map((x, i) => `<div class="scan-home ${x.total == null || !x.time || x.unsure ? "low" : ""}">${crop(x.crop)}${x.error ? `<p class="msg ng">${esc(x.error)}</p>` : ""}
         <div class="grid2"><label class="field"><span>日付</span><input type="date" data-home="date" data-i="${i}" value="${esc(x.date)}"></label><label class="field"><span>時刻${x.time ? (x.timeFrom ? `(${esc(x.timeFrom)}から)` : "") : " ⚠"}</span><input type="time" data-home="time" data-i="${i}" value="${esc(x.time || "")}"></label></div>
         <label class="field"><span>総エナジー${x.total == null || x.unsure ? " ⚠" : ""}</span><input type="number" data-home="total" data-i="${i}" value="${x.total ?? ""}" inputmode="numeric"></label>
-        <div class="btnrow"><button type="button" class="btn primary small" data-homeadd="${i}">記録する</button><button type="button" class="btn small" data-homedrop="${i}">消す</button></div></div>`).join("")}
+        <div class="btnrow"><button type="button" class="btn primary small" data-homeaddpost="${i}">記録してXポスト</button><button type="button" class="btn small" data-homeadd="${i}">記録のみ</button><button type="button" class="btn small" data-homedrop="${i}">消す</button></div></div>`).join("")}
       <div class="act-quick">
         <div class="grid2"><label class="field"><span>日付</span><input type="date" id="manDate" value="${today()}"></label><label class="field"><span>時刻</span><input type="time" id="manTime" value="${nowHM()}"></label></div>
         <div class="act-quick-row">
@@ -665,9 +673,10 @@
         const res = await readAll(fs, $("homeMsg"), img => Screens.readHomeScreen(img));
         // 日付はファイル名(Android の「Screenshot_20261202-103241」など)にあればそれ、なければ取り込んだ日。
         // 時刻は画面のステータスバー(iPhone)、写っていなければファイル名(Android)
-        homes = res.map(r => { const fn = Screens.timeFromName(r.fileName); return { crop: r.crop || "", date: fn ? fn.date : today(), time: r.clock || (fn ? fn.time : ""), timeFrom: r.clock ? "" : fn ? "ファイル名" : "", total: r.total ?? null, unsure: r.total != null && r.totalSure === false, error: r.error || "" }; });
+        homes = res.map((r, idx) => { const fn = Screens.timeFromName(r.fileName); const f = fs[idx] || null; return { crop: r.crop || "", file: f, previewUrl: f ? URL.createObjectURL(f) : "", date: fn ? fn.date : today(), time: r.clock || (fn ? fn.time : ""), timeFrom: r.clock ? "" : fn ? "ファイル名" : "", total: r.total ?? null, unsure: r.total != null && r.totalSure === false, error: r.error || "" }; });
+        justRecorded = false;
         actualHtml();
-        say($("homeMsg"), "読み取りました。日付・時刻・総エナジーを確かめて「記録する」を押してください", true);
+        say($("homeMsg"), "読み取りました。確かめて「記録してXポスト」または「記録のみ」を押してください", true);
       } else if (t.dataset.home) {
         const x = homes[Number(t.dataset.i)];
         x[t.dataset.home] = t.dataset.home === "total" ? (t.value === "" ? null : Number(t.value)) : t.value;
@@ -677,21 +686,31 @@
       const t = ev.target;
       const pbtn = t.closest("[data-predsrc]");
       if (pbtn) { predSource = pbtn.dataset.predsrc; actualHtml(); return; }
-      if (t.id === "btnActShareImg") { openShareModal(); return; }
+      if (t.id === "btnActShareImg" || t.id === "btnAfterRecShare") { justRecorded = false; openShareModal(); return; }
       if (t.id === "btnActCopyTxt" && lastShareCtx) {
         try { await navigator.clipboard.writeText(buildShareText(lastShareCtx)); say($("actShareMsg"), "実績テキストをコピーしました", true); }
         catch (e) { say($("actShareMsg"), "コピーできませんでした", false); }
         return;
       }
-      if (t.dataset.homeadd !== undefined) {
-        const i = Number(t.dataset.homeadd), x = homes[i];
+      if (t.dataset.homeadd !== undefined || t.dataset.homeaddpost !== undefined) {
+        const openPost = t.dataset.homeaddpost !== undefined;
+        const i = Number(openPost ? t.dataset.homeaddpost : t.dataset.homeadd), x = homes[i];
         const err = addRecord(x.date, x.time, Number(x.total));
         if (err) { say($("homeMsg"), err, false); return; }
-        homes.splice(i, 1); actualHtml(); say($("homeMsg"), "記録しました", true);
+        if (x.file) {
+          if (lastHomeShot && lastHomeShot.url && lastHomeShot.url !== x.previewUrl) { try { URL.revokeObjectURL(lastHomeShot.url); } catch (e) {} }
+          lastHomeShot = { file: x.file, url: x.previewUrl || "" };
+        }
+        homes.splice(i, 1);
+        justRecorded = !openPost;
+        actualHtml();
+        say($("homeMsg"), "記録しました", true);
+        if (openPost) openShareModal();
       } else if (t.dataset.homedrop !== undefined) { homes.splice(Number(t.dataset.homedrop), 1); actualHtml(); }
       else if (t.id === "manAdd") {
         const err = addRecord($("manDate").value, $("manTime").value, Number($("manTotal").value));
         if (err) { say($("homeMsg"), err, false); return; }
+        justRecorded = true;
         actualHtml(); say($("homeMsg"), "記録しました", true);
       } else if (t.dataset.recdel) {
         if (!confirm("この記録を削除します。よろしいですか?")) return;
