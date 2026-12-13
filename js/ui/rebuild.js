@@ -86,7 +86,6 @@
           <input type="range" min="0" max="150" step="5" data-rb="e0" value="${Number.isFinite(Number(x.e0)) ? x.e0 : 100}">
         </div>
       </div>
-      ${ccTargetField()}
     </div>
     <div class="panel run-panel rb-run">
       <div class="btnrow" style="margin:0;"><button class="btn primary run-cta" id="rbRun" type="button"${st.done ? " disabled" : ""}>立て直す</button><button class="btn hidden" id="rbCancel" type="button">中止</button></div>

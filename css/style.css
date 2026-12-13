@@ -1730,3 +1730,25 @@ dialog.edit-dlg #editForm { display: flex; flex-direction: column; max-height: c
   padding-left: 4px;
   padding-right: 4px;
 }
+
+/* Automatic Dedenne Swap Hint under Great Success Bar */
+.cc-swap {
+  margin-top: 7px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.cc-swap small { font-size: 12px; color: var(--dim); font-weight: 700; }
+.cc-swap.is-hit {
+  background: var(--in);
+  border-color: color-mix(in srgb, var(--ok) 45%, var(--line));
+  color: var(--in-ink);
+}
+.cc-swap.is-hit small { color: var(--in-ink); }

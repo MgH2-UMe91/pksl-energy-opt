@@ -53,8 +53,56 @@
     return d < 6 ? 3 * (d + 1) : null;
   }
 
+  // デデンネスワップ目安の自動計算:
+  // 今のチームにいる料理チャンス役と、控えのエナジー役(最大 perHourE)を比較し、
+  // 残り食事 m..20 の大成功・リセット・+70%上限・日曜3倍を考慮した後ろ向きDPで「何%積んだら交代すべきか」を算出
+  function calcDedenneSwap(r, blk, m) {
+    if (!r || !r.sched || !r.sched[blk] || !r.pokes || !r.meals || m == null) return null;
+    const team = r.sched[blk];
+    const ccPokes = team.map(i => r.pokes[i]).filter(p => p && isCc(p) && p.ccPerHour > 0);
+    if (!ccPokes.length) return null;
+    const ded = ccPokes.slice().sort((a, b) => b.ccPerHour - a.ccPerHour)[0];
+    const subs = r.pokes.filter(p => p && !p.trainee && !team.includes(p.i) && !isCc(p) && p.perHourE > 0);
+    if (!subs.length) return null;
+    const bestSub = subs.slice().sort((a, b) => b.perHourE - a.perHourE)[0];
+    const eDiff = bestSub.perHourE - (ded.perHourE || 0);
+    if (eDiff <= 0) return { ded, sub: bestSub, thresh: 70, keepMax: true };
+
+    const condRef = r.condSnapshot || S().cond;
+    const baseW = PKO.ccBaseOf ? PKO.ccBaseOf(condRef) : 0.1;
+    const sunAdd = (typeof ENERGY !== "undefined" && ENERGY && ENERGY.greatSuccess) ? (ENERGY.greatSuccess.sundayRate - ENERGY.greatSuccess.baseRate) : 0.2;
+    // 積み上げ s = 0..70 (1%刻み) で、食事 m..20 の期待料理エナジー V[s] を後ろ向きDP
+    let V = new Float64Array(71);
+    for (let k = 20; k >= m; k--) {
+      const xm = r.meals[k];
+      const baseDish = xm && xm.recipe && xm.mu > 0 ? (xm.energy / xm.mu) : 0;
+      const isSun = Math.floor(k / 3) === 6;
+      const p0 = isSun ? Math.min(1, baseW + sunAdd) : baseW;
+      const extraMul = isSun ? 2.0 : 1.0;   // 大成功時の追加倍率(平日+1.0倍, 日曜+2.0倍)
+      const nextV = new Float64Array(71);
+      for (let s = 0; s <= 70; s++) {
+        const p = Math.min(1, p0 + s / 100);
+        const mealE = baseDish * (1 + extraMul * p);
+        nextV[s] = mealE + p * V[0] + (1 - p) * V[s];
+      }
+      V = nextV;
+    }
+    // 各積み上げ s(5%刻み)で「あと1時間デデンネを置く増分」vs「控えエナジー役との差 eDiff」を比較
+    const step = ded.ccPerHour * 100;   // 1時間あたりの積み上げ(%)
+    let thresh = null;
+    for (let s = 0; s <= 70; s += 5) {
+      const s2 = Math.min(70, s + step);
+      const lo = Math.floor(s2), hi = Math.min(70, lo + 1), f = s2 - lo;
+      const vAfter = V[lo] * (1 - f) + V[hi] * f;
+      const ccGainPerHour = vAfter - V[s];
+      if (ccGainPerHour <= eDiff) { thresh = s; break; }
+    }
+    if (thresh === null) return { ded, sub: bestSub, thresh: 70, keepMax: true };
+    return { ded, sub: bestSub, thresh, keepMax: false };
+  }
+
   /* ---------- 表示 ---------- */
-  function mealLine(r, m, withCc) {
+  function mealLine(r, m, withCc, blk) {
     const x = r.meals[m];
     const d = Math.floor(m / 3), k = m % 3;
     const head = `${PKO.DAY_NAMES[d]}曜の${PKO.MEAL_NAMES[k]}ごはん`;
@@ -88,15 +136,26 @@
       const baseP = d === 6 ? Math.min(1, baseW + sunAdd) : baseW;
       const basePct = Math.min(100, Math.round(baseP * 1000) / 10);
       const stackPct = Math.min(100 - basePct, Math.round(x.ccStack * 1000) / 10);
-      // 料理チャンスの目安(T-015):ごはんの前の積み上げ(期待値)が目安に届いたら目印を出す。表示だけで、計算には使わない
-      const tgt = PKO.normCcTarget(S().cond.ccTarget);
-      const hit = tgt !== "" && x.ccStack * 100 >= tgt - 0.05;
-      const tgtPct = tgt === "" ? null : Math.min(100, basePct + tgt);
-      const tgtMark = tgt === "" ? "" : (hit ? `<span class="pill cc-target-hit">目安 ${tgt}% 到達</span>` : `<span class="note cc-target-left">目安 ${tgt}% まであと ${(tgt - x.ccStack * 100).toFixed(1)}%</span>`);
+      const swap = blk != null ? calcDedenneSwap(r, blk, m) : null;
+      const curStackPct = x.ccStack * 100;
+      const tgt = swap && !swap.keepMax ? swap.thresh : null;
+      const hit = tgt !== null && curStackPct >= tgt - 0.05;
+      const tgtPct = tgt === null ? null : Math.min(100, basePct + tgt);
+      let swapHtml = "";
+      if (swap) {
+        if (swap.keepMax) {
+          swapHtml = `<div class="cc-swap"><span>🔄 <b>${esc(swap.ded.label)}</b> は +70%上限まで維持が有利</span><small>比較: ${esc(swap.sub.label)}</small></div>`;
+        } else if (swap.thresh === 0) {
+          swapHtml = `<div class="cc-swap is-hit"><span>🔄 <b>${esc(swap.sub.label)}</b> へ交代が有利</span><small>今の料理規模ではエナジー役が上回ります</small></div>`;
+        } else {
+          swapHtml = `<div class="cc-swap${hit ? " is-hit" : ""}"><span>🔄 <b>+${swap.thresh}%</b> 積んだら <b>${esc(swap.sub.label)}</b> に交代</span><small>${hit ? "目安到達！" : `あと ${(swap.thresh - curStackPct).toFixed(1)}%`}</small></div>`;
+        }
+      }
       cc = `<div class="cc-box${hit ? " cc-hit" : ""}">
         <div class="cc-top"><b class="cc-total">大成功 ${pct(x.p)}</b><span class="cc-add">この時間帯 +${(x.ccAdd * 100).toFixed(1)}%</span></div>
         <div class="cc-meter" aria-hidden="true"><div class="cc-base" style="width:${basePct}%"></div><div class="cc-stack" style="width:${stackPct}%"></div>${tgtPct != null ? `<div class="cc-tgt" style="left:${tgtPct}%"></div>` : ""}</div>
-        <div class="cc-sub"><span class="cc-parts"><span class="cc-dot cc-base"></span>基本 ${(baseP * 100).toFixed(0)}% ＋ <span class="cc-dot cc-stack"></span>積み上げ +${(x.ccStack * 100).toFixed(1)}%</span>${tgtMark ? `<span class="cc-target">${tgtMark}</span>` : ""}</div>
+        <div class="cc-sub"><span class="cc-parts"><span class="cc-dot cc-base"></span>基本 ${(baseP * 100).toFixed(0)}% ＋ <span class="cc-dot cc-stack"></span>積み上げ +${curStackPct.toFixed(1)}%</span></div>
+        ${swapHtml}
       </div>`;
     }
     return `<div class="meal-row${x.recipe ? "" : " is-skip"}"><div class="meal-head"><span class="meal-when">${mIco} ${head}</span>${capPill}</div><div class="meal-body">${body}</div>${extraBox}${cc}</div>`;
@@ -185,7 +244,7 @@
         ? `<div class="chg"><span class="chg-grp"><span class="chg-lbl">外す</span><span class="outt">${ch.del.map(i => nameOf(r, i)).join("、")}</span></span></div>`
         : '<div class="note chg-none">前の時間帯からの入れ替えはありません</div>'}
       ${teamList(r, blk)}
-      <div class="now-meal">${nm != null ? mealLine(r, nm, true) : '<div class="note">今週の料理はおしまいです</div>'}</div>
+      <div class="now-meal">${nm != null ? mealLine(r, nm, true, blk) : '<div class="note">今週の料理はおしまいです</div>'}</div>
       <div class="now-nav-row">
         <button type="button" class="btn small now-step" data-step-blk="${(blk + 20) % 21}">◀ 前の時間帯</button>
         <button type="button" class="btn small now-step" data-step-blk="${(blk + 1) % 21}">次の時間帯 ▶</button>

@@ -502,12 +502,25 @@ function buildResult(search, C, Cid, set, R, warnings, cond, msg) {
   }
   ingRows.sort((a, b) => b.total - a.total);
 
-  const pokes = CA.map((c, i) => ({
-    i, id: CidA[i], trainee: i >= C.length, label: c.label, name: c.name, level: c.level, category: c.category, type: c.pokemon.type,
-    skillType: c.skillType, kind: c.kind, slEff: c.slEff, approx: c.approx, bbGreat: c.bbGreat, val: c.val,
-    isFav: c.isFav, isMain: c.isMain, cc: c.kind === "cc" || c.kind === "assist" || c.kind === "advance", pot: c.kind === "pot" || c.kind === "advance",
-    hours: sim.onHours[i], genkiAvg: sim.onHours[i] > 0 ? sim.eSum[i] / sim.onHours[i] : 0, helps: sim.helpsTot[i]
-  }));
+  const pokes = CA.map((c, i) => {
+    // げんき100%(速度0.45倍)時の1時間あたり期待値(デデンネスワップ目安の算出用)
+    const hph = 3600 / Math.max(1, (c.base0 || 3000) * (1 - Math.min(0.35, c.ownSpeed || 0)) * 0.45);
+    const ingPerHelp = (c.ingList || []).reduce((a, [k, cnt]) => a + (ING_BASE[k] || 0) * cnt, 0) * (1 + (set.field || 0));
+    const skEPerTrig = (c.kind === "eCeil" || c.kind === "badDreams") ? (c.val || 0)
+      : (c.kind === "eSR") ? (c.val || 0) * (1 + (set.field || 0))
+      : (c.kind === "bb") ? ((c.bbOwn || 0) * (c.perBerry || 0) + (c.bbOther || 0) * (c.perBerry || 0) * 4) * (c.bbGreat || 1)
+      : 0;
+    const perHourE = hph * ((1 - (c.fr || 0)) * (c.bp || 0) + (c.fr || 0) * ingPerHelp + (c.skillRate || 0) * skEPerTrig);
+    const ccPerTrig = c.kind === "cc" ? (c.val || 0) : ((c.kind === "assist" || c.kind === "advance") ? (c.great || 0) : 0);
+    const ccPerHour = hph * (c.skillRate || 0) * ccPerTrig;
+    return {
+      i, id: CidA[i], trainee: i >= C.length, label: c.label, name: c.name, level: c.level, category: c.category, type: c.pokemon.type,
+      skillType: c.skillType, kind: c.kind, slEff: c.slEff, approx: c.approx, bbGreat: c.bbGreat, val: c.val,
+      isFav: c.isFav, isMain: c.isMain, cc: c.kind === "cc" || c.kind === "assist" || c.kind === "advance", pot: c.kind === "pot" || c.kind === "advance",
+      hours: sim.onHours[i], genkiAvg: sim.onHours[i] > 0 ? sim.eSum[i] / sim.onHours[i] : 0, helps: sim.helpsTot[i],
+      perHourE, ccPerHour
+    };
+  });
 
   // 育成チームでの同期(T-012):同期ごとの、その直前に場にいるチーム(ふつうは寝ていたチーム)の げんきの見込み
   //  [{ day(タブの曜日), mday(同期する暦の曜日。7は次の週の月曜), no(同期1回目・2回目), role, clock(同期の時刻、分), score, ok, short,

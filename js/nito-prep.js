@@ -68,6 +68,8 @@
     switch (skill) {
       case "Charge Strength S": case "Charge Strength M": case "Charge Strength S (Stockpile)":
         P.kind = "eCeil"; P.val = Math.ceil(v() * (1 + fb / 100)); break;   // にとよんは (値 × フィールドボーナス) を切り上げ
+      case "Dream Shard Magnet S (Aura Sphere)":   // ルカリオ(はどうだん):ゆめのかけらに加え、カビゴンのエナジーも増やす(にとよんの getSkillSubValue)
+        P.kind = "eCeil"; P.val = Math.ceil(N.getSkillSubValue(skill, lv) * (1 + fb / 100)); break;
       case "Charge Strength S (Random)": P.kind = "eSR"; P.val = v(); break;  // 範囲の平均。切り上げは乱数ごとなので入れない
       case "Charge Strength M (Bad Dreams)": P.kind = "badDreams"; P.val = Math.ceil(v() * (1 + fb / 100)); break;
       case "Charge Energy S": P.kind = "charge"; P.val = v(); break;
