@@ -195,10 +195,292 @@
   let homes = [];   // [{ crop, date, time, total, error }]
   let weekSel = null;
   let predSource = "auto";   // "auto"(立て直しがあれば最新・なければ週はじめ) | "rebuild" | "plan"
+  let lastShareCtx = null;
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   const nowHM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
   const records = () => { const a = PKO.load("actual", []); return Array.isArray(a) ? a : []; };
   const saveRecords = a => { a.sort((x, y) => String(x.at).localeCompare(String(y.at))); PKO.save("actual", a); };
+  const shortNum = v => v >= 1000000 ? (v / 1000000).toFixed(1) + "M" : v >= 1000 ? Math.round(v / 1000) + "k" : String(Math.round(v));
+
+  function actualChartSvg(w, rbStartDay) {
+    const vals = [];
+    for (const x of w.days) { if (x.predEnd != null) vals.push(x.predEnd); if (x.cum != null) vals.push(x.cum); }
+    const maxV = Math.max(100000, ...vals) * 1.08;
+    const W = 360, H = 172, pl = 44, pr = 14, pt = 18, pb = 24;
+    const cw = W - pl - pr, ch = H - pt - pb;
+    const xOf = d => pl + (d / 6) * cw;
+    const yOf = v => pt + ch - (Math.max(0, v) / maxV) * ch;
+    const grid = [0, 0.5, 1].map(f => {
+      const v = maxV * f, y = yOf(v);
+      return `<line x1="${pl}" y1="${y.toFixed(1)}" x2="${W - pr}" y2="${y.toFixed(1)}" stroke="var(--line)" stroke-dasharray="${f === 0 ? "" : "3,3"}" stroke-width="1"/>
+        <text x="${pl - 6}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="var(--dim)" font-size="12">${shortNum(v)}</text>`;
+    }).join("");
+    const xLabels = PKO.DAY_NAMES.map((dn, d) => `<text x="${xOf(d).toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="${d === 5 ? "#3b82f6" : d === 6 ? "#ef4444" : "var(--dim)"}" font-size="12" font-weight="700">${dn}</text>`).join("");
+    let rbMark = "";
+    if (rbStartDay != null && rbStartDay >= 0 && rbStartDay <= 6) {
+      const rx = xOf(rbStartDay);
+      rbMark = `<line x1="${rx.toFixed(1)}" y1="${pt}" x2="${rx.toFixed(1)}" y2="${pt + ch}" stroke="var(--ok)" stroke-dasharray="3,3" stroke-width="1.5"/>
+        <text x="${Math.min(W - pr - 2, Math.max(pl + 2, rx)).toFixed(1)}" y="${pt - 4}" text-anchor="${rbStartDay >= 5 ? "end" : "middle"}" fill="var(--ok)" font-size="12" font-weight="700">🔄立て直し</text>`;
+    }
+    const predPts = w.days.filter(x => x.predEnd != null).map(x => `${xOf(x.d).toFixed(1)},${yOf(x.predEnd).toFixed(1)}`);
+    const predLine = predPts.length >= 2 ? `<polyline fill="none" stroke="var(--accent)" stroke-opacity="0.55" stroke-width="2" stroke-dasharray="5,4" points="${predPts.join(" ")}"/>` : "";
+    const predDots = w.days.filter(x => x.predEnd != null).map(x => `<circle cx="${xOf(x.d).toFixed(1)}" cy="${yOf(x.predEnd).toFixed(1)}" r="2.8" fill="var(--accent)" fill-opacity="0.65"/>`).join("");
+    const actDays = w.days.filter(x => x.cum != null);
+    const actPts = actDays.map(x => `${xOf(x.d).toFixed(1)},${yOf(x.cum).toFixed(1)}`);
+    const actLine = actPts.length >= 2 ? `<polyline fill="none" stroke="var(--ok)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" points="${actPts.join(" ")}"/>` : "";
+    const actDots = actDays.map(x => `<circle cx="${xOf(x.d).toFixed(1)}" cy="${yOf(x.cum).toFixed(1)}" r="4.2" fill="var(--ok)" stroke="var(--panel)" stroke-width="1.5"/>`).join("");
+    const lastAct = actDays[actDays.length - 1];
+    const lastLbl = lastAct ? `<text x="${Math.min(W - pr, xOf(lastAct.d)).toFixed(1)}" y="${Math.max(pt + 12, yOf(lastAct.cum) - 8).toFixed(1)}" text-anchor="${lastAct.d >= 5 ? "end" : "middle"}" fill="var(--text)" font-size="12" font-weight="800">${shortNum(lastAct.cum)}</text>` : "";
+    return `<div class="act-chart-wrap">
+      <div class="act-chart-leg">
+        <span><i class="leg-act"></i>実績</span>
+        <span><i class="leg-pred"></i>予測</span>
+        ${rbStartDay != null ? '<span><i class="leg-rb"></i>立て直し地点</span>' : ""}
+      </div>
+      <svg viewBox="0 0 ${W} ${H}" class="act-chart-svg" role="img" aria-label="月曜から日曜の予測と実績の推移グラフ">
+        ${grid}${rbMark}${predLine}${predDots}${actLine}${actDots}${lastLbl}${xLabels}
+      </svg>
+    </div>`;
+  }
+
+  function buildShareText(ctx) {
+    const c = S().cond || PKO.defaultCond();
+    const field = (PKO.MODES.find(m => m[0] === c.mode) || [, "ワカクサ本島"])[1];
+    const genre = c.genre || "全ジャンル";
+    const actDays = ctx.w.days.filter(x => x.cum != null);
+    const last = actDays[actDays.length - 1];
+    const lines = [`🌙 ${field}（${genre}） ${ctx.week}〜`];
+    if (last) {
+      let diffStr = "";
+      if (last.pred != null) {
+        const d = last.cum - last.pred;
+        const pct = last.pred > 0 ? (d / last.pred * 100).toFixed(1) : "0.0";
+        diffStr = `（予測比 ${d >= 0 ? "+" : ""}${fmt(d)} / ${d >= 0 ? "+" : ""}${pct}%）`;
+      }
+      lines.push(`📊 ${PKO.DAY_NAMES[last.d]}曜時点 累計 ${fmt(last.cum)}${diffStr}`);
+    } else if (ctx.result && ctx.result.dayTot) {
+      lines.push(`📈 週間予測 ${fmt(ctx.result.dayTot.reduce((a, b) => a + b, 0))}`);
+    }
+    if (ctx.topPokes.length) lines.push(`⭐ 主力：${ctx.topPokes.map(p => p.label).join("・")}`);
+    lines.push("#ポケモンスリープ #編成ナビ");
+    return lines.join("\n");
+  }
+
+  function renderShareCanvas(ctx) {
+    const W = 1200, H = 675;
+    const cv = document.createElement("canvas");
+    cv.width = W; cv.height = H;
+    const g = cv.getContext("2d");
+    // 背景グラデーション
+    const bg = g.createLinearGradient(0, 0, W, H);
+    bg.addColorStop(0, "#0f172a");
+    bg.addColorStop(0.55, "#172038");
+    bg.addColorStop(1, "#1e1b4b");
+    g.fillStyle = bg;
+    g.fillRect(0, 0, W, H);
+
+    // 装飾の淡い光
+    const glow = g.createRadialGradient(980, 120, 20, 980, 120, 360);
+    glow.addColorStop(0, "rgba(129, 140, 248, 0.22)");
+    glow.addColorStop(1, "rgba(129, 140, 248, 0)");
+    g.fillStyle = glow;
+    g.fillRect(0, 0, W, H);
+
+    const rrect = (x, y, w, h, r) => {
+      g.beginPath();
+      g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+      g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+    };
+
+    const c = S().cond || PKO.defaultCond();
+    const field = (PKO.MODES.find(m => m[0] === c.mode) || [, "ワカクサ本島"])[1];
+    const genre = c.genre || "全ジャンル";
+    const font = '"Hiragino Sans","Yu Gothic UI","Meiryo",sans-serif';
+
+    // ヘッダ
+    g.fillStyle = "#f8fafc";
+    g.font = `800 38px ${font}`;
+    g.fillText(`${field}  ·  ${genre}`, 54, 82);
+    g.fillStyle = "#94a3b8";
+    g.font = `600 22px ${font}`;
+    g.fillText(`${ctx.week}〜   ${ctx.srcLabel}`, 56, 120);
+
+    // 左カード: KPI + 主力メンバー
+    rrect(54, 152, 470, 445, 24);
+    g.fillStyle = "rgba(30, 41, 59, 0.78)";
+    g.fill();
+    g.strokeStyle = "rgba(148, 163, 184, 0.22)";
+    g.lineWidth = 2;
+    g.stroke();
+
+    const actDays = ctx.w.days.filter(x => x.cum != null);
+    const last = actDays[actDays.length - 1];
+    g.fillStyle = "#94a3b8";
+    g.font = `700 22px ${font}`;
+    g.fillText(last ? `実績累計（${PKO.DAY_NAMES[last.d]}曜まで）` : "週間予測エナジー", 86, 206);
+
+    const mainVal = last ? last.cum : (ctx.result && ctx.result.dayTot ? ctx.result.dayTot.reduce((a, b) => a + b, 0) : 0);
+    g.fillStyle = "#ffffff";
+    g.font = `800 58px ${font}`;
+    g.fillText(fmt(mainVal), 84, 276);
+
+    if (last && last.pred != null) {
+      const diffV = last.cum - last.pred;
+      const pctV = last.pred > 0 ? (diffV / last.pred * 100).toFixed(1) : "0.0";
+      const pos = diffV >= 0;
+      rrect(84, 300, 390, 48, 14);
+      g.fillStyle = pos ? "rgba(34, 197, 94, 0.18)" : "rgba(239, 68, 68, 0.2)";
+      g.fill();
+      g.fillStyle = pos ? "#4ade80" : "#f87171";
+      g.font = `800 24px ${font}`;
+      g.fillText(`予測比 ${pos ? "+" : ""}${fmt(diffV)} (${pos ? "+" : ""}${pctV}%)`, 102, 333);
+    }
+
+    // 主力メンバー
+    g.fillStyle = "#cbd5e1";
+    g.font = `700 20px ${font}`;
+    g.fillText("今週の主力メンバー（稼働時間）", 86, 398);
+    ctx.topPokes.slice(0, 5).forEach((p, idx) => {
+      const py = 434 + idx * 32;
+      g.fillStyle = "#e2e8f0";
+      g.font = `700 21px ${font}`;
+      g.fillText(`• ${p.label}`, 88, py);
+      g.fillStyle = "#94a3b8";
+      g.font = `600 19px ${font}`;
+      const hrs = `${Math.round(p.hours)}h`;
+      g.fillText(hrs, 488 - g.measureText(hrs).width, py);
+    });
+
+    // 右カード: 折れ線グラフ
+    rrect(554, 152, 592, 445, 24);
+    g.fillStyle = "rgba(30, 41, 59, 0.78)";
+    g.fill();
+    g.strokeStyle = "rgba(148, 163, 184, 0.22)";
+    g.lineWidth = 2;
+    g.stroke();
+
+    g.fillStyle = "#e2e8f0";
+    g.font = `800 24px ${font}`;
+    g.fillText("予測 vs 実績（月〜日 累計）", 588, 202);
+
+    // 凡例
+    g.fillStyle = "#4ade80"; g.fillRect(920, 188, 22, 6);
+    g.fillStyle = "#cbd5e1"; g.font = `600 18px ${font}`; g.fillText("実績", 950, 198);
+    g.fillStyle = "#818cf8"; g.fillRect(1018, 188, 22, 6);
+    g.fillStyle = "#cbd5e1"; g.fillText("予測", 1048, 198);
+
+    const gx = 648, gy = 236, gw = 464, gh = 296;
+    const vals = [];
+    for (const x of ctx.w.days) { if (x.predEnd != null) vals.push(x.predEnd); if (x.cum != null) vals.push(x.cum); }
+    const maxV = Math.max(100000, ...vals) * 1.08;
+    const cx = d => gx + (d / 6) * gw;
+    const cy = v => gy + gh - (Math.max(0, v) / maxV) * gh;
+
+    // 横グリッド
+    [0, 0.5, 1].forEach(f => {
+      const y = cy(maxV * f);
+      g.strokeStyle = "rgba(148, 163, 184, 0.22)";
+      g.lineWidth = 1.5;
+      g.setLineDash(f === 0 ? [] : [6, 6]);
+      g.beginPath(); g.moveTo(gx, y); g.lineTo(gx + gw, y); g.stroke();
+      g.setLineDash([]);
+      g.fillStyle = "#94a3b8";
+      g.font = `600 18px ${font}`;
+      const lbl = shortNum(maxV * f);
+      g.fillText(lbl, gx - 12 - g.measureText(lbl).width, y + 6);
+    });
+
+    // 立て直し地点マーカー
+    if (ctx.rbStartDay != null) {
+      const rx = cx(ctx.rbStartDay);
+      g.strokeStyle = "rgba(74, 222, 128, 0.65)";
+      g.lineWidth = 2;
+      g.setLineDash([6, 6]);
+      g.beginPath(); g.moveTo(rx, gy); g.lineTo(rx, gy + gh); g.stroke();
+      g.setLineDash([]);
+      g.fillStyle = "#4ade80";
+      g.font = `700 16px ${font}`;
+      g.fillText("🔄立て直し", Math.min(gx + gw - 85, Math.max(gx, rx - 35)), gy - 8);
+    }
+
+    // 予測線
+    const pDays = ctx.w.days.filter(x => x.predEnd != null);
+    if (pDays.length >= 2) {
+      g.strokeStyle = "#818cf8";
+      g.lineWidth = 4;
+      g.setLineDash([10, 8]);
+      g.beginPath();
+      pDays.forEach((x, i) => { if (i === 0) g.moveTo(cx(x.d), cy(x.predEnd)); else g.lineTo(cx(x.d), cy(x.predEnd)); });
+      g.stroke();
+      g.setLineDash([]);
+    }
+    // 実績線
+    if (actDays.length >= 2) {
+      g.strokeStyle = "#4ade80";
+      g.lineWidth = 6;
+      g.lineCap = "round"; g.lineJoin = "round";
+      g.beginPath();
+      actDays.forEach((x, i) => { if (i === 0) g.moveTo(cx(x.d), cy(x.cum)); else g.lineTo(cx(x.d), cy(x.cum)); });
+      g.stroke();
+    }
+    actDays.forEach(x => {
+      g.beginPath(); g.arc(cx(x.d), cy(x.cum), 8, 0, Math.PI * 2);
+      g.fillStyle = "#4ade80"; g.fill();
+      g.strokeStyle = "#0f172a"; g.lineWidth = 3; g.stroke();
+    });
+
+    // 曜日ラベル
+    PKO.DAY_NAMES.forEach((dn, d) => {
+      g.fillStyle = d === 5 ? "#60a5fa" : d === 6 ? "#f87171" : "#cbd5e1";
+      g.font = `700 20px ${font}`;
+      g.fillText(dn, cx(d) - 10, gy + gh + 32);
+    });
+
+    // フッター
+    g.fillStyle = "#64748b";
+    g.font = `600 18px ${font}`;
+    g.fillText("編成ナビ for ポケモンスリープ（非公式）", 56, 642);
+    return cv;
+  }
+
+  function openShareModal() {
+    const dlg = $("shareImgDlg"), wrap = $("shareImgWrap"), msg = $("shareImgMsg");
+    if (!dlg || !wrap || !lastShareCtx) return;
+    if (msg) { msg.textContent = ""; msg.className = "msg"; }
+    const cv = renderShareCanvas(lastShareCtx);
+    const dataUrl = cv.toDataURL("image/png");
+    wrap.innerHTML = `<img src="${dataUrl}" alt="今週の実績シェア画像" class="share-img-preview">`;
+    const text = buildShareText(lastShareCtx);
+    const fname = `pksl-week-${lastShareCtx.week}.png`;
+
+    const bShare = $("btnShareNative"), bDl = $("btnShareDownload"), bCopy = $("btnShareCopyText");
+    if (bShare) bShare.onclick = async () => {
+      try {
+        const blob = await new Promise(ok => cv.toBlob(ok, "image/png"));
+        const file = new File([blob], fname, { type: "image/png" });
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], text, title: "編成ナビ 実績レポート" });
+          if (msg) say(msg, "共有シートを開きました", true);
+          return;
+        }
+      } catch (e) {
+        if (e && e.name === "AbortError") return;
+      }
+      // 非対応環境(PCブラウザ等): PNG保存＋X投稿画面を開く
+      const a = document.createElement("a"); a.href = dataUrl; a.download = fname; a.click();
+      window.open(`https://x.com/intent/tweet?text=${encodeURIComponent(text)}`, "_blank", "noopener");
+      if (msg) say(msg, "画像を保存し、Xの投稿画面を開きました（画像を添付して投稿してください）", true);
+    };
+    if (bDl) bDl.onclick = () => {
+      const a = document.createElement("a"); a.href = dataUrl; a.download = fname; a.click();
+      if (msg) say(msg, "PNG画像を保存しました", true);
+    };
+    if (bCopy) bCopy.onclick = async () => {
+      try { await navigator.clipboard.writeText(text); if (msg) say(msg, "テキストをコピーしました", true); }
+      catch (e) { if (msg) say(msg, "コピーできませんでした", false); }
+    };
+    if (dlg.showModal) dlg.showModal();
+  }
 
   function actualHtml() {
     const recs = records(), wake = S().cond;   // 条件(起床・料理の時刻)
@@ -212,12 +494,18 @@
     const result = activeSrc === "rebuild" ? PKO.combinedPrediction(planRes, rbRes, wake) : planRes;
     const w = PKO.actualWeek(recs, wake, weekSel, result);
     const diff = (a, b) => a == null || b == null ? "" : `<span class="${a >= b ? "pos" : "neg"}">${a >= b ? "+" : ""}${fmt(a - b)}</span>`;
+    const rbStartDay = activeSrc === "rebuild" && hasRb ? Math.floor(rbRes.rebuild.startMeal / 3) : null;
     const rbNote = hasRb ? `${PKO.DAY_NAMES[Math.floor(rbRes.rebuild.startMeal / 3)]}曜${PKO.MEAL_NAMES[rbRes.rebuild.startMeal % 3]}ごはんから立て直し` : "";
+    const srcRes = (activeSrc === "rebuild" && rbRes) ? rbRes : planRes;
+    const topPokes = srcRes && Array.isArray(srcRes.pokes) ? srcRes.pokes.filter(p => p.hours > 0).sort((a, b) => b.hours - a.hours).slice(0, 5) : [];
+    lastShareCtx = { week: weekSel, w, result, rbStartDay, topPokes, srcLabel: activeSrc === "rebuild" ? `立て直し反映(${rbNote})` : "週はじめの予定" };
+
     let h = `<div class="panel">
       <div class="rlvhead">
         <h2>実績を記録</h2>
         <label class="btn primary small act-cam-btn" title="ホーム画面のスクショを読む"><input type="file" id="homeFile" accept="image/*" multiple class="visually-hidden" aria-label="ホーム画面のスクショから総エナジーを読む"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>スクショを読む</span></label>
       </div>
+      <div class="act-tip">💡 <b>翌朝の朝ごはん前</b>に記録するのがおすすめ！朝ごはん前の記録は自動で「前日1日分」として集計されます（日曜分のみ月曜4:00前に記録）。</div>
       <div class="msg" id="homeMsg"></div>
       ${homes.map((x, i) => `<div class="scan-home ${x.total == null || !x.time || x.unsure ? "low" : ""}">${crop(x.crop)}${x.error ? `<p class="msg ng">${esc(x.error)}</p>` : ""}
         <div class="grid2"><label class="field"><span>日付</span><input type="date" data-home="date" data-i="${i}" value="${esc(x.date)}"></label><label class="field"><span>時刻${x.time ? (x.timeFrom ? `(${esc(x.timeFrom)}から)` : "") : " ⚠"}</span><input type="time" data-home="time" data-i="${i}" value="${esc(x.time || "")}"></label></div>
@@ -239,8 +527,14 @@
       ${hasRb ? `<div class="act-pred-sw" role="tablist" aria-label="予測の基準">
         <button type="button" class="act-sw-btn${activeSrc === "rebuild" ? " active" : ""}" data-predsrc="rebuild">立て直し後（最新）</button>
         <button type="button" class="act-sw-btn${activeSrc === "plan" ? " active" : ""}" data-predsrc="plan">週はじめの予定</button>
-      </div><p class="note" style="margin:6px 0 8px;">${activeSrc === "rebuild" ? `立て直し(${esc(rbNote)})を反映した予測と比べています。` : "週はじめに計算した予定と比べています。"}</p>` : ""}
+      </div><p class="note" style="margin:6px 0 8px;">${activeSrc === "rebuild" ? `立て直し(${esc(rbNote)})から先を新しい予測で塗り替えています。` : "週はじめに計算した予定と比べています。"}</p>` : ""}
       ${result ? "" : '<p class="note">最適化の結果がないため、予測は出せません。</p>'}
+      ${actualChartSvg(w, rbStartDay)}
+      <div class="btnrow act-share-row">
+        <button type="button" class="btn primary small" id="btnActShareImg">🖼 Xシェア画像を作る</button>
+        <button type="button" class="btn small" id="btnActCopyTxt">📋 テキストをコピー</button>
+      </div>
+      <div class="msg" id="actShareMsg"></div>
       <div class="tablewrap"><table class="ing"><thead><tr><th>曜日</th><th>実績(累計)</th><th>その日の分</th><th>予測(同時刻)</th><th>差</th><th>予測(1日計)</th></tr></thead><tbody>
       ${w.days.map(x => `<tr><td>${PKO.DAY_NAMES[x.d]}${x.rec ? `<br><small class="note">${esc(String(x.rec.at).slice(5, 16).replace("T", " "))}</small>` : ""}</td><td>${x.cum != null ? fmt(x.cum) : "–"}</td><td>${x.daily != null ? fmt(x.daily) : "–"}</td><td>${x.pred != null ? fmt(x.pred) : "–"}</td><td>${diff(x.cum, x.pred)}</td><td>${x.predEnd != null ? fmt(x.predEnd) : "–"}</td></tr>`).join("")}
       </tbody></table></div>
@@ -260,6 +554,8 @@
   function initActual() {
     const host = $("actualHost");
     actualHtml();
+    const sDlg = $("shareImgDlg");
+    if (sDlg) sDlg.addEventListener("click", ev => { if (ev.target === sDlg) sDlg.close(); });
     host.addEventListener("change", async ev => {
       const t = ev.target;
       if (t.id === "homeFile") {
@@ -276,10 +572,16 @@
         x[t.dataset.home] = t.dataset.home === "total" ? (t.value === "" ? null : Number(t.value)) : t.value;
       } else if (t.id === "weekSel") { weekSel = t.value; actualHtml(); }
     });
-    host.addEventListener("click", ev => {
+    host.addEventListener("click", async ev => {
       const t = ev.target;
       const pbtn = t.closest("[data-predsrc]");
       if (pbtn) { predSource = pbtn.dataset.predsrc; actualHtml(); return; }
+      if (t.id === "btnActShareImg") { openShareModal(); return; }
+      if (t.id === "btnActCopyTxt" && lastShareCtx) {
+        try { await navigator.clipboard.writeText(buildShareText(lastShareCtx)); say($("actShareMsg"), "実績テキストをコピーしました", true); }
+        catch (e) { say($("actShareMsg"), "コピーできませんでした", false); }
+        return;
+      }
       if (t.dataset.homeadd !== undefined) {
         const i = Number(t.dataset.homeadd), x = homes[i];
         const err = addRecord(x.date, x.time, Number(x.total));

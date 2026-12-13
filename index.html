@@ -30,7 +30,7 @@
         <span class="brand-sub" id="hdrSub">for ポケモンスリープ</span>
       </span>
     </button>
-    <button type="button" class="hdr-runbtn" id="btnRunTop"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><polygon points="6 4 20 12 6 20 6 4"/></svg><span>最適化</span></button>
+    <button type="button" class="hdr-runbtn" id="btnRunTop" aria-haspopup="dialog"><span id="btnRunTopIco" aria-hidden="true">▶</span><span id="btnRunTopLbl">計算 ▾</span></button>
     <button type="button" class="menubtn" id="btnMenu" aria-label="メニュー" aria-haspopup="menu" aria-expanded="false" aria-controls="appMenu">⋯</button>
     <div class="appmenu hidden" id="appMenu" role="menu" aria-label="メニュー">
       <button type="button" role="menuitem" id="menuSettings">設定のバックアップ</button>
@@ -227,6 +227,23 @@
   </div>
   <div class="msg" id="exportMsg"></div>
   <textarea id="exportText" class="hidden" readonly style="min-height:160px;"></textarea>
+</dialog>
+
+<dialog id="calcSheetDlg" class="card-dlg calc-sheet-dlg" aria-labelledby="calcSheetTitle">
+  <div class="dlg-head"><h2 id="calcSheetTitle">計算メニュー</h2><form method="dialog"><button class="btn small">閉じる</button></form></div>
+  <div id="calcSheetBody" class="import-sheet-list"></div>
+</dialog>
+
+<dialog id="shareImgDlg" class="card-dlg share-img-dlg" aria-labelledby="shareImgTitle">
+  <div class="dlg-head"><h2 id="shareImgTitle">実績シェア画像</h2><form method="dialog"><button class="btn small">閉じる</button></form></div>
+  <div id="shareImgWrap" class="share-img-wrap"></div>
+  <p class="note" style="margin:6px 0 10px;">iPhone は「Xでシェア / 共有」からそのまま X や写真へ送れます（画像を長押しして保存も可能）。</p>
+  <div class="btnrow share-img-acts">
+    <button type="button" class="btn primary" id="btnShareNative">Xでシェア / 共有</button>
+    <button type="button" class="btn" id="btnShareDownload">PNG保存</button>
+    <button type="button" class="btn" id="btnShareCopyText">テキストコピー</button>
+  </div>
+  <div class="msg" id="shareImgMsg"></div>
 </dialog>
 
 <dialog id="editDlg" class="edit-dlg"><form id="editForm" method="dialog"></form></dialog>

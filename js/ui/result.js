@@ -400,6 +400,18 @@
     });
   }
 
+  function isResultStale() {
+    const saved = S().result, r = saved && saved.result;
+    if (!r) return false;
+    const condKey = c => { const n = PKO.normalizeCond(c); const copy = Object.assign({}, n); delete copy.ccTarget; return JSON.stringify(copy); };
+    const candStale = (() => { const then = r.pokes.map(p => p.id); if (then.some(x => x == null)) return false; const now = PKO.selectCandidates(S().box, S().cond.candLimit).map(x => x.id); return now.length !== then.length || now.some(x => !then.includes(x)); })();
+    const condStale = !!r.condSnapshot && condKey(r.condSnapshot) !== condKey(S().cond);
+    const recipeStale = !!r.recipeLvSnapshot && JSON.stringify(r.recipeLvSnapshot) !== JSON.stringify({ mode: S().recipeLv.mode, uniform: S().recipeLv.uniform, levels: S().recipeLv.levels || {} });
+    const stockStale = !r.rebuild && !!r.stockSnapshot && S().cond.stockInput === "manual" && JSON.stringify(r.stockSnapshot) !== JSON.stringify(S().stock || {});
+    return candStale || condStale || recipeStale || stockStale;
+  }
+  PKO.isResultStale = isResultStale;
+
   function syncRunPanelVisibility() {
     const panel = $("runStatusPanel");
     if (!panel) return;
@@ -407,12 +419,7 @@
     const hasMsg = !!($("runMsg") && $("runMsg").textContent.trim());
     const hasWarn = !!($("runInfo") && $("runInfo").textContent.trim());
     panel.classList.toggle("hidden", !busy && !hasMsg && !hasWarn);
-    const topBtn = $("btnRunTop");
-    if (topBtn) {
-      topBtn.disabled = busy;
-      const sp = topBtn.querySelector("span");
-      if (sp) sp.textContent = busy ? "計算中…" : "最適化";
-    }
+    if (PKO.updateRunTopButton) PKO.updateRunTopButton();
   }
 
   function updateInfo() {

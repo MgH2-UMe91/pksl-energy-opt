@@ -93,12 +93,72 @@
     el.textContent = r.ng ? `保存できなかったファイルがあります(${r.ng}件)。通信のよい場所でもう一度押してください` : await PKO.ocrCacheStatus();
   };
 
+  function updateRunTopButton() {
+    const btn = PKO.$("btnRunTop"), ico = PKO.$("btnRunTopIco"), lbl = PKO.$("btnRunTopLbl");
+    if (!btn) return;
+    const busy = PKO.optimizerBusy && PKO.optimizerBusy();
+    btn.disabled = !!busy;
+    const hasRes = !!(S.result && S.result.result);
+    const stale = PKO.isResultStale ? PKO.isResultStale() : false;
+    const mid = hasRes && !stale;
+    btn.classList.toggle("is-rebuild", mid);
+    if (ico) ico.textContent = busy ? "⏳" : (mid ? "🔄" : "▶");
+    if (lbl) lbl.textContent = busy ? "計算中…" : "計算 ▾";
+  }
+  PKO.updateRunTopButton = updateRunTopButton;
+
+  function openCalcSheet() {
+    const dlg = PKO.$("calcSheetDlg"), body = PKO.$("calcSheetBody"), title = PKO.$("calcSheetTitle");
+    if (!dlg || !body) return;
+    const hasRes = !!(S.result && S.result.result);
+    const stale = PKO.isResultStale ? PKO.isResultStale() : false;
+    const mid = hasRes && !stale;
+    const onRebuild = document.body.dataset.tab === "rebuild";
+    if (title) title.textContent = mid ? "戦いの週（結果あり）" : (stale ? "条件が変更されています" : "計算メニュー");
+    const rbItem = {
+      primary: mid,
+      ico: "🔄",
+      title: onRebuild ? "今の入力のまま立て直す" : "今の在庫から立て直す",
+      sub: onRebuild ? "現在の在庫・積み立てで日曜までを再計算" : (mid ? "おすすめ · 月曜の予定を残したまま途中から再計算" : "途中から日曜までを再計算（立て直しタブへ）"),
+      run: () => {
+        dlg.close();
+        if (onRebuild) { const b = PKO.$("rbRun"); if (b && !b.disabled) b.click(); }
+        else { PKO.showTab("rebuild"); window.scrollTo({ top: 0, behavior: "smooth" }); }
+      }
+    };
+    const optItem = {
+      primary: !mid,
+      ico: "▶",
+      title: "週はじめから最適化する",
+      sub: !mid ? (stale ? "おすすめ · 条件・BOXの変更を反映して1週間を再計算" : "おすすめ · 月曜〜日曜の1週間を最適化") : "⚠ 週はじめの予定を上書きします",
+      run: () => {
+        dlg.close();
+        PKO.showTab("result");
+        const r = PKO.$("btnRun");
+        if (r && !r.disabled) r.click();
+      }
+    };
+    const items = mid ? [rbItem, optItem] : [optItem, rbItem];
+    body.innerHTML = "";
+    items.forEach(it => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "sheet-item" + (it.primary ? " is-recommended" : "");
+      btn.innerHTML = `<span class="sheet-ico${it.primary ? " is-primary" : ""}">${it.ico}</span><span class="sheet-txt"><b>${PKO.esc(it.title)}</b><small>${PKO.esc(it.sub)}</small></span>`;
+      btn.addEventListener("click", it.run);
+      body.appendChild(btn);
+    });
+    if (dlg.showModal) dlg.showModal();
+  }
+
   async function init() {
     document.querySelectorAll("#tabs button, #mobTabs button").forEach(b => b.addEventListener("click", () => PKO.showTab(b.dataset.tab)));
     const qBtn = PKO.$("btnQuickCond");
     if (qBtn) qBtn.addEventListener("click", () => PKO.showTab("cond"));
     const topRun = PKO.$("btnRunTop");
-    if (topRun) topRun.addEventListener("click", () => { PKO.showTab("result"); const r = PKO.$("btnRun"); if (r && !r.disabled) r.click(); });
+    if (topRun) topRun.addEventListener("click", openCalcSheet);
+    const calcDlg = PKO.$("calcSheetDlg");
+    if (calcDlg) calcDlg.addEventListener("click", ev => { if (ev.target === calcDlg) calcDlg.close(); });
     // BOX「読取」シート内のボタン連携
     const impDlg = PKO.$("boxImportDlg");
     if (impDlg) {
@@ -143,9 +203,14 @@
     }
 
     PKO.initBox(); PKO.initBoxV2(); PKO.initOcr(); PKO.initConditions(); PKO.initRecipes(); PKO.initResult(); PKO.initRebuild(); PKO.initScan();
-    PKO.on("cond", updateHeaderSummary);
-    PKO.on("box", updateHeaderSummary);
+    PKO.on("cond", () => { updateHeaderSummary(); updateRunTopButton(); });
+    PKO.on("box", () => { updateHeaderSummary(); updateRunTopButton(); });
+    PKO.on("recipeLv", updateRunTopButton);
+    PKO.on("stock", updateRunTopButton);
+    PKO.on("result", updateRunTopButton);
+    PKO.on("rebuild", updateRunTopButton);
     updateHeaderSummary();
+    updateRunTopButton();
     const ui = PKO.load("ui", {}) || {};
     PKO.showTab(ui.tab || (S.box.length ? "result" : "cond"));
   }
