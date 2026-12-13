@@ -194,6 +194,7 @@
   /* ================= ホーム画面 → 実績 ================= */
   let homes = [];   // [{ crop, date, time, total, error }]
   let weekSel = null;
+  let predSource = "auto";   // "auto"(立て直しがあれば最新・なければ週はじめ) | "rebuild" | "plan"
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   const nowHM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
   const records = () => { const a = PKO.load("actual", []); return Array.isArray(a) ? a : []; };
@@ -204,24 +205,46 @@
     const weeks = PKO.weeksOf(recs, wake);
     const curWeek = PKO.weekKey(PKO.weekStartOf(new Date()));
     if (!weekSel || (!weeks.includes(weekSel) && weekSel !== curWeek)) weekSel = weeks[0] || curWeek;
-    const result = S().result && S().result.result;
+    const planRes = S().result && S().result.result;
+    const rbRes = S().rebuild && S().rebuild.result;
+    const hasRb = !!(rbRes && rbRes.rebuild);
+    const activeSrc = hasRb ? (predSource === "plan" ? "plan" : "rebuild") : "plan";
+    const result = activeSrc === "rebuild" ? PKO.combinedPrediction(planRes, rbRes, wake) : planRes;
     const w = PKO.actualWeek(recs, wake, weekSel, result);
     const diff = (a, b) => a == null || b == null ? "" : `<span class="${a >= b ? "pos" : "neg"}">${a >= b ? "+" : ""}${fmt(a - b)}</span>`;
-    let h = `<div class="panel"><div class="rlvhead"><h2>実績(ホーム画面の総エナジー)</h2>
-        <label class="iconbtn rlvadd" title="ホーム画面のスクショを読む"><input type="file" id="homeFile" accept="image/*" multiple class="visually-hidden" aria-label="ホーム画面のスクショから総エナジーを読む"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>ホーム画面を読む</span></label></div>
+    const rbNote = hasRb ? `${PKO.DAY_NAMES[Math.floor(rbRes.rebuild.startMeal / 3)]}曜${PKO.MEAL_NAMES[rbRes.rebuild.startMeal % 3]}ごはんから立て直し` : "";
+    let h = `<div class="panel">
+      <div class="rlvhead">
+        <h2>実績を記録</h2>
+        <label class="btn primary small act-cam-btn" title="ホーム画面のスクショを読む"><input type="file" id="homeFile" accept="image/*" multiple class="visually-hidden" aria-label="ホーム画面のスクショから総エナジーを読む"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>スクショを読む</span></label>
+      </div>
       <div class="msg" id="homeMsg"></div>
       ${homes.map((x, i) => `<div class="scan-home ${x.total == null || !x.time || x.unsure ? "low" : ""}">${crop(x.crop)}${x.error ? `<p class="msg ng">${esc(x.error)}</p>` : ""}
         <div class="grid2"><label class="field"><span>日付</span><input type="date" data-home="date" data-i="${i}" value="${esc(x.date)}"></label><label class="field"><span>時刻${x.time ? (x.timeFrom ? `(${esc(x.timeFrom)}から)` : "") : " ⚠"}</span><input type="time" data-home="time" data-i="${i}" value="${esc(x.time || "")}"></label></div>
         <label class="field"><span>総エナジー${x.total == null || x.unsure ? " ⚠" : ""}</span><input type="number" data-home="total" data-i="${i}" value="${x.total ?? ""}" inputmode="numeric"></label>
         <div class="btnrow"><button type="button" class="btn primary small" data-homeadd="${i}">記録する</button><button type="button" class="btn small" data-homedrop="${i}">消す</button></div></div>`).join("")}
-      <details class="fold"><summary>手で記録する</summary><div class="inner"><div class="grid2"><input type="date" id="manDate" value="${today()}"><input type="time" id="manTime" value="${nowHM()}"></div><input type="number" id="manTotal" placeholder="総エナジー" inputmode="numeric" style="margin-top:6px;"><div class="btnrow"><button type="button" class="btn small" id="manAdd">記録する</button></div></div></details>
-      <h3>予測と実績(週)</h3>
-      <label class="field"><span>週(月曜4:00から)</span><select id="weekSel">${[...new Set([curWeek, ...weeks])].map(k => opt(k, k + "〜" + (k === curWeek ? "(今週)" : ""), weekSel)).join("")}</select></label>
+      <div class="act-quick">
+        <div class="grid2"><label class="field"><span>日付</span><input type="date" id="manDate" value="${today()}"></label><label class="field"><span>時刻</span><input type="time" id="manTime" value="${nowHM()}"></label></div>
+        <div class="act-quick-row">
+          <input type="number" id="manTotal" placeholder="ホーム画面の総エナジー" inputmode="numeric">
+          <button type="button" class="btn primary" id="manAdd">記録する</button>
+        </div>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="rlvhead">
+        <h2>予測と実績</h2>
+        <select id="weekSel" class="act-week-sel" aria-label="週を選ぶ">${[...new Set([curWeek, ...weeks])].map(k => opt(k, k + "〜" + (k === curWeek ? " (今週)" : ""), weekSel)).join("")}</select>
+      </div>
+      ${hasRb ? `<div class="act-pred-sw" role="tablist" aria-label="予測の基準">
+        <button type="button" class="act-sw-btn${activeSrc === "rebuild" ? " active" : ""}" data-predsrc="rebuild">立て直し後（最新）</button>
+        <button type="button" class="act-sw-btn${activeSrc === "plan" ? " active" : ""}" data-predsrc="plan">週はじめの予定</button>
+      </div><p class="note" style="margin:6px 0 8px;">${activeSrc === "rebuild" ? `立て直し(${esc(rbNote)})を反映した予測と比べています。` : "週はじめに計算した予定と比べています。"}</p>` : ""}
       ${result ? "" : '<p class="note">最適化の結果がないため、予測は出せません。</p>'}
-      <div class="tablewrap"><table class="ing"><thead><tr><th>曜日</th><th>実績(累計)</th><th>その日の分</th><th>予測(同じ時刻)</th><th>差</th><th>予測(1日の終わり)</th></tr></thead><tbody>
+      <div class="tablewrap"><table class="ing"><thead><tr><th>曜日</th><th>実績(累計)</th><th>その日の分</th><th>予測(同時刻)</th><th>差</th><th>予測(1日計)</th></tr></thead><tbody>
       ${w.days.map(x => `<tr><td>${PKO.DAY_NAMES[x.d]}${x.rec ? `<br><small class="note">${esc(String(x.rec.at).slice(5, 16).replace("T", " "))}</small>` : ""}</td><td>${x.cum != null ? fmt(x.cum) : "–"}</td><td>${x.daily != null ? fmt(x.daily) : "–"}</td><td>${x.pred != null ? fmt(x.pred) : "–"}</td><td>${diff(x.cum, x.pred)}</td><td>${x.predEnd != null ? fmt(x.predEnd) : "–"}</td></tr>`).join("")}
       </tbody></table></div>
-      <p class="note">予測は最適化の結果から出した目安です(きのみ・スキルはその日の分を24時間に均等に、料理は条件タブの料理の時刻に足しています)。予測は今の結果を使うので、別の週の比較には向きません。</p>
+      <p class="note">予測は最適化の結果から出した目安です(きのみ・スキルはその日の分を24時間に均等に、料理は条件タブの料理の時刻に足しています)。</p>
       <details class="fold"><summary>記録の一覧(${recs.length})</summary><div class="inner">${recs.slice().reverse().map(r => `<div class="kv"><span>${esc(String(r.at).replace("T", " "))}</span><b>${fmt(r.total)} <button type="button" class="btn small danger" data-recdel="${esc(r.id)}">削除</button></b></div>`).join("") || '<p class="note">まだ記録がありません。</p>'}</div></details>
     </div>`;
     $("actualHost").innerHTML = h;
@@ -255,6 +278,8 @@
     });
     host.addEventListener("click", ev => {
       const t = ev.target;
+      const pbtn = t.closest("[data-predsrc]");
+      if (pbtn) { predSource = pbtn.dataset.predsrc; actualHtml(); return; }
       if (t.dataset.homeadd !== undefined) {
         const i = Number(t.dataset.homeadd), x = homes[i];
         const err = addRecord(x.date, x.time, Number(x.total));
@@ -271,7 +296,8 @@
       }
     });
     PKO.on("result", actualHtml);
-    PKO.on("cond", () => { if ($("tab_result").classList.contains("hidden")) actualHtml(); });
+    PKO.on("rebuild", actualHtml);
+    PKO.on("cond", actualHtml);
   }
 
   PKO.initScan = function () { initBag(); initRec(); initActual(); };

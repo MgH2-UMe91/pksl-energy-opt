@@ -1195,8 +1195,8 @@ dialog.edit-dlg #editForm { display: flex; flex-direction: column; max-height: c
   background: var(--panel);
   border-top: 1px solid var(--line);
   padding: 6px 8px calc(8px + env(safe-area-inset-bottom, 0px));
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 2px;
   box-shadow: 0 -2px 12px rgba(0, 0, 0, .08);
 }
 .mob-tabs button {
@@ -1205,12 +1205,12 @@ dialog.edit-dlg #editForm { display: flex; flex-direction: column; max-height: c
   align-items: center;
   justify-content: center;
   gap: 2px;
-  padding: 6px 4px;
+  padding: 6px 2px;
   border: 0;
   border-radius: 12px;
   background: transparent;
   color: var(--dim);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   cursor: pointer;
 }
@@ -1227,7 +1227,7 @@ dialog.edit-dlg #editForm { display: flex; flex-direction: column; max-height: c
 /* Sub-tabs (Week / Conditions) */
 .res-subtabs, .cond-subtabs {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 4px;
   padding: 4px;
   margin: 0 0 12px;
@@ -1532,3 +1532,101 @@ dialog.edit-dlg #editForm { display: flex; flex-direction: column; max-height: c
 .rb-genki-slider input[type="range"] { width: 100%; accent-color: var(--accent); }
 
 .run-status-row { display: flex; align-items: center; gap: 8px; }
+
+/* Extra Filler Ingredient Assist (200-pot expansion etc.) */
+.extra-assist {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+}
+.extra-assist.is-big {
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel2));
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+}
+.extra-assist-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+}
+.extra-chips, .wrec-ings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.extra-chip, .wrec-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.extra-chip b, .wrec-chip b { color: var(--accent); font-weight: 800; }
+
+/* Weekly Recipes Card under Gantt */
+.wrec-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.wrec-item {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+}
+.wrec-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+.wrec-name { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wrec-e { font-size: 12.5px; font-weight: 700; color: var(--dim); font-variant-numeric: tabular-nums; }
+
+/* Clickable Gantt & Work Popup */
+.gantt-card[data-open-work] { cursor: pointer; }
+.gantt-tap-hint { color: var(--accent); font-weight: 700; }
+.gantt-row.is-clickable { border-radius: 6px; padding: 2px 3px; margin: 0 -3px; transition: background .12s; }
+.gantt-row.is-clickable:hover, .gantt-row.is-clickable:active { background: var(--accent-soft); }
+.work-dlg .work-item.is-focus {
+  padding: 6px 8px;
+  margin: 0 -8px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+}
+
+/* Actual Tab Quick Input & Prediction Switcher */
+.act-cam-btn { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.act-quick { margin-top: 8px; }
+.act-quick-row { display: flex; gap: 8px; margin-top: 8px; }
+.act-quick-row input { flex: 1; min-width: 0; }
+.act-week-sel { width: auto; max-width: 190px; font-size: 12.5px; padding: 5px 8px; }
+.act-pred-sw {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  margin-top: 6px;
+}
+.act-sw-btn {
+  padding: 7px 8px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--dim);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.act-sw-btn.active {
+  background: var(--accent);
+  color: var(--accent-ink);
+}

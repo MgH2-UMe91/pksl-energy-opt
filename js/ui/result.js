@@ -64,6 +64,22 @@
     const body = x.recipe
       ? `<span class="meal-name">${esc(x.label)}</span><span class="meal-meta"><span class="pill pill-energy">約${fmt(x.energy)}</span><span class="pill">大成功 ${pct(x.p)} · ×${x.mu.toFixed(2)}</span></span>`
       : `<span class="meal-none">見送り<small>（週の食材が足りないため、倍率の低いこの回を省いています）</small></span>`;
+    let extraBox = "";
+    if (x.recipe && x.cap) {
+      const needCnt = x.needCount || (Array.isArray(x.need) ? x.need.reduce((a, b) => a + b[1], 0) : 0);
+      const remSlots = needCnt > 0 ? Math.max(0, Math.round(x.cap - needCnt)) : 0;
+      const exList = Array.isArray(x.extra) ? x.extra.filter(it => it && it[1] >= 1) : [];
+      if (exList.length) {
+        const isBig = remSlots >= 40 || x.cap >= 120;
+        const exSum = exList.reduce((a, b) => a + b[1], 0);
+        extraBox = `<div class="extra-assist${isBig ? " is-big" : ""}">
+          <div class="extra-assist-head"><b>🥘 すきま食材アシスト</b><span class="note">余り枠 ${remSlots || exSum}個</span></div>
+          <div class="extra-chips">${exList.map(([n, c]) => `<span class="extra-chip" title="${esc(n)}">${PKO.ingEmoji(n)}<b>×${fmt(c)}</b></span>`).join("")}</div>
+        </div>`;
+      } else if (remSlots >= 10 && !Array.isArray(x.extra)) {
+        extraBox = `<p class="note" style="margin:6px 0 0;">※再計算すると、なべの余り枠(${remSlots}個)に入れるおすすめ食材が表示されます。</p>`;
+      }
+    }
     let cc = "";
     if (withCc) {
       const condRef = r.condSnapshot || S().cond;
@@ -83,7 +99,7 @@
         <div class="cc-sub"><span class="cc-parts"><span class="cc-dot cc-base"></span>基本 ${(baseP * 100).toFixed(0)}% ＋ <span class="cc-dot cc-stack"></span>積み上げ +${(x.ccStack * 100).toFixed(1)}%</span>${tgtMark ? `<span class="cc-target">${tgtMark}</span>` : ""}</div>
       </div>`;
     }
-    return `<div class="meal-row${x.recipe ? "" : " is-skip"}"><div class="meal-head"><span class="meal-when">${mIco} ${head}</span>${capPill}</div><div class="meal-body">${body}</div>${cc}</div>`;
+    return `<div class="meal-row${x.recipe ? "" : " is-skip"}"><div class="meal-head"><span class="meal-when">${mIco} ${head}</span>${capPill}</div><div class="meal-body">${body}</div>${extraBox}${cc}</div>`;
   }
   function changes(r, blk) {
     const cur = r.sched[blk], prev = blk > 0 ? r.sched[blk - 1] : null;
@@ -187,9 +203,12 @@
     const mealLines = ms.length
       ? ms.map(m => {
           const x = r.meals[m], k = m % 3, ico = (PKO.MEAL_ICONS && PKO.MEAL_ICONS[k]) || "🍽";
+          const mLbl = `${PKO.MEAL_NAMES[k]}ごはん`;
+          const full = x.recipe || x.label || "";
+          const shortName = PKO.shortRecipe ? PKO.shortRecipe(full) : full;
           return x.recipe
-            ? `<div class="sched-meal-line"><span class="sched-meal-name">${ico} ${esc(x.label)}</span><b class="sched-meal-e">${fmt(x.energy)}</b></div>`
-            : `<div class="sched-meal-line is-skip"><span class="sched-meal-name">${ico} 見送り</span></div>`;
+            ? `<div class="sched-meal-line" title="${esc(full)}"><span class="sched-meal-name">${ico} ${mLbl}：${esc(shortName)}</span><b class="sched-meal-e">${fmt(x.energy)}</b></div>`
+            : `<div class="sched-meal-line is-skip"><span class="sched-meal-name">${ico} ${mLbl}：見送り</span></div>`;
         }).join("")
       : `<div class="sched-meal-sleep">💤 睡眠中（ごはん無し）</div>`;
     return `<div class="sched-card${cur ? " is-cur" : ""}">
@@ -204,16 +223,74 @@
     const active = r.pokes.filter(p => p.hours > 0).sort((a, b) => b.hours - a.hours).slice(0, 8);
     if (!active.length) return "";
     const colors = ["var(--skill)", "var(--berry)", "var(--recipe)", "var(--extra)", "var(--accent)", "#ec4899", "#14b8a6", "#f97316"];
-    return `<div class="panel gantt-card">
-      <div class="gantt-head"><b>週間 稼働マップ</b><span class="note">月〜日（朝/昼/夜）</span></div>
+    return `<div class="panel gantt-card" data-open-work="-1" role="button" tabindex="0" aria-label="週間稼働マップ（タップで今週の出番を表示）">
+      <div class="gantt-head"><b>週間 稼働マップ</b><span class="note gantt-tap-hint">タップで出番詳細 ▸</span></div>
       <div class="gantt-grid">
         <div class="gantt-hdr"><span></span>${PKO.DAY_NAMES.map(d => `<span>${d}</span>`).join("")}</div>
         ${active.map((p, idx) => {
           const col = colors[idx % colors.length];
-          return `<div class="gantt-row"><span class="gantt-name">${esc(p.label)}</span><span class="gantt-cells">${r.sched.map((blk, bi) => `<i class="${blk.includes(p.i) ? "on" : ""}${bi % 3 === 0 ? " gap" : ""}" style="--gc:${col}"></i>`).join("")}</span></div>`;
+          return `<div class="gantt-row is-clickable" data-open-work="${p.i}"><span class="gantt-name">${esc(p.label)}</span><span class="gantt-cells">${r.sched.map((blk, bi) => `<i class="${blk.includes(p.i) ? "on" : ""}${bi % 3 === 0 ? " gap" : ""}" style="--gc:${col}"></i>`).join("")}</span></div>`;
         }).join("")}
       </div>
     </div>`;
+  }
+
+  function weeklyRecipesCard(r) {
+    const map = new Map();
+    const m0 = view ? view.startMeal : 0;
+    let totalMeals = 0;
+    for (let m = m0; m < r.meals.length; m++) {
+      const x = r.meals[m];
+      if (!x || !x.recipe) continue;
+      totalMeals++;
+      let row = map.get(x.recipe);
+      if (!row) {
+        let need = Array.isArray(x.need) && x.need.length ? x.need : [];
+        if (!need.length && typeof RECIPES !== "undefined" && Array.isArray(RECIPES) && typeof ING_NAMES !== "undefined") {
+          const ref = RECIPES.find(rc => rc.jp === x.recipe);
+          if (ref && ref.need) need = ING_NAMES.map((n, k) => [n, ref.need[k]]).filter(it => it[1] > 0);
+        }
+        row = { name: x.recipe, count: 0, energy: 0, need };
+        map.set(x.recipe, row);
+      }
+      row.count++;
+      row.energy += x.energy || 0;
+    }
+    const list = [...map.values()].sort((a, b) => b.count - a.count || b.energy - a.energy);
+    if (!list.length) return "";
+    return `<div class="panel wrec-card">
+      <div class="gantt-head"><b>${view ? "これから作る料理" : "今週作る料理"}</b><span class="note">計 ${totalMeals}食</span></div>
+      <div class="wrec-list">${list.map(it => {
+        const chips = it.need.length ? `<div class="wrec-ings">${it.need.map(([n, c]) => `<span class="wrec-chip" title="${esc(n)}">${PKO.ingEmoji(n)}<b>×${c}</b></span>`).join("")}</div>` : "";
+        return `<div class="wrec-item">
+          <div class="wrec-top"><b class="wrec-name">${esc(it.name)}</b><span class="pill pill-accent">×${it.count}回</span><span class="wrec-e">${fmt(it.energy)}</span></div>
+          ${chips}
+        </div>`;
+      }).join("")}</div>
+      <details class="fold" style="margin-top:10px;"><summary>週の食材集計（必須・すきま）</summary><div class="inner">${ingTable(r)}</div></details>
+    </div>`;
+  }
+
+  function openWorkDialog(r, focusIdx) {
+    let dlg = $("workDlg");
+    if (!dlg) {
+      dlg = document.createElement("dialog");
+      dlg.id = "workDlg";
+      dlg.className = "sheet-dlg work-dlg";
+      document.body.appendChild(dlg);
+      dlg.addEventListener("click", ev => { if (ev.target === dlg) dlg.close(); });
+    }
+    const activePokes = r.pokes.filter(p => p.hours > 0).sort((a, b) => b.hours - a.hours);
+    dlg.innerHTML = `<div class="sheet-head"><h2>今週の出番（168時間中）</h2><button type="button" class="btn small" id="workDlgClose">閉じる</button></div>
+      <p class="note" style="margin:0 0 10px;">編成に入っている合計時間と平均げんき</p>
+      <div class="work-list">${activePokes.map(p => {
+        const w = Math.min(100, Math.round(p.hours / 168 * 100));
+        const foc = focusIdx === p.i ? " is-focus" : "";
+        return `<div class="work-item${foc}"><div class="work-top"><b>${esc(p.label)}</b><span class="note">${p.hours.toFixed(0)}時間 · げんき平均 ${p.genkiAvg.toFixed(0)}</span></div><div class="work-bar"><i style="width:${w}%"></i></div></div>`;
+      }).join("")}</div>`;
+    const cls = dlg.querySelector("#workDlgClose");
+    if (cls) cls.addEventListener("click", () => dlg.close());
+    if (dlg.showModal) dlg.showModal();
   }
 
   function ingTable(r) {
@@ -241,7 +318,7 @@
     if (view && manual === null && loc.block < view.startBlock) loc = { block: view.startBlock, d: Math.floor(view.startBlock / 3), b: view.startBlock % 3, nextMeal: view.startMeal };
     const d0 = view ? Math.floor(view.startBlock / 3) : 0;
     if (vs.day == null || vs.day < d0) vs.day = loc.d;
-    if (!vs.sub) vs.sub = "now";
+    if (!vs.sub || vs.sub === "prog") vs.sub = "now";
 
     // 条件・レシピLv・備蓄の全体比較(変更漏れをなくす)
     const condKey = c => {
@@ -294,33 +371,19 @@
 
     const dayBlocks = [0, 1, 2].map(b => blockCardHtml(r, 3 * vs.day + b, 3 * vs.day + b === loc.block)).join("");
 
-    const activePokes = r.pokes.filter(p => p.hours > 0).sort((a, b) => b.hours - a.hours);
-    const workBars = `<div class="panel">
-      <h2 style="margin-bottom:4px;">今週の出番（168時間中）</h2>
-      <p class="note" style="margin-top:0;">編成に入っている合計時間と平均げんき</p>
-      <div class="work-list">${activePokes.map(p => {
-        const w = Math.min(100, Math.round(p.hours / 168 * 100));
-        return `<div class="work-item"><div class="work-top"><b>${esc(p.label)}</b><span class="note">${p.hours.toFixed(0)}時間 · げんき平均 ${p.genkiAvg.toFixed(0)}</span></div><div class="work-bar"><i style="width:${w}%"></i></div></div>`;
-      }).join("")}</div>
-    </div>`;
-
     const subTabs = `<div class="res-subtabs" role="tablist">
       <button type="button" class="rsub-btn${vs.sub === "now" ? " active" : ""}" data-rsub="now" role="tab">今やること</button>
       <button type="button" class="rsub-btn${vs.sub === "sched" ? " active" : ""}" data-rsub="sched" role="tab">1週間</button>
-      <button type="button" class="rsub-btn${vs.sub === "prog" ? " active" : ""}" data-rsub="prog" role="tab">進捗</button>
     </div>`;
 
-    const actualEl = !view ? $("actualHost") : null;
-    if (actualEl) actualEl.classList.toggle("hidden", vs.sub !== "prog");
+    const warnHtml = r.warnings.length ? `<details class="fold"><summary>注意(${r.warnings.length})</summary><div class="inner">${r.warnings.map(w => `<p class="note">・${esc(w)}</p>`).join("")}</div></details>` : "";
 
     let bodyHtml = "";
     if (vs.sub === "now") {
       // 立て直し結果(view あり)では上の「予定と見比べる」カードに合計と内訳バーを統合しているため heroSummary を重複表示しない
-      bodyHtml = `${view ? "" : heroSummary}${nowCard(r, loc)}${trainSwapCard(r)}`;
-    } else if (vs.sub === "sched") {
-      bodyHtml = `${dayBar}<div class="sched-list">${dayBlocks}</div>${ganttHtml(r)}`;
+      bodyHtml = `${view ? "" : heroSummary}${nowCard(r, loc)}${trainSwapCard(r)}${warnHtml}`;
     } else {
-      bodyHtml = `${workBars}${r.warnings.length ? `<details class="fold"><summary>注意(${r.warnings.length})</summary><div class="inner">${r.warnings.map(w => `<p class="note">・${esc(w)}</p>`).join("")}</div></details>` : ""}`;
+      bodyHtml = `${dayBar}<div class="sched-list">${dayBlocks}</div>${ganttHtml(r)}${weeklyRecipesCard(r)}`;
     }
 
     host.innerHTML = `${stale}${subTabs}${bodyHtml}<p class="note">計算日時 ${new Date(r.at).toLocaleString("ja-JP")} ・ 計算の版 ${esc(r.engine)}</p>${old}`;
@@ -329,6 +392,12 @@
     host.querySelectorAll("[data-step-blk]").forEach(b => b.addEventListener("click", () => { vs.manual = Number(b.dataset.stepBlk); again(); }));
     host.querySelectorAll("[data-rsub]").forEach(b => b.addEventListener("click", () => { vs.sub = b.dataset.rsub; again(); }));
     host.querySelectorAll("[data-pick-day]").forEach(b => b.addEventListener("click", () => { vs.day = Number(b.dataset.pickDay); again(); }));
+    host.querySelectorAll("[data-open-work]").forEach(el => {
+      el.addEventListener("click", ev => {
+        ev.stopPropagation();
+        openWorkDialog(r, Number(el.dataset.openWork));
+      });
+    });
   }
 
   function syncRunPanelVisibility() {

@@ -81,4 +81,26 @@
   PKO.weeksOf = function (records, x) {
     return [...new Set(records.map(r => PKO.dayOfRecord(r.at, x).week))].sort().reverse();
   };
+
+  // 立て直し後の予測:立て直し開始より前は週はじめの予定(planRes)、開始以降は立て直し結果(rbRes)をつなぐ
+  PKO.combinedPrediction = function (planRes, rbRes, cond) {
+    if (!rbRes || !rbRes.rebuild || !rbRes.dayTot) return planRes || null;
+    const rb = rbRes.rebuild;
+    const d0 = Math.floor(rb.startBlock / 3), b0 = rb.startBlock % 3;
+    const startH = PKO.timingOf ? PKO.timingOf(cond, d0).blockStart[b0] : (PKO.BLOCK_START[b0] || 0);
+    const dayE = new Array(7).fill(0), dayTot = new Array(7).fill(0), meals = new Array(21);
+    const pDayE = d => planRes && planRes.dayE ? planRes.dayE[d] : (planRes && planRes.dayTot ? planRes.dayTot[d] - [0, 1, 2].reduce((a, k) => a + ((planRes.meals && planRes.meals[3 * d + k]) ? planRes.meals[3 * d + k].energy : 0), 0) : 0);
+    const rDayE = d => rbRes.dayE ? rbRes.dayE[d] : rbRes.dayTot[d] - [0, 1, 2].reduce((a, k) => a + ((rbRes.meals && rbRes.meals[3 * d + k]) ? rbRes.meals[3 * d + k].energy : 0), 0);
+    for (let m = 0; m < 21; m++) {
+      const src = m < rb.startMeal ? planRes : rbRes;
+      meals[m] = src && src.meals && src.meals[m] ? src.meals[m] : { energy: 0 };
+    }
+    for (let d = 0; d < 7; d++) {
+      if (d < d0) dayE[d] = pDayE(d);
+      else if (d === d0) dayE[d] = pDayE(d) * Math.max(0, Math.min(1, startH / 24)) + rDayE(d);
+      else dayE[d] = rDayE(d);
+      dayTot[d] = dayE[d] + meals[3 * d].energy + meals[3 * d + 1].energy + meals[3 * d + 2].energy;
+    }
+    return { dayTot, dayE, meals };
+  };
 })(typeof globalThis !== "undefined" ? globalThis : this);

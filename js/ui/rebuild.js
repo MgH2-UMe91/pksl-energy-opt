@@ -175,6 +175,7 @@
         save();
         stockOpen = false;
         view.manual = null; renderForm(); renderResult();
+        PKO.emit("rebuild");
         setMsg(`計算しました(${((Date.now() - t0) / 1000).toFixed(0)}秒)`, "ok");
       },
       onError: (m, stack) => { finish(); setMsg("計算できませんでした:" + m, "ng"); if (stack) console.warn(stack); }

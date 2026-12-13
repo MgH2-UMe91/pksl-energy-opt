@@ -44,6 +44,7 @@
     <nav class="tabs" id="tabs" aria-label="メインメニュー">
       <button type="button" data-tab="result"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18l5-5 4 3 7-8"/><path d="M16 8h4v4"/></svg><span>今週</span></button>
       <button type="button" data-tab="rebuild"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4h-4"/></svg><span>立て直し</span></button>
+      <button type="button" data-tab="actual"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19V9"/><path d="M12 19V5"/><path d="M19 19v-7"/></svg><span>実績</span></button>
       <button type="button" data-tab="cond"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>条件</span></button>
       <button type="button" data-tab="box"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg><span>BOX</span></button>
     </nav>
@@ -66,13 +67,17 @@
       <div class="hidden" id="runPills" aria-hidden="true"></div>
     </div>
     <div id="resultHost"></div>
-    <div id="actualHost"></div>
   </section>
 
   <!-- 立て直し(T-014):今の在庫から、その日から日曜までを計算し直す。結果のタブ(週はじめの予定)は残す -->
   <section class="tab hidden" id="tab_rebuild">
     <div id="rebuildHost"></div>
     <div id="rebuildResultHost"></div>
+  </section>
+
+  <!-- 実績(ホーム画面の総エナジー記録・予測との比較) -->
+  <section class="tab hidden" id="tab_actual">
+    <div id="actualHost"></div>
   </section>
 
   <!-- BOX -->
@@ -115,6 +120,7 @@
 <nav class="mob-tabs" id="mobTabs" aria-label="メインメニュー(モバイル)">
   <button type="button" data-tab="result"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18l5-5 4 3 7-8"/><path d="M16 8h4v4"/></svg><span>今週</span></button>
   <button type="button" data-tab="rebuild"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v4h-4"/></svg><span>立て直し</span></button>
+  <button type="button" data-tab="actual"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19V9"/><path d="M12 19V5"/><path d="M19 19v-7"/></svg><span>実績</span></button>
   <button type="button" data-tab="cond"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg><span>条件</span></button>
   <button type="button" data-tab="box"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg><span>BOX</span></button>
 </nav>

@@ -454,14 +454,32 @@ function buildResult(search, C, Cid, set, R, warnings, cond, msg) {
   const dayTot = [0, 1, 2, 3, 4, 5, 6].map(d => sim.dayE[d] + dish.mealE[3 * d] + dish.mealE[3 * d + 1] + dish.mealE[3 * d + 2]);
   const cc = PKO.ccExpect(sim.acc, ENERGY.greatSuccess, ENERGY.cookingChance.capPercent);
 
-  // 料理(21食)
+  // 料理(21食):各食事のレシピ必須食材と、なべ余り枠の「すきま食材」アシストも添える
   const P = dish.P || new Array(21).fill(-1);
-  const meals = P.map((j, m) => ({
-    m, recipe: j >= 0 ? dish.R[j].jp : null, label: j >= 0 ? dish.R[j].label : null, genre: j >= 0 ? dish.R[j].genre : null,
-    energy: dish.mealE ? dish.mealE[m] : 0, baseEnergy: j >= 0 ? dish.Edish[j] : 0,
-    mu: dish.gs.mu[m], p: dish.gs.p[m], cap: dish.caps[m],
-    ccAdd: sim.acc[m], ccStack: cc.stack[m], ccAfter: cc.after[m]
-  }));
+  let mealEx = null;
+  try {
+    const det = tlEval(P, buildTimeline(sim, dish.gs, dish.caps, set, R), true);
+    if (det && det.ex) mealEx = det.ex;
+  } catch (e) { /* 取得できなければ省略 */ }
+  const meals = P.map((j, m) => {
+    const need = j >= 0 ? ING_NAMES.map((name, k) => [name, dish.R[j].need[k]]).filter(x => x[1] > 0) : [];
+    const needCount = j >= 0 ? dish.R[j].count : 0;
+    const extra = [];
+    if (mealEx && j >= 0) {
+      for (let k = 0; k < KN; k++) {
+        const v = mealEx[m * KN + k];
+        if (v >= 0.5) extra.push([ING_NAMES[k], Math.round(v)]);
+      }
+      extra.sort((a, b) => b[1] - a[1]);
+    }
+    return {
+      m, recipe: j >= 0 ? dish.R[j].jp : null, label: j >= 0 ? dish.R[j].label : null, genre: j >= 0 ? dish.R[j].genre : null,
+      energy: dish.mealE ? dish.mealE[m] : 0, baseEnergy: j >= 0 ? dish.Edish[j] : 0,
+      mu: dish.gs.mu[m], p: dish.gs.p[m], cap: dish.caps[m],
+      need, needCount, extra,
+      ccAdd: sim.acc[m], ccStack: cc.stack[m], ccAfter: cc.after[m]
+    };
+  });
   const planned = P.filter(j => j >= 0).length;
   const toCook = 21 - (set.rebuild ? set.rebuild.startMeal : 0);   // 立て直しでは、過ぎたごはんは数えない(T-014)
   if (set.rebuild) { if (planned < toCook - 0.5) warnings.push(`集まる食材と今の在庫では、残り${toCook}食のうち${planned}食分しか作れません。食材を集める編成・なべ容量を見直してください`); }
