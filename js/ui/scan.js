@@ -302,6 +302,17 @@
     return "";
   }
 
+  function shareDateRange(week, last) {
+    if (!week) return "";
+    if (!last) return `${week}〜`;
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(week);
+    if (!m) return `${week}〜`;
+    const end = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + last.d);
+    const em = String(end.getMonth() + 1).padStart(2, "0");
+    const ed = String(end.getDate()).padStart(2, "0");
+    return last.d === 0 ? `${week}` : `${week}〜${em}-${ed}`;
+  }
+
   function buildShareText(ctx) {
     const c = S().cond || PKO.defaultCond();
     const field = (PKO.MODES.find(m => m[0] === c.mode) || [, "ワカクサ本島"])[1];
@@ -310,7 +321,7 @@
     const rbt = randomBerryText(c);
     const actDays = ctx.w.days.filter(x => x.cum != null);
     const last = actDays[actDays.length - 1];
-    const lines = [`🌙 ${field}（${genre}・${camp}${rbt ? " / " + rbt : ""}） ${ctx.week}〜`];
+    const lines = [`🌙 ${field}（${genre}・${camp}${rbt ? " / " + rbt : ""}） ${shareDateRange(ctx.week, last)}`];
     if (last) {
       let diffStr = "";
       if (last.pred != null) {
@@ -398,10 +409,12 @@
     g.fillStyle = c.camp ? "#fcd34d" : "#cbd5e1";
     g.fillText(camp, campX + 10, 64);
 
+    const actDays = ctx.w.days.filter(x => x.cum != null);
+    const last = actDays[actDays.length - 1];
     g.fillStyle = "#94a3b8";
     g.font = `600 17px ${font}`;
     const rbt = randomBerryText(c);
-    const subParts = [`${ctx.week}〜`, rbt].filter(Boolean);
+    const subParts = [shareDateRange(ctx.week, last), rbt].filter(Boolean);
     g.fillText(subParts.join("   "), rx + 2, 100);
 
     const gap = 18;
@@ -417,8 +430,6 @@
     g.lineWidth = 2;
     g.stroke();
 
-    const actDays = ctx.w.days.filter(x => x.cum != null);
-    const last = actDays[actDays.length - 1];
     g.fillStyle = "#94a3b8";
     g.font = `700 17px ${font}`;
     g.fillText(last ? `実績累計（${PKO.DAY_NAMES[last.d]}曜まで）` : "週間予測エナジー", rx + 20, cardY + 38);
