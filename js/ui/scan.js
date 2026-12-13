@@ -205,6 +205,8 @@
   const nowHM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
   const records = () => { const a = PKO.load("actual", []); return Array.isArray(a) ? a : []; };
   const saveRecords = a => { a.sort((x, y) => String(x.at).localeCompare(String(y.at))); PKO.save("actual", a); };
+  const parseNum = s => { const d = String(s ?? "").replace(/[^\d]/g, ""); return d === "" ? NaN : Number(d); };
+  const fmtInput = v => { const n = parseNum(v); return Number.isFinite(n) ? n.toLocaleString("ja-JP") : ""; };
   const shortNum = v => {
     if (v <= 0) return "0";
     if (v >= 1000000) { const m = v / 1000000; return (Math.abs(m - Math.round(m)) < 0.05 ? Math.round(m) : m.toFixed(1)) + "M"; }
@@ -678,12 +680,12 @@
       ${justRecorded ? `<div class="act-post-cta"><span>✨ 記録しました！このまま朝のXポストを作りますか？</span><button type="button" class="btn primary small btn-x" id="btnAfterRecShare">${X_SVG}<span>Xでシェア</span></button></div>` : ""}
       ${homes.map((x, i) => `<div class="scan-home ${x.total == null || !x.time || x.unsure ? "low" : ""}">${crop(x.crop)}${x.error ? `<p class="msg ng">${esc(x.error)}</p>` : ""}
         <div class="grid2"><label class="field"><span>日付</span><input type="date" data-home="date" data-i="${i}" value="${esc(x.date)}"></label><label class="field"><span>時刻${x.time ? (x.timeFrom ? `(${esc(x.timeFrom)}から)` : "") : " ⚠"}</span><input type="time" data-home="time" data-i="${i}" value="${esc(x.time || "")}"></label></div>
-        <label class="field"><span>総エナジー${x.total == null || x.unsure ? " ⚠" : ""}</span><input type="number" data-home="total" data-i="${i}" value="${x.total ?? ""}" inputmode="numeric"></label>
+        <label class="field"><span>総エナジー${x.total == null || x.unsure ? " ⚠" : ""}</span><input type="text" data-home="total" data-comma="1" data-i="${i}" value="${x.total != null ? esc(fmtInput(x.total)) : ""}" inputmode="numeric"></label>
         <div class="btnrow"><button type="button" class="btn primary small btn-x" data-homeaddpost="${i}">${X_SVG}<span>記録してXでシェア</span></button><button type="button" class="btn small" data-homeadd="${i}">記録のみ</button><button type="button" class="btn small" data-homedrop="${i}">消す</button></div></div>`).join("")}
       <div class="act-quick">
         <div class="grid2"><label class="field"><span>日付</span><input type="date" id="manDate" value="${today()}"></label><label class="field"><span>時刻</span><input type="time" id="manTime" value="${nowHM()}"></label></div>
         <div class="act-quick-row">
-          <input type="number" id="manTotal" placeholder="ホーム画面の総エナジー" inputmode="numeric">
+          <input type="text" id="manTotal" data-comma="1" placeholder="ホーム画面の総エナジー" inputmode="numeric">
           <button type="button" class="btn primary" id="manAdd">記録する</button>
         </div>
       </div>
@@ -713,7 +715,7 @@
           const [edDate, edTime] = String(r.at || "").split("T");
           return `<div class="rec-edit-box">
             <div class="grid2"><label class="field"><span>日付</span><input type="date" id="edRecDate" value="${esc(edDate || today())}"></label><label class="field"><span>時刻</span><input type="time" id="edRecTime" value="${esc((edTime || "").slice(0, 5) || nowHM())}"></label></div>
-            <div class="act-quick-row"><input type="number" id="edRecTotal" value="${esc(r.total)}" inputmode="numeric"><button type="button" class="btn primary small" data-recsave="${esc(r.id)}">保存</button><button type="button" class="btn small" id="edRecCancel">やめる</button></div>
+            <div class="act-quick-row"><input type="text" id="edRecTotal" data-comma="1" value="${esc(fmtInput(r.total))}" inputmode="numeric"><button type="button" class="btn primary small" data-recsave="${esc(r.id)}">保存</button><button type="button" class="btn small" id="edRecCancel">やめる</button></div>
           </div>`;
         }
         return `<div class="kv"><span>${esc(String(r.at).replace("T", " "))}</span><b>${fmt(r.total)} <button type="button" class="btn small" data-recedit="${esc(r.id)}">編集</button> <button type="button" class="btn small danger" data-recdel="${esc(r.id)}">削除</button></b></div>`;
@@ -734,6 +736,28 @@
     actualHtml();
     const sDlg = $("shareImgDlg");
     if (sDlg) sDlg.addEventListener("click", ev => { if (ev.target === sDlg) sDlg.close(); });
+    host.addEventListener("input", ev => {
+      const t = ev.target;
+      if (!t || !t.dataset || !t.dataset.comma) return;
+      const pos = t.selectionStart || 0;
+      const digitsBefore = t.value.slice(0, pos).replace(/[^\d]/g, "").length;
+      const formatted = fmtInput(t.value);
+      if (t.value !== formatted) {
+        t.value = formatted;
+        let seen = 0, nextPos = formatted.length;
+        for (let i = 0; i < formatted.length; i++) {
+          if (/\d/.test(formatted[i])) seen++;
+          if (seen >= digitsBefore) { nextPos = i + 1; break; }
+        }
+        if (digitsBefore === 0) nextPos = 0;
+        try { t.setSelectionRange(nextPos, nextPos); } catch (e) {}
+      }
+      if (t.dataset.home === "total") {
+        const x = homes[Number(t.dataset.i)];
+        const n = parseNum(t.value);
+        if (x) x.total = Number.isFinite(n) ? n : null;
+      }
+    });
     host.addEventListener("change", async ev => {
       const t = ev.target;
       if (t.id === "homeFile") {
@@ -745,10 +769,11 @@
         homes = res.map((r, idx) => { const fn = Screens.timeFromName(r.fileName); const f = fs[idx] || null; return { crop: r.crop || "", file: f, previewUrl: f ? URL.createObjectURL(f) : "", date: fn ? fn.date : today(), time: r.clock || (fn ? fn.time : ""), timeFrom: r.clock ? "" : fn ? "ファイル名" : "", total: r.total ?? null, unsure: r.total != null && r.totalSure === false, error: r.error || "" }; });
         justRecorded = false;
         actualHtml();
-        say($("homeMsg"), "読み取りました。確かめて「記録してXポスト」または「記録のみ」を押してください", true);
+        say($("homeMsg"), "読み取りました。確かめて「記録してXでシェア」または「記録のみ」を押してください", true);
       } else if (t.dataset.home) {
         const x = homes[Number(t.dataset.i)];
-        x[t.dataset.home] = t.dataset.home === "total" ? (t.value === "" ? null : Number(t.value)) : t.value;
+        if (t.dataset.home === "total") { const n = parseNum(t.value); x.total = Number.isFinite(n) ? n : null; }
+        else x[t.dataset.home] = t.value;
       } else if (t.id === "weekSel") { weekSel = t.value; actualHtml(); }
     });
     host.addEventListener("click", async ev => {
@@ -777,7 +802,7 @@
         if (openPost) openShareModal();
       } else if (t.dataset.homedrop !== undefined) { homes.splice(Number(t.dataset.homedrop), 1); actualHtml(); }
       else if (t.id === "manAdd") {
-        const err = addRecord($("manDate").value, $("manTime").value, Number($("manTotal").value));
+        const err = addRecord($("manDate").value, $("manTime").value, parseNum($("manTotal").value));
         if (err) { say($("homeMsg"), err, false); return; }
         justRecorded = true;
         actualHtml(); say($("homeMsg"), "記録しました", true);
@@ -788,7 +813,7 @@
         editRecId = null;
         actualHtml();
       } else if (t.dataset.recsave) {
-        const d = $("edRecDate").value, tm = $("edRecTime").value, tot = Number($("edRecTotal").value);
+        const d = $("edRecDate").value, tm = $("edRecTime").value, tot = parseNum($("edRecTotal").value);
         if (!d || !tm || !Number.isFinite(tot) || tot < 0) { say($("homeMsg"), "日付・時刻・総エナジーを正しく入れてください", false); return; }
         const a = records().map(r => r.id === t.dataset.recsave ? { id: r.id, at: `${d}T${tm}`, total: Math.round(tot) } : r);
         saveRecords(a);
