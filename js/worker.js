@@ -505,12 +505,13 @@ function buildResult(search, C, Cid, set, R, warnings, cond, msg) {
   const pokes = CA.map((c, i) => {
     // げんき100%(速度0.45倍)時の1時間あたり期待値(デデンネスワップ目安の算出用)
     const hph = 3600 / Math.max(1, (c.base0 || 3000) * (1 - Math.min(0.35, c.ownSpeed || 0)) * 0.45);
+    const berryPerHelp = (1 - (c.fr || 0)) * (c.bp || 0) * (c.perBerry || 0);
     const ingPerHelp = (c.ingList || []).reduce((a, [k, cnt]) => a + (ING_BASE[k] || 0) * cnt, 0) * (1 + (set.field || 0));
-    const skEPerTrig = (c.kind === "eCeil" || c.kind === "badDreams") ? (c.val || 0)
+    const skEPerTrig = (c.kind === "eCeil") ? (c.val || 0)
       : (c.kind === "eSR") ? (c.val || 0) * (1 + (set.field || 0))
       : (c.kind === "bb") ? ((c.bbOwn || 0) * (c.perBerry || 0) + (c.bbOther || 0) * (c.perBerry || 0) * 4) * (c.bbGreat || 1)
       : 0;
-    const perHourE = hph * ((1 - (c.fr || 0)) * (c.bp || 0) + (c.fr || 0) * ingPerHelp + (c.skillRate || 0) * skEPerTrig);
+    const perHourE = hph * (berryPerHelp + (c.fr || 0) * ingPerHelp + (c.skillRate || 0) * skEPerTrig);
     const ccPerTrig = c.kind === "cc" ? (c.val || 0) : ((c.kind === "assist" || c.kind === "advance") ? (c.great || 0) : 0);
     const ccPerHour = hph * (c.skillRate || 0) * ccPerTrig;
     return {

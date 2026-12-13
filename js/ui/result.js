@@ -62,7 +62,7 @@
     const ccPokes = team.map(i => r.pokes[i]).filter(p => p && isCc(p) && p.ccPerHour > 0);
     if (!ccPokes.length) return null;
     const ded = ccPokes.slice().sort((a, b) => b.ccPerHour - a.ccPerHour)[0];
-    const subs = r.pokes.filter(p => p && !p.trainee && !team.includes(p.i) && !isCc(p) && p.perHourE > 0);
+    const subs = r.pokes.filter(p => p && !p.trainee && !team.includes(p.i) && !isCc(p) && p.kind !== "badDreams" && p.perHourE > 0);
     if (!subs.length) return null;
     const bestSub = subs.slice().sort((a, b) => b.perHourE - a.perHourE)[0];
     const eDiff = bestSub.perHourE - (ded.perHourE || 0);

@@ -265,7 +265,7 @@
     const vals = [];
     for (const x of w.days) { if (x.predEnd != null) vals.push(x.predEnd); if (x.cum != null) vals.push(x.cum); }
     const { maxV, ticks } = niceTicks(Math.max(100000, ...vals) * 1.04);
-    const W = 360, H = 192, pl = 46, pr = 14, pt = 14, pb = 24;
+    const W = 360, H = 210, pl = 46, pr = 16, pt = 14, pb = 42;
     const cw = W - pl - pr, ch = H - pt - pb;
     const xOf = d => pl + (d / 6) * cw;
     const yOf = v => pt + ch - (Math.max(0, v) / maxV) * ch;
@@ -274,7 +274,13 @@
       return `<line x1="${pl}" y1="${y.toFixed(1)}" x2="${W - pr}" y2="${y.toFixed(1)}" stroke="var(--line)" stroke-dasharray="${idx === 0 ? "" : "3,3"}" stroke-width="1"/>
         <text x="${pl - 6}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="var(--dim)" font-size="12">${shortNum(v)}</text>`;
     }).join("");
-    const xLabels = PKO.DAY_NAMES.map((dn, d) => `<text x="${xOf(d).toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="${d === 5 ? "#3b82f6" : d === 6 ? "#ef4444" : "var(--dim)"}" font-size="12" font-weight="700">${dn}</text>`).join("");
+    const xLabels = PKO.DAY_NAMES.map((dn, d) => {
+      const xd = w.days[d];
+      const hasAct = xd && xd.cum != null;
+      const valTxt = hasAct ? shortNum(xd.cum) : (xd && xd.predEnd != null ? shortNum(xd.predEnd) : "");
+      return `<text x="${xOf(d).toFixed(1)}" y="${H - 22}" text-anchor="middle" fill="${d === 5 ? "#3b82f6" : d === 6 ? "#ef4444" : "var(--dim)"}" font-size="12" font-weight="700">${dn}</text>`
+        + (valTxt ? `<text x="${xOf(d).toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="${hasAct ? "var(--ok)" : "var(--dim)"}" fill-opacity="${hasAct ? "1" : "0.65"}" font-size="10.5" font-weight="${hasAct ? "800" : "600"}">${valTxt}</text>` : "");
+    }).join("");
     const predPts = w.days.filter(x => x.predEnd != null).map(x => `${xOf(x.d).toFixed(1)},${yOf(x.predEnd).toFixed(1)}`);
     const predLine = predPts.length >= 2 ? `<polyline fill="none" stroke="var(--accent)" stroke-opacity="0.55" stroke-width="2" stroke-dasharray="5,4" points="${predPts.join(" ")}"/>` : "";
     const predDots = w.days.filter(x => x.predEnd != null).map(x => `<circle cx="${xOf(x.d).toFixed(1)}" cy="${yOf(x.predEnd).toFixed(1)}" r="2.8" fill="var(--accent)" fill-opacity="0.65"/>`).join("");
@@ -530,7 +536,7 @@
     g.fillStyle = "#818cf8"; g.fillRect(cxCard + chW - 78, cardY + 26, 16, 5);
     g.fillStyle = "#cbd5e1"; g.fillText("予測", cxCard + chW - 57, cardY + 35);
 
-    const gx = cxCard + 64, gy = cardY + 70, gw = chW - 86, gh = 376;
+    const gx = cxCard + 64, gy = cardY + 66, gw = chW - 86, gh = 358;
     const vals = [];
     for (const x of ctx.w.days) { if (x.predEnd != null) vals.push(x.predEnd); if (x.cum != null) vals.push(x.cum); }
     const { maxV, ticks } = niceTicks(Math.max(100000, ...vals) * 1.04);
@@ -577,11 +583,19 @@
       g.strokeStyle = "#0f172a"; g.lineWidth = 2.5; g.stroke();
     });
 
-    // 曜日ラベル
+    // 曜日ラベル + 下に実績値(緑)/予測値(薄灰)
     PKO.DAY_NAMES.forEach((dn, d) => {
       g.fillStyle = d === 5 ? "#60a5fa" : d === 6 ? "#f87171" : "#cbd5e1";
       g.font = `700 17px ${font}`;
-      g.fillText(dn, cx(d) - 8, gy + gh + 28);
+      g.fillText(dn, cx(d) - 8, gy + gh + 26);
+      const xd = ctx.w.days[d];
+      const hasAct = xd && xd.cum != null;
+      const valTxt = hasAct ? shortNum(xd.cum) : (xd && xd.predEnd != null ? shortNum(xd.predEnd) : "");
+      if (valTxt) {
+        g.fillStyle = hasAct ? "#4ade80" : "rgba(148, 163, 184, 0.72)";
+        g.font = `${hasAct ? "800" : "600"} 13px ${font}`;
+        g.fillText(valTxt, cx(d) - g.measureText(valTxt).width / 2, gy + gh + 46);
+      }
     });
 
     // フッター
