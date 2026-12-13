@@ -1677,8 +1677,9 @@ dialog.edit-dlg #editForm { display: flex; flex-direction: column; max-height: c
 .act-share-row .btn { flex: 1; text-align: center; }
 .share-img-wrap { border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: #0f172a; }
 .share-img-preview { width: 100%; height: auto; display: block; }
-.share-img-acts { gap: 6px; flex-wrap: wrap; }
-.share-img-acts .btn { flex: 1 1 auto; text-align: center; }
+.share-img-acts { display: flex; flex-direction: column; gap: 8px; }
+.share-img-row1 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.share-img-row1 .btn, .share-img-main { width: 100%; text-align: center; }
 .btn-x { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
 .btn-x svg { flex: none; }
 .share-home-opt {

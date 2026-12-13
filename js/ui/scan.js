@@ -678,18 +678,18 @@
       </div>
       <div class="act-tip">💡 <b>翌朝の朝ごはん前</b>に記録するのがおすすめ！朝ごはん前の記録は自動で「前日1日分」として集計されます（日曜日は<b>日曜日の夜</b>に記録）。</div>
       <div class="msg" id="homeMsg"></div>
-      ${justRecorded ? `<div class="act-post-cta"><span>✨ 記録しました！このまま朝のポストを作りますか？</span><button type="button" class="btn primary small btn-x" id="btnAfterRecShare">${X_SVG}<span>シェア</span></button></div>` : ""}
+      ${justRecorded ? `<div class="act-post-cta"><span>✨ 記録しました！このまま朝のポストを作りますか？</span><button type="button" class="btn primary small btn-x" id="btnAfterRecShare">${X_SVG}<span>で共有</span></button></div>` : ""}
       ${homes.map((x, i) => `<div class="scan-home ${x.total == null || !x.time || x.unsure ? "low" : ""}">${crop(x.crop)}${x.error ? `<p class="msg ng">${esc(x.error)}</p>` : ""}
         <div class="grid2"><label class="field"><span>日付</span><input type="date" data-home="date" data-i="${i}" value="${esc(x.date)}"></label><label class="field"><span>時刻${x.time ? (x.timeFrom ? `(${esc(x.timeFrom)}から)` : "") : " ⚠"}</span><input type="time" data-home="time" data-i="${i}" value="${esc(x.time || "")}"></label></div>
         <label class="field"><span>総エナジー${x.total == null || x.unsure ? " ⚠" : ""}</span><input type="text" data-home="total" data-comma="1" data-i="${i}" value="${x.total != null ? esc(fmtInput(x.total)) : ""}" inputmode="numeric"></label>
-        <div class="btnrow"><button type="button" class="btn primary small btn-x" data-homeaddpost="${i}">${X_SVG}<span>記録してシェア</span></button><button type="button" class="btn small" data-homeadd="${i}">記録のみ</button><button type="button" class="btn small" data-homedrop="${i}">消す</button></div></div>`).join("")}
-      <div class="act-quick">
+        <div class="btnrow"><button type="button" class="btn primary small btn-x" data-homeaddpost="${i}">${X_SVG}<span>記録して共有</span></button><button type="button" class="btn small" data-homeadd="${i}">記録のみ</button><button type="button" class="btn small" data-homedrop="${i}">消す</button></div></div>`).join("")}
+      ${homes.length ? "" : `<div class="act-quick">
         <div class="grid2"><label class="field"><span>日付</span><input type="date" id="manDate" value="${today()}"></label><label class="field"><span>時刻</span><input type="time" id="manTime" value="${nowHM()}"></label></div>
         <div class="act-quick-row">
           <input type="text" id="manTotal" data-comma="1" placeholder="ホーム画面の総エナジー" inputmode="numeric">
           <button type="button" class="btn primary" id="manAdd">記録する</button>
         </div>
-      </div>
+      </div>`}
     </div>
     <div class="panel">
       <div class="rlvhead">
@@ -703,8 +703,7 @@
       ${result ? "" : '<p class="note">最適化の結果がないため、予測は出せません。</p>'}
       ${actualChartSvg(w)}
       <div class="btnrow act-share-row">
-        <button type="button" class="btn primary small btn-x" id="btnActShareImg">${X_SVG}<span>シェア</span></button>
-        <button type="button" class="btn small" id="btnActCopyTxt">📋 テキストをコピー</button>
+        <button type="button" class="btn primary btn-x" id="btnActShareImg">${X_SVG}<span>で共有 / PNG保存</span></button>
       </div>
       <div class="msg" id="actShareMsg"></div>
       <div class="tablewrap"><table class="ing act-table"><thead><tr><th>曜</th><th>実績</th><th>日分</th><th>予測</th><th>差</th><th>1日計予</th></tr></thead><tbody>

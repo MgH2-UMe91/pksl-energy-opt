@@ -238,11 +238,13 @@
   <div class="dlg-head"><h2 id="shareImgTitle">実績シェア画像</h2><form method="dialog"><button class="btn small">閉じる</button></form></div>
   <div id="shareImgWrap" class="share-img-wrap"></div>
   <div id="shareHomeOpt" class="share-home-opt hidden"></div>
-  <p class="note" style="margin:6px 0 10px;">iPhone は「シェア」からそのまま X や写真へ送れます（画像を長押しして保存も可能）。</p>
-  <div class="btnrow share-img-acts">
-    <button type="button" class="btn primary btn-x" id="btnShareNative"><svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg><span>シェア</span></button>
-    <button type="button" class="btn" id="btnShareDownload">PNG保存</button>
-    <button type="button" class="btn" id="btnShareCopyText">テキストコピー</button>
+  <p class="note" style="margin:6px 0 10px;">iPhone は「で共有」からそのまま X や写真へ送れます（画像を長押しして保存も可能）。</p>
+  <div class="share-img-acts">
+    <div class="share-img-row1">
+      <button type="button" class="btn" id="btnShareDownload">PNG保存</button>
+      <button type="button" class="btn" id="btnShareCopyText">テキストコピー</button>
+    </div>
+    <button type="button" class="btn primary btn-x share-img-main" id="btnShareNative"><svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg><span>で共有</span></button>
   </div>
   <div class="msg" id="shareImgMsg"></div>
 </dialog>
