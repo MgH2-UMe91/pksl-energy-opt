@@ -161,6 +161,7 @@
       accPot[rb.startMeal] += rb.pot || 0;
     } else acc[0] += set.carryCC || 0;                      // 月曜朝の大成功率アップの持ち越し
     let k = -1;
+    const tr = set.trace || null;   // 料理チャンスの交代の目安(T-027、js/worker.js の ccSwapOf)が、刻みごとの値を読むための口。計算は変えない
     const dayE = new Float64Array(7); let lastD = 0, lastE = 0;   // 曜日ごとのきのみ・スキルのエナジー
     for (const st of STEP_LIST) {
       k++;
@@ -244,6 +245,7 @@
           for (let z = 0; z < c.ingList.length; z++) supply[c.ingList[z][0]] += f * c.ingList[z][1];
           for (let z = 0; z < c.extraList.length; z++) supply[c.extraList[z][0]] += ingHelps * c.extraList[z][1];
         }
+        if (tr) tr.help(k, i, helps, ingHelps);
         if (c.kind) {
           let trig = ingHelps * c.skillRate;   // 睡眠中にタップなしで所持数が満タンになった後は、スキルも発動しない（食材シミュレーターと同じ扱い）
           if (!sleepTap && st.sleep) {
@@ -258,6 +260,7 @@
               trig = Math.min(trig, room); nightTrig[i] += trig;
             }
           }
+          if (tr) tr.skill(k, i, trig);
           if (c.kind === "copy") {
             // バリヤード・メタモン：チームの他のポケモンからランダムに1体のスキルをコピー（期待値）。
             // 効果はコピー役自身のスキルレベルで計算。計算に含まれないスキルやコピー系の仲間は効果なし
@@ -278,6 +281,7 @@
       for (let q = 0; q < T.length; q++) {
         const i = T[q], x = extraH[i];
         if (x <= 0) continue;
+        if (tr) tr.extra(k, i, x);
         const c = C[i];
         if (track) snap.set(supply);
         berryE += x * (1 - c.fr) * c.bp * c.perBerry;
@@ -296,6 +300,7 @@
       if (morning && sleepT) for (let q = 0; q < T.length; q++) mealE[T[q]] = Math.max(0, e[T[q]] - relStep[T[q]]);
       // ★G 朝ごはんのあとに、場にいなかった子の分が残っていれば出す(育成チームで同期しない夜の分)
       if (pendN && st.cookK === 0) { for (let i = 0; i < n; i++) if (pend[i] > 0) { e[i] = Math.min(150, e[i] + pend[i]); pend[i] = 0; } pendN = false; }   // ★D 朝ごはんの刻みのあとの げんき(ためたスキルの分を除く。表示用)
+      if (tr) tr.step(k, st, acc, st.bs + tInBlock);
       tInBlock += st.dt;
       // 最後の食事（日曜の夜）のあとに集めた食材は、料理に使えないので数えない
       if (st.meal < 0) { for (let k = 0; k < KN; k++) supply[k] = stepSnap[k]; }

@@ -53,53 +53,27 @@
     return d < 6 ? 3 * (d + 1) : null;
   }
 
-  // デデンネスワップ目安の自動計算:
-  // 今のチームにいる料理チャンス役と、控えのエナジー役(最大 perHourE)を比較し、
-  // 残り食事 m..20 の大成功・リセット・+70%上限・日曜3倍を考慮した後ろ向きDPで「何%積んだら交代すべきか」を算出
+  // デデンネスワップの目安(T-027。2026-12-14 本人「案1で直す」):最適化のときに、デデスワップと同じ式で探した平日・日曜の cap(r.ccSwap。js/worker.js の ccSwapOf)を、
+  // ごはん m の判定に直す。夜ごはんは翌日の基本と cap で比べる(日曜の夜ごはんは、月曜 4:00 に積み上げが 0 に戻るので積み上げによらない)。
+  // 返り値:{ ded, sub, cap(大成功の率 %。null は交代しない), thresh(積み上げ %), keepMax, reset } か、前の版の結果なら { old: true }、出さないなら null
   function calcDedenneSwap(r, blk, m) {
-    if (!r || !r.sched || !r.sched[blk] || !r.pokes || !r.meals || m == null) return null;
-    const team = r.sched[blk];
-    const ccPokes = team.map(i => r.pokes[i]).filter(p => p && isCc(p) && p.ccPerHour > 0);
-    if (!ccPokes.length) return null;
-    const ded = ccPokes.slice().sort((a, b) => b.ccPerHour - a.ccPerHour)[0];
-    const subs = r.pokes.filter(p => p && !p.trainee && !team.includes(p.i) && !isCc(p) && p.kind !== "badDreams" && p.perHourE > 0);
-    if (!subs.length) return null;
-    const bestSub = subs.slice().sort((a, b) => b.perHourE - a.perHourE)[0];
-    const eDiff = bestSub.perHourE - (ded.perHourE || 0);
-    if (eDiff <= 0) return { ded, sub: bestSub, thresh: 70, keepMax: true };
-
-    const condRef = r.condSnapshot || S().cond;
-    const baseW = PKO.ccBaseOf ? PKO.ccBaseOf(condRef) : 0.1;
-    const sunAdd = (typeof ENERGY !== "undefined" && ENERGY && ENERGY.greatSuccess) ? (ENERGY.greatSuccess.sundayRate - ENERGY.greatSuccess.baseRate) : 0.2;
-    // 積み上げ s = 0..70 (1%刻み) で、食事 m..20 の期待料理エナジー V[s] を後ろ向きDP
-    let V = new Float64Array(71);
-    for (let k = 20; k >= m; k--) {
-      const xm = r.meals[k];
-      const baseDish = xm && xm.recipe && xm.mu > 0 ? (xm.energy / xm.mu) : 0;
-      const isSun = Math.floor(k / 3) === 6;
-      const p0 = isSun ? Math.min(1, baseW + sunAdd) : baseW;
-      const extraMul = isSun ? 2.0 : 1.0;   // 大成功時の追加倍率(平日+1.0倍, 日曜+2.0倍)
-      const nextV = new Float64Array(71);
-      for (let s = 0; s <= 70; s++) {
-        const p = Math.min(1, p0 + s / 100);
-        const mealE = baseDish * (1 + extraMul * p);
-        nextV[s] = mealE + p * V[0] + (1 - p) * V[s];
-      }
-      V = nextV;
+    if (!r || !r.sched || !r.sched[blk] || !r.pokes || m == null) return null;
+    const cs = r.ccSwap;
+    if (!cs || !Array.isArray(cs.byBlock) || !Array.isArray(cs.pairs)) {
+      return r.sched[blk].some(i => r.pokes[i] && isCc(r.pokes[i])) ? { old: true } : null;
     }
-    // 各積み上げ s(5%刻み)で「あと1時間デデンネを置く増分」vs「控えエナジー役との差 eDiff」を比較
-    const step = ded.ccPerHour * 100;   // 1時間あたりの積み上げ(%)
-    let thresh = null;
-    for (let s = 0; s <= 70; s += 5) {
-      const s2 = Math.min(70, s + step);
-      const lo = Math.floor(s2), hi = Math.min(70, lo + 1), f = s2 - lo;
-      const vAfter = V[lo] * (1 - f) + V[hi] * f;
-      const ccGainPerHour = vAfter - V[s];
-      if (ccGainPerHour <= eDiff) { thresh = s; break; }
-    }
-    if (thresh === null) return { ded, sub: bestSub, thresh: 70, keepMax: true };
-    return { ded, sub: bestSub, thresh, keepMax: false };
+    const pi = cs.byBlock[blk], P = pi != null && pi >= 0 ? cs.pairs[pi] : null;
+    const ded = P && r.pokes[P.ded], sub = P && r.pokes[P.sub];
+    if (!ded || !sub) return null;
+    const jd = m % 3 === 2 ? Math.floor(m / 3) + 1 : Math.floor(m / 3), reset = jd === 7;
+    const cap = jd === 6 ? P.sundayCap : P.weekdayCap, base = jd === 6 ? cs.base[1] : cs.base[0];
+    if (cap === null || cap === undefined) return { ded, sub, cap: null, thresh: null, keepMax: true, reset };
+    if (reset) return base >= cap ? { ded, sub, cap, thresh: 0, keepMax: false, reset } : { ded, sub, cap, thresh: null, keepMax: true, reset };
+    const thresh = Math.max(0, Math.round((cap - base) * 10) / 10);
+    if (thresh > cs.stackMax) return { ded, sub, cap, thresh: null, keepMax: true, reset };
+    return { ded, sub, cap, thresh, keepMax: false, reset };
   }
+  PKO.calcDedenneSwap = calcDedenneSwap;   // テスト用
 
   /* ---------- 表示 ---------- */
   function mealLine(r, m, withCc, blk) {
@@ -138,17 +112,19 @@
       const stackPct = Math.min(100 - basePct, Math.round(x.ccStack * 1000) / 10);
       const swap = blk != null ? calcDedenneSwap(r, blk, m) : null;
       const curStackPct = x.ccStack * 100;
-      const tgt = swap && !swap.keepMax ? swap.thresh : null;
+      const tgt = swap && !swap.old && !swap.keepMax ? swap.thresh : null;
       const hit = tgt !== null && curStackPct >= tgt - 0.05;
       const tgtPct = tgt === null ? null : Math.min(100, basePct + tgt);
       let swapHtml = "";
       if (swap) {
-        if (swap.keepMax) {
-          swapHtml = `<div class="cc-swap"><span>🔄 <b>${esc(swap.ded.label)}</b> は +70%上限まで維持が有利</span><small>比較: ${esc(swap.sub.label)}</small></div>`;
+        if (swap.old) {
+          swapHtml = `<div class="cc-swap"><span>🔄 交代の目安は、「最適化する」を押し直すと出ます</span></div>`;
+        } else if (swap.keepMax) {
+          swapHtml = `<div class="cc-swap"><span>🔄 <b>${esc(swap.ded.label)}</b> は交代しないのが有利</span><small>${swap.reset ? "月曜の朝に積み上げが0に戻ります" : `比較: ${esc(swap.sub.label)}`}</small></div>`;
         } else if (swap.thresh === 0) {
           swapHtml = `<div class="cc-swap is-hit"><span>🔄 <b>${esc(swap.sub.label)}</b> へ交代が有利</span><small>今の料理規模ではエナジー役が上回ります</small></div>`;
         } else {
-          swapHtml = `<div class="cc-swap${hit ? " is-hit" : ""}"><span>🔄 <b>+${swap.thresh}%</b> 積んだら <b>${esc(swap.sub.label)}</b> に交代</span><small>${hit ? "目安到達！" : `あと ${(swap.thresh - curStackPct).toFixed(1)}%`}</small></div>`;
+          swapHtml = `<div class="cc-swap${hit ? " is-hit" : ""}"><span>🔄 <b>+${swap.thresh}%</b> 積んだら(大成功 ${swap.cap}%) <b>${esc(swap.sub.label)}</b> に交代</span><small>${hit ? "目安到達！" : `あと ${(swap.thresh - curStackPct).toFixed(1)}%`}</small></div>`;
         }
       }
       cc = `<div class="cc-box${hit ? " cc-hit" : ""}">

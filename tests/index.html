@@ -30,6 +30,7 @@
 <script src="../js/nito-db.js"></script>
 <script src="../js/nito-prep.js"></script>
 <script src="../js/team-rule.js"></script>
+<script src="../js/cc-swap.js"></script>
 <script src="../js/runner.js"></script>
 <script src="../js/ui/recipes.js"></script>
 <script src="../js/ui/result.js"></script>
@@ -228,6 +229,89 @@ async function testCc() {
   const one = new Float64Array(21); one[4] = 0.2;
   const c = PKO.ccExpect(one, ENERGY.greatSuccess, ENERGY.cookingChance.capPercent);
   check("1食に+20% → その食事の積み上げ期待値が20%", Math.abs(c.stack[4] - 0.2) < 1e-12 && c.stack[3] === 0);
+}
+
+// 4b. 料理チャンスの交代の目安(T-027、js/cc-swap.js の PKO.ccSwapSearch)。答えは、デデスワップ(pokesleep-adfree の adfree/dedenne/engine の searchAll)で
+// 同じ条件を計算した値(2026-12-14)。条件:月曜 4:00 から1時間ごと168刻み、起床7時・ごはん8・13・19時、料理チャンスS +10%/回、
+// A のスキルは起きている間に均等、寝ている間(23〜7時)のスキルはストック1回まで(1 − e^−λ)を起きたときに足す、平日10%・日曜30%、倍率 平日2・日曜3、上限+70%
+const CC_SWAP_CASES = [
+  { name: "1 寝ている間なし", sleep: false, eA: 1355, eB: 3590, skills: 4.5, tc: 10, dish: 74807, wc: 30, sc: null, total: 3070380.8624696713, never: 3024326.6394865313 },
+  { name: "2 寝ている間あり", sleep: true, eA: 1355, eB: 3590, skills: 4.5, tc: 10, dish: 74807, wc: 40, sc: null, total: 3155204.579392821, never: 3116830.863945498 },
+  { name: "3 料理16.4万(日曜に交代あり)", sleep: true, eA: 1355, eB: 3590, skills: 4.5, tc: 10, dish: 164219, wc: 60, sc: 90, total: 6576050.530835475, never: 6570095.044130439 },
+  { name: "4 きのみ役が強い", sleep: true, eA: 1355, eB: 5355, skills: 4.5, tc: 10, dish: 74807, wc: 20, sc: null, total: 3288926.6966827875, never: 3116830.863945498 },
+  { name: "5 +70%の上限に届く・持ち越し20%", sleep: true, eA: 1355, eB: 2000, skills: 10, tc: 10, dish: 164219, init: 20, wc: 70, sc: 90, total: 7420709.936670665, never: 7414559.24738673 }
+];
+function ccSwapCaseSteps(c, half) {
+  const steps = [], sk = c.skills / (c.sleep ? 16 : 24);
+  for (let h = 0; h < 168; h++) {
+    const clock = (4 + h) % 24, day = Math.floor(h / 24);
+    const sleep = c.sleep && (clock >= 23 || clock < 7);
+    const k = clock === 8 ? 0 : clock === 13 ? 1 : clock === 19 ? 2 : -1;
+    const incA = sleep ? (c.sleep && clock === 6 ? (1 - Math.exp(-sk * 8)) * c.tc : 0) : sk * c.tc;   // 寝ている間のストックは、最後の寝ている刻みに置く(起きたときに足す)
+    const st = { day, sleep, eA: c.eA, eB: c.eB, incA, incB: 0, meal: k >= 0 ? 3 * day + k : -1, pre: 0 };
+    if (!half) { steps.push(st); continue; }
+    // 30分の刻みに割る(ごはんは、前の刻みの真ん中に置く:pre = 1。Worker の刻みと同じ形)
+    const a = Object.assign({}, st, { eA: st.eA / 2, eB: st.eB / 2, incA: st.incA / 2, meal: -1 }), b = Object.assign({}, a);
+    if (st.meal >= 0) { const p = steps[steps.length - 1]; p.meal = st.meal; p.pre = 1; }
+    if (st.meal >= 0 && !steps.length) a.meal = st.meal;
+    steps.push(a, b);
+  }
+  return steps;
+}
+async function testCcSwap() {
+  section("4b. 料理チャンスの交代の目安(T-027):デデスワップと同じ cap・同じ週合計になるか(日曜・+70%上限・寝ている間を含む)");
+  const dishOf = c => Array.from({ length: 21 }, (_, m) => Math.floor(m / 3) === 6 ? c.dish * 2 : c.dish);
+  const cap = v => v === null ? "交代しない" : v + "%";
+  for (const c of CC_SWAP_CASES) {
+    const inp = { steps: ccSwapCaseSteps(c), dish: dishOf(c), base: [10, 30], mult: [2, 3], stackMax: 70, initialStack: c.init || 0 };
+    const r = PKO.ccSwapSearch(inp);
+    const d = Math.abs(r.total / c.total - 1), dn = Math.abs(r.neverTotal / c.never - 1);
+    check(`${c.name}:平日 ${cap(r.weekdayCap)}・日曜 ${cap(r.sundayCap)}(デデスワップ 平日 ${cap(c.wc)}・日曜 ${cap(c.sc)})、週合計の差 ${d.toExponential(1)}`,
+      r.weekdayCap === c.wc && r.sundayCap === c.sc && d < 1e-9 && dn < 1e-9, JSON.stringify({ r: [r.weekdayCap, r.sundayCap, r.total, r.neverTotal] }));
+  }
+  // 刻みを30分に割っても(ごはんを刻みの途中に置いても)、同じ cap・ほぼ同じ週合計
+  for (const c of [CC_SWAP_CASES[1], CC_SWAP_CASES[4]]) {
+    const a = PKO.ccSwapSearch({ steps: ccSwapCaseSteps(c), dish: dishOf(c), base: [10, 30], mult: [2, 3], stackMax: 70, initialStack: c.init || 0 });
+    const b = PKO.ccSwapSearch({ steps: ccSwapCaseSteps(c, true), dish: dishOf(c), base: [10, 30], mult: [2, 3], stackMax: 70, initialStack: c.init || 0 });
+    const d = Math.abs(b.total / a.total - 1);
+    check(`${c.name}:30分の刻みでも同じ cap(${cap(b.weekdayCap)}・${cap(b.sundayCap)})、週合計の差 ${d.toExponential(1)}`, a.weekdayCap === b.weekdayCap && a.sundayCap === b.sundayCap && d < 1e-6);
+  }
+  // 画面の目安(js/ui/result.js の calcDedenneSwap):cap を、ごはんごとの積み上げの目安に直す
+  const pokes = [{ i: 0, label: "A", kind: "cc", cc: true }, { i: 1, label: "B", kind: null }];
+  const r = { sched: Array.from({ length: 21 }, () => [0]), pokes, meals: [],
+    ccSwap: { v: 1, base: [10, 30], stackMax: 70, pairs: [{ ded: 0, sub: 1, weekdayCap: 40, sundayCap: 90, total: 1, neverTotal: 1 }], byBlock: new Array(21).fill(0) } };
+  const f = (m, rr) => PKO.calcDedenneSwap(rr || r, Math.floor(m / 3) * 3, m);
+  check("月曜の朝ごはん:平日 40% → 積み上げ +30% で交代", f(0).thresh === 30 && f(0).cap === 40 && !f(0).keepMax);
+  check("土曜の夜ごはん:翌日(日曜)の基本30%と日曜の cap 90% で比べる → +60%", f(17).thresh === 60 && f(17).cap === 90);
+  check("日曜の朝ごはん:日曜の cap 90% → +60%", f(18).thresh === 60);
+  check("日曜の夜ごはん:月曜に積み上げが0に戻るので、平日の基本10% < 40% → 交代しない", f(20).keepMax === true && f(20).reset === true);
+  const r2 = Object.assign({}, r, { ccSwap: Object.assign({}, r.ccSwap, { pairs: [Object.assign({}, r.ccSwap.pairs[0], { weekdayCap: null, sundayCap: 30 })] }) });
+  check("平日の cap がない(交代しない)→ 交代しないのが有利、日曜 30% → すぐ交代", f(3, r2).keepMax === true && f(18, r2).thresh === 0);
+  const r3 = Object.assign({}, r, { ccSwap: Object.assign({}, r.ccSwap, { pairs: [Object.assign({}, r.ccSwap.pairs[0], { weekdayCap: 10 })] }) });
+  check("平日の cap 10%(基本と同じ)→ すぐ交代、日曜の夜ごはんでも交代", f(0, r3).thresh === 0 && f(20, r3).thresh === 0 && !f(20, r3).keepMax);
+  // 前の版の保存の結果(ccSwap・perHourE などがない)でも落ちない
+  const old = { sched: r.sched, pokes: [{ i: 0, label: "A", kind: "cc", cc: true }], meals: [] };
+  let x = null, err = null;
+  try { x = f(0, old); } catch (e) { err = e; }
+  check("前の版の結果(交代の目安の値がない):落ちずに「最適化し直すと出ます」", !err && x && x.old === true, err && err.message);
+  check("料理チャンス役のいない時間帯は出さない", PKO.calcDedenneSwap({ sched: [[1]], pokes, meals: [] }, 0, 0) === null);
+}
+
+// 3m. 料理チャンスの交代の目安(T-027):Worker の結果に、時間帯ごとの交代の目安が入る
+async function testCcSwapWorker(box, patterns) {
+  section("3m. 料理チャンスの交代の目安(T-027):最適化の結果に、時間帯ごとの交代の目安(平日・日曜の cap)が入る");
+  if (document.getElementById("skipOracle").checked) { log("skip", "飛ばしました"); return; }
+  const imp = PKO.importText([], JSON.stringify(box), pokemonDB);
+  const p = patterns[0];
+  const r = await runWorker({ candidates: imp.box, cond: Object.assign({}, p.cond, { effort: "fast" }), recipeLv: p.recipeLv, stock: p.stock });
+  const cs = r.ccSwap, W = PKO.CC_SWAP_WEEKDAY_CAPS, S2 = PKO.CC_SWAP_SUNDAY_CAPS;
+  check("結果に交代の目安がある(21の時間帯・組)", !!cs && cs.byBlock.length === 21 && cs.pairs.length > 0, JSON.stringify(cs && cs.byBlock));
+  if (!cs) return;
+  const okBlocks = cs.byBlock.every((pi, b) => pi < 0 || (r.sched[b].includes(cs.pairs[pi].ded) && !r.sched[b].includes(cs.pairs[pi].sub) && r.pokes[cs.pairs[pi].ded].cc && !r.pokes[cs.pairs[pi].sub].cc));
+  check("料理チャンス役はその時間帯のチームに、交代相手はチームの外にいる", okBlocks);
+  check(`cap はデデスワップと同じ刻み(${cs.pairs.map(q => `${r.pokes[q.ded].label}→${r.pokes[q.sub].label} 平日 ${q.weekdayCap ?? "なし"}・日曜 ${q.sundayCap ?? "なし"}`).join(" / ")})`,
+    cs.pairs.every(q => W.includes(q.weekdayCap) && S2.includes(q.sundayCap) && q.total >= q.neverTotal - 1e-6));
+  check("基本の率は条件のまま(平日10%・日曜30%)", cs.base[0] === 10 && cs.base[1] === 30 && cs.stackMax === 70);
 }
 
 async function testConvert(box) {
@@ -875,6 +959,7 @@ async function main() {
     await testDefs(src);
     await testSettings(patterns, expected);
     await testCc();
+    await testCcSwap();
     await testConvert(box);
     testCandidates();
     testRecipeAvg();
@@ -897,6 +982,7 @@ async function main() {
     await testOrderStable(box, patterns);
     await testTlRefine(box, patterns);
     await testRebuild(box, patterns);
+    await testCcSwapWorker(box, patterns);
   } catch (err) { fail++; log("ng", "テストの途中で止まりました:" + err.message, err.stack); }
   const s = document.getElementById("summary");
   s.textContent = `成功 ${pass} ・ 失敗 ${fail}`;

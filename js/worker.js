@@ -6,7 +6,7 @@
 "use strict";
 // 1匹ごとの数値は、にとよんツールの計算(nito/nito-calc.js・nito-db.js・nito-prep.js)に置き換える。
 // 1週間の流れは元ツールの写し(nito-sim.js)で、料理のたびの げんき回復と睡眠中にためるスキルの数え方だけ、にとよんに合わせる。編成の探し方・料理は元ツールのまま
-importScripts("../nito/nito-calc.js", "../engine/calc.js", "../engine/optimizer-core.js", "defs.js", "settings.js", "convert.js", "nito-db.js", "nito-prep.js", "nito-sim.js", "team-rule.js", "train-swap.js");
+importScripts("../nito/nito-calc.js", "../engine/calc.js", "../engine/optimizer-core.js", "defs.js", "settings.js", "convert.js", "nito-db.js", "nito-prep.js", "nito-sim.js", "team-rule.js", "train-swap.js", "cc-swap.js");
 
 let dataReady = null, origGreatSuccess = null;
 function loadData() {
@@ -441,6 +441,78 @@ function applyTimesAndRate(cond, plan) {
   G.sundayRate = Math.min(1, base + sundayAdd);
 }
 
+// 料理チャンスの交代の目安(T-027。2026-12-14 本人「案1で直す」):デデスワップと同じ式(js/cc-swap.js の PKO.ccSwapSearch)で、平日・日曜の cap を探す。
+// 入れる値は、この結果の1週間の計算(nito-sim.js。げんき・寝ている間のストックを含む)を、刻みごとに読んだもの:
+//   A = その時間帯のチームで、1時間あたりの料理チャンスがいちばん多い子(前の版と同じ選び方)。
+//   B = その時間帯のチームにいない子のうち、げんき100%の1時間あたりのエナジー(perHourE)がいちばん高い子(料理チャンス役・育成チーム・ダークライを除く。前の版と同じ選び方)。
+//   A がいる時間帯で、A を B に替えた編成をもう1回計算し、刻みごとの A・B のエナジー(きのみ・食材の基本値×(1+FB)・エナジー系のスキル)と、
+//   積み上げの増え(チームの料理チャンス役みんなの分。寝ている間の分は起きたときに足す)を取る。A がいない時間帯は、A・B のエナジーを数えない。
+//   料理は、この結果のごはんの「大成功する前」のエナジー(energy ÷ 期待倍率)。最適化の本体の計算は変えない
+function ccSwapOf(sched, CA, set, pokes, meals) {
+  const isCcP = p => p.cc || p.kind === "cc" || p.kind === "assist" || p.kind === "advance";
+  const byBlock = new Array(21).fill(-1), pairs = [], key = new Map();
+  for (let b = 0; b < 21; b++) {
+    const team = sched[b] || [];
+    const ccs = team.map(i => pokes[i]).filter(p => p && isCcP(p) && p.ccPerHour > 0);
+    if (!ccs.length) continue;
+    const ded = ccs.slice().sort((x, y) => y.ccPerHour - x.ccPerHour || x.i - y.i)[0];
+    const subs = pokes.filter(p => p && !p.trainee && !team.includes(p.i) && !isCcP(p) && p.kind !== "badDreams" && p.perHourE > 0);
+    if (!subs.length) continue;
+    const sub = subs.slice().sort((x, y) => y.perHourE - x.perHourE || x.i - y.i)[0];
+    const k = ded.i + ":" + sub.i;
+    if (!key.has(k)) { key.set(k, pairs.length); pairs.push({ ded: ded.i, sub: sub.i }); }
+    byBlock[b] = key.get(k);
+  }
+  if (!pairs.length) return null;
+  const G = ENERGY.greatSuccess, f1 = 1 + (set.field || 0), rb = set.rebuild || null, s0 = rb ? rb.s0 : 0;
+  const ingV = c => (c.ingList || []).reduce((a, [k, n]) => a + (ING_BASE[k] || 0) * n, 0) * f1;
+  const extV = c => (c.extraList || []).reduce((a, [k, n]) => a + (ING_BASE[k] || 0) * n, 0) * f1;
+  const skE = c => (c.kind === "eS" || c.kind === "eM" || c.kind === "eSR") ? (c.val || 0) * f1 : c.kind === "eCeil" ? (c.val || 0)
+    : c.kind === "bb" ? ((c.bbOwn || 0) * (c.perBerry || 0) + (c.bbOther || 0) * (c.perBerry || 0) * 4) * (c.bbGreat || 1) : 0;
+  // 1週間を計算し、刻みごとに who のエナジーと、積み上げの増え(%)を読む
+  const trace = (sc, who) => {
+    const E = new Map(), info = [];
+    for (const i of who) E.set(i, new Float64Array(STEP_LIST.length));
+    let accLast = null;
+    const tr = {
+      help(k, i, helps, ingHelps) { const a = E.get(i); if (!a) return; const c = CA[i]; a[k] += (ingHelps * (1 - c.fr) * c.bp + (helps - ingHelps) * c.bp) * c.perBerry + ingHelps * (c.fr * ingV(c) + extV(c)); },
+      skill(k, i, trig) { const a = E.get(i); if (a) a[k] += trig * skE(CA[i]); },
+      extra(k, i, x) { const a = E.get(i); if (!a) return; const c = CA[i]; a[k] += x * ((1 - c.fr) * c.bp * c.perBerry + c.fr * ingV(c) + extV(c)); },
+      step(k, st, acc, startH) {
+        let sum = 0; for (let m = 0; m < 21; m++) sum += acc[m];
+        info[k] = { inc: accLast === null ? 0 : (sum - accLast) * 100, startH };
+        accLast = sum;
+      }
+    };
+    // 1つ目の刻みの増え:立て直しの積み立て・持ち越しを引くため、計算の前の値から数える
+    const base0 = rb ? (rb.cc || 0) : (set.carryCC || 0);
+    accLast = base0;
+    PKO.nitoSimulate(sc, CA, Object.assign({}, set, { trace: tr }), false);
+    return { E, info };
+  };
+  const runA = trace(sched, pairs.map(p => p.ded));
+  const dish = meals.map(x => x && x.recipe && x.mu > 0 ? x.energy / x.mu : 0);
+  const base = [Math.round(G.baseRate * 1e6) / 1e4, Math.round(G.sundayRate * 1e6) / 1e4];
+  const out = pairs.map(P => {
+    const slot = sched.map(t => t.includes(P.ded)), rep = sched.map((t, b) => slot[b] && !t.includes(P.sub));
+    const schedB = sched.map((t, b) => rep[b] ? t.map(x => x === P.ded ? P.sub : x) : t);
+    const runB = trace(schedB, [P.ded, P.sub]);
+    const eA = runA.E.get(P.ded), eBs = runB.E.get(P.sub), eBd = runB.E.get(P.ded);
+    const steps = [];
+    STEP_LIST.forEach((st, k) => {
+      if (k < s0) return;
+      const b = st.d * 3 + st.bi, ia = runA.info[k], ib = runB.info[k];
+      const pre = st.cookM >= 0 && st.cookAt != null && st.dt > 0 ? (st.cookAt - ia.startH) / st.dt : 0;
+      steps.push({ day: st.gd ?? st.d, sleep: !!st.sleep, eA: slot[b] ? eA[k] : 0, eB: rep[b] ? eBs[k] : slot[b] ? eBd[k] : 0,
+        incA: ia.inc, incB: ib.inc, meal: st.cookM >= 0 ? st.cookM : -1, pre });
+    });
+    const r = PKO.ccSwapSearch({ steps, dish, base, mult: [G.multiplier, G.sundayMultiplier], stackMax: ENERGY.cookingChance.capPercent,
+      initialStack: (rb ? (rb.cc || 0) : (set.carryCC || 0)) * 100, startMeal: rb ? rb.startMeal : 0 });
+    return { ded: P.ded, sub: P.sub, weekdayCap: r.weekdayCap, sundayCap: r.sundayCap, total: r.total, neverTotal: r.neverTotal };
+  });
+  return { v: 1, base, stackMax: ENERGY.cookingChance.capPercent, pairs: out, byBlock };
+}
+
 // 元ツールの renderOptResult(optimizer.js 2283行目)の計算部分をデータで返す
 function buildResult(search, C, Cid, set, R, warnings, cond, msg) {
   const best = search.bestEv, base0 = search.baseline || search.bestEv;
@@ -523,6 +595,10 @@ function buildResult(search, C, Cid, set, R, warnings, cond, msg) {
     };
   });
 
+  const schedCA = PKO.trainSchedOf(search.best, C, set);
+  let ccSwap = null;
+  try { ccSwap = ccSwapOf(schedCA, CA, set, pokes, meals); } catch (e) { ccSwap = null; }   // 出せなければ目安を出さない(最適化の結果は変わらない)
+
   // 育成チームでの同期(T-012):同期ごとの、その直前に場にいるチーム(ふつうは寝ていたチーム)の げんきの見込み
   //  [{ day(タブの曜日), mday(同期する暦の曜日。7は次の週の月曜), no(同期1回目・2回目), role, clock(同期の時刻、分), score, ok, short,
   //     members:[{ i, bed(寝るとき), wake(起きたとき), meal(朝ごはんの刻みの後), heal(ためたスキルの回復), genki(同期の直前), ok }] }]
@@ -558,7 +634,7 @@ function buildResult(search, C, Cid, set, R, warnings, cond, msg) {
     engine: PKO.ENGINE_VERSION, seed: 20261110, at: Date.now(),
     total: bestTotal, baseTotal, gain: baseTotal > 0 ? (bestTotal / baseTotal - 1) * 100 : 0,
     breakdown: { berry: sim.berryE, skill: sim.skillE, recipe: dish.recipeVal || 0, extra: dish.extraVal || 0 },
-    sched: PKO.trainSchedOf(search.best, C, set).map(b => b.slice()), baselineSched: search.baselineSched ? search.baselineSched[0].slice() : null,
+    sched: schedCA.map(b => b.slice()), baselineSched: search.baselineSched ? search.baselineSched[0].slice() : null,
     pokes, meals, dayTot, dayE: Array.from(sim.dayE),
     ing: { cols, rows: ingRows, useStock: !!useStock },
     extraList: dish.extra.map((v, k) => [ING_NAMES[k], v]).filter(x => x[1] >= 0.5),
@@ -570,6 +646,8 @@ function buildResult(search, C, Cid, set, R, warnings, cond, msg) {
     fixedTotals: search.fixedTotals || null, baseFrom: search.baseFrom || null,
     // 画面の週合計での仕上げ(T-022):{ before, after(週合計), swapsBefore, swapsAfter(入れ替えの回数), kept(残した替え方), checks, screens, ms }。仕上げをしなければ null
     tlRefine: search.tlRefine || null,
+    // 料理チャンスの交代の目安(T-027、ccSwapOf):{ v, base:[平日, 日曜](%), stackMax(%), pairs:[{ ded, sub(r.pokes の番号), weekdayCap, sundayCap(%。null は交代しない), total, neverTotal }], byBlock:[21](pairs の番号か -1) }
+    ccSwap,
     // 「毎日同じ」の睡眠の同期:{ night, nap } それぞれ { on, at, score(入れた値), eff(計算に使ったスコア) }
     sleepSync: SS,
     // 同期ごとの回復(最良の編成で):[{ d(刻みの日), t(その日の起床からの時間), day(タブの曜日), no(同期1回目・2回目), night(夜の睡眠か), score, team(直前に場にいたチーム), train(育成チームで同期), up:[[番号, 前, 後]](元気が変わった子) }]
