@@ -207,6 +207,14 @@
   const saveRecords = a => { a.sort((x, y) => String(x.at).localeCompare(String(y.at))); PKO.save("actual", a); };
   const parseNum = s => { const d = String(s ?? "").replace(/[^\d]/g, ""); return d === "" ? NaN : Number(d); };
   const fmtInput = v => { const n = parseNum(v); return Number.isFinite(n) ? n.toLocaleString("ja-JP") : ""; };
+  const fmtK = v => v >= 1000 ? Math.round(v / 1000) + "k" : String(Math.round(v));
+  const predDailyAt = (w, d) => {
+    const cur = w.days[d] && w.days[d].predEnd;
+    if (cur == null) return null;
+    if (d === 0) return cur;
+    const prev = w.days[d - 1] && w.days[d - 1].predEnd;
+    return prev != null ? Math.max(0, cur - prev) : null;
+  };
   const shortNum = v => {
     if (v <= 0) return "0";
     if (v >= 1000000) { const m = v / 1000000; return (Math.abs(m - Math.round(m)) < 0.05 ? Math.round(m) : m.toFixed(1)) + "M"; }
@@ -276,8 +284,9 @@
     }).join("");
     const xLabels = PKO.DAY_NAMES.map((dn, d) => {
       const xd = w.days[d];
-      const hasAct = xd && xd.cum != null;
-      const valTxt = hasAct ? shortNum(xd.cum) : (xd && xd.predEnd != null ? shortNum(xd.predEnd) : "");
+      const hasAct = xd && xd.daily != null;
+      const pDay = predDailyAt(w, d);
+      const valTxt = hasAct ? fmtK(xd.daily) : (xd && xd.cum == null && pDay != null ? fmtK(pDay) : "");
       return `<text x="${xOf(d).toFixed(1)}" y="${H - 22}" text-anchor="middle" fill="${d === 5 ? "#3b82f6" : d === 6 ? "#ef4444" : "var(--dim)"}" font-size="12" font-weight="700">${dn}</text>`
         + (valTxt ? `<text x="${xOf(d).toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="${hasAct ? "var(--ok)" : "var(--dim)"}" fill-opacity="${hasAct ? "1" : "0.65"}" font-size="10.5" font-weight="${hasAct ? "800" : "600"}">${valTxt}</text>` : "");
     }).join("");
@@ -583,14 +592,15 @@
       g.strokeStyle = "#0f172a"; g.lineWidth = 2.5; g.stroke();
     });
 
-    // 曜日ラベル + 下に実績値(緑)/予測値(薄灰)
+    // 曜日ラベル + 下にその日の獲得分(実績=緑 / 予測=薄灰、すべてk表示統一)
     PKO.DAY_NAMES.forEach((dn, d) => {
       g.fillStyle = d === 5 ? "#60a5fa" : d === 6 ? "#f87171" : "#cbd5e1";
       g.font = `700 17px ${font}`;
       g.fillText(dn, cx(d) - 8, gy + gh + 26);
       const xd = ctx.w.days[d];
-      const hasAct = xd && xd.cum != null;
-      const valTxt = hasAct ? shortNum(xd.cum) : (xd && xd.predEnd != null ? shortNum(xd.predEnd) : "");
+      const hasAct = xd && xd.daily != null;
+      const pDay = predDailyAt(ctx.w, d);
+      const valTxt = hasAct ? fmtK(xd.daily) : (xd && xd.cum == null && pDay != null ? fmtK(pDay) : "");
       if (valTxt) {
         g.fillStyle = hasAct ? "#4ade80" : "rgba(148, 163, 184, 0.72)";
         g.font = `${hasAct ? "800" : "600"} 13px ${font}`;
