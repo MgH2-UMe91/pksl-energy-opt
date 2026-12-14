@@ -21,7 +21,7 @@
       carryBoost: 0, carryPot: 0, carryCC: 0,
       camp: false, sleepTap: false,
       events: { on: false, list: [] },
-      effort: "normal", scope: "both", candLimit: 200,
+      effort: "fast", scope: "both", candLimit: 200,
       wake: { mode: "same", same: "07:00", days: ["07:00", "07:00", "07:00", "07:00", "07:00", "07:00", "07:00"] },
       // 「毎日同じ」の時刻:料理(朝・昼・夜)・編成替え(3回。null は既定の並び)・就寝。既定は元ツールと同じ(起床の1・7・13時間後に料理、15.5時間後に就寝)
       meals: ["08:00", "14:00", "20:00"], swaps: null, bed: "22:30",
@@ -80,6 +80,9 @@
     else out.wake.days = out.wake.days.map((x, i) => clockMin(x) != null ? x : d0.wake.days[i]);
     if (clockMin(out.wake.same) == null) out.wake.same = d0.wake.same;
     if (!Array.isArray(out.favs)) out.favs = [];
+    // 計算の速さ(quick / fast / normal / deep)と探索範囲。知らない値は既定の fast にし、前の fast+core は fast+both に移す
+    if (!["quick", "fast", "normal", "deep"].includes(out.effort)) out.effort = "fast";
+    if (out.scope !== "all") out.scope = "both";
     // 候補の上限は 5〜200匹(元ツールの保存上限 PAPA_MAX まで)。保存済みの値が外れていたら収める
     { const cap = PKO.PAPA_MAX || 200, n = Math.round(Number(out.candLimit) || 200); out.candLimit = Math.min(cap, Math.max(5, n)); }
     // 大成功の基本の確率は 0〜10%。保存済みの値が10より大きければ10にそろえる(空欄は10%の扱いのまま)
@@ -343,6 +346,7 @@
 
   // cond: 条件 / recipeLv: { mode, uniform, levels } / stock: { 食材名: 個数 } / names: { TYPE_NAMES, ING_NAMES }
   PKO.buildSettings = function (cond, recipeLv, stock, names) {
+    const rawScope = cond && cond.scope;
     cond = PKO.normalizeCond(cond);
     recipeLv = recipeLv || {};
     stock = stock || {};
@@ -385,7 +389,7 @@
       plan: PKO.weekPlanOf(cond),
       // 「毎日同じ」の睡眠の同期(前の版の形。表示と確かめ用)
       sleepSync: { night: { on: cond.nightSyncOn, at: cond.nightSyncAt, score: cond.nightSyncScore }, nap: { on: cond.napSyncOn, at: cond.napSyncAt, score: cond.napSyncScore } },
-      scope: cond.scope || "both",
+      scope: (rawScope === "core" || rawScope === "all" || rawScope === "both") ? rawScope : (cond.scope || "both"),
       ex, effects: list,
       dishMul: prod("dishMult"), potAdd: sum("potAdd"), potMult: prod("potMult"), cookHeal: sum("cookHeal"),
       ingBoost: list.filter(e => e.kind === "ingBoost" && e.ing).map(e => ({ ing: e.ing, m: e.value > 0 ? e.value : 1 }))

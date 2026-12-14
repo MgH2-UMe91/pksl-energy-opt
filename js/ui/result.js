@@ -381,10 +381,12 @@
       { cls: "seg-recipe", label: "料理", val: r.breakdown.recipe },
       { cls: "seg-extra", label: "追加食材", val: r.breakdown.extra }
     ];
+    const ef = r.condSnapshot && PKO.effortModeOf ? PKO.effortModeOf(r.condSnapshot.effort) : null;
+    const efPill = ef ? ` <span class="effort-pill is-${esc(ef.id)}">${esc(ef.name)}</span>` : "";
     const heroSummary = `<div class="panel hero-summary">
       <div class="hero-top">
         <div>
-          <div class="note" style="margin:0;">${view ? `残りの予想エナジー(${PKO.DAY_NAMES[Math.floor(view.startMeal / 3)]}曜の${PKO.MEAL_NAMES[view.startMeal % 3]}ごはんから)` : "週間予想エナジー"}</div>
+          <div class="note hero-label-row" style="margin:0;"><span>${view ? `残りの予想エナジー(${PKO.DAY_NAMES[Math.floor(view.startMeal / 3)]}曜の${PKO.MEAL_NAMES[view.startMeal % 3]}ごはんから)` : "週間予想エナジー"}</span>${efPill}</div>
           <div class="hero-num">${fmt(r.total)}</div>
         </div>
         <div class="hero-gain">
@@ -421,7 +423,7 @@
       bodyHtml = `${dayBar}<div class="sched-list">${dayBlocks}</div>${ganttHtml(r)}${weeklyRecipesCard(r)}`;
     }
 
-    host.innerHTML = `${stale}${subTabs}${bodyHtml}<p class="note">計算日時 ${new Date(r.at).toLocaleString("ja-JP")} ・ 計算の版 ${esc(r.engine)}</p>${old}`;
+    host.innerHTML = `${stale}${subTabs}${bodyHtml}<p class="note">計算日時 ${new Date(r.at).toLocaleString("ja-JP")} ・ 計算の版 ${esc(r.engine)}${ef ? ` ・ ${esc(ef.name)}` : ""}</p>${old}`;
     const pick = host.querySelector(".now-pick");
     if (pick) pick.addEventListener("change", ev => { vs.manual = ev.target.value === "" ? null : Number(ev.target.value); again(); });
     host.querySelectorAll("[data-step-blk]").forEach(b => b.addEventListener("click", () => { vs.manual = Number(b.dataset.stepBlk); again(); }));

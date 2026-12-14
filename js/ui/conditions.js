@@ -76,12 +76,6 @@
     const types = TYPE_NAMES.map(t => [t, t]);
     const isEx = c.mode === "wakakusa" || c.mode === "cyan";
     const ev = c.events;
-    const searchMode = c.effort === "fast" ? "fast" : c.effort === "deep" ? "deep" : "normal";
-    const searchOpts = [
-      ["fast", "速い（50匹で約50秒・目安）"],
-      ["normal", "標準（50匹で約1分半・おすすめ）"],
-      ["deep", "じっくり（50匹で約1分・高精度）"]
-    ];
     $("condHost").innerHTML = `
     <div class="panel" data-csec="basic">
       <h2>フィールド</h2>
@@ -110,6 +104,16 @@
       </div>
     </div>
 
+    <div class="panel" data-csec="basic">
+      <h2>イベント</h2>
+      <label class="switch-row" style="margin-bottom:8px;"><span>イベントの効果を入れる</span><input type="checkbox" class="sw-input" data-evon${ev.on ? " checked" : ""}><span class="sw-track" aria-hidden="true"></span></label>
+      <div id="evList">${ev.list.map((e, i) => evRow(e, i)).join("") || '<p class="note">効果はまだありません。</p>'}</div>
+      <div class="btnrow">
+        <button class="btn small" type="button" id="evAdd">+ 効果を追加</button>
+        <select class="ev-preset" id="evPreset" aria-label="イベントプリセット"><option value="">イベントプリセット…</option>${(PKO.EV_PRESETS || []).map(p => `<option value="${esc(p.id)}">${esc(p.label)}</option>`).join("")}</select>
+      </div>
+    </div>
+
     <div class="panel" data-csec="stock">
       <div class="rlvhead"><h2 class="withinfo">週末備蓄・持ち越し<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="bagInfo">i</button></h2>
         <label class="iconbtn rlvadd" title="食材の画面のスクショを読む"><input type="file" id="bagFile" accept="image/*" multiple class="visually-hidden" aria-label="食材の画面のスクショから備蓄を読む"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>食材画面を読む</span></label></div>
@@ -131,13 +135,6 @@
       </div>
     </div>
 
-    <div class="panel" data-csec="stock">
-      <h2>イベント</h2>
-      <label class="switch-row" style="margin-bottom:8px;"><span>イベントの効果を入れる</span><input type="checkbox" class="sw-input" data-evon${ev.on ? " checked" : ""}><span class="sw-track" aria-hidden="true"></span></label>
-      <div id="evList">${ev.list.map((e, i) => evRow(e, i)).join("") || '<p class="note">効果はまだありません。</p>'}</div>
-      <div class="btnrow"><button class="btn small" type="button" id="evAdd">+ 効果を追加</button></div>
-    </div>
-
     <div class="panel" id="timePanel" data-csec="time">
       <h2>時刻</h2>
       <label class="switch-row"><span>曜日ごとに設定する</span><input type="checkbox" class="sw-input" data-time-mode${c.wake.mode === "perDay" ? " checked" : ""}><span class="sw-track" aria-hidden="true"></span></label>
@@ -150,8 +147,8 @@
 
     <div class="panel" data-csec="basic">
       <h2>探索</h2>
-      <label class="field"><span>探索モード</span><select data-search-mode>${searchOpts.map(([v, l]) => opt(v, l, searchMode)).join("")}</select></label>
       ${numField("candLimit", "候補の上限(匹)", 'min="5" max="200" step="1"', "<b>100匹ほどに絞ると精度が上がります</b>(上限200匹)。BOXで候補にした個体から、この数まで計算します。")}
+      <p class="note">計算の速さは、右上の「計算」から選べます。</p>
       <p class="note">育成チームへの入れ替えは、「時刻・同期」の睡眠の同期で、回復するチームを「育成チーム」にします。</p>
     </div>`;
     updateStockTotal();
@@ -293,11 +290,7 @@
   function onChange(ev) {
     const t = ev.target, c = S().cond;
     let rerender = false;
-    if (t.dataset.searchMode !== undefined) {
-      const m = t.value;
-      c.effort = m === "fast" ? "fast" : m === "deep" ? "deep" : "normal";
-      c.scope = m === "fast" ? "core" : "both";
-    } else if (t.dataset.k) {
+    if (t.dataset.k) {
       const k = t.dataset.k;
       c[k] = t.type === "number" ? (t.value === "" ? "" : Number(t.value)) : t.value;
       if (k === "candLimit") { c[k] = Math.min(PKO.PAPA_MAX, Math.max(5, Math.round(Number(t.value) || 200))); t.value = c[k]; }   // 範囲外の数は、収めた値を欄にも見せる
@@ -310,6 +303,13 @@
       c.favs = [...document.querySelectorAll("#condHost [data-fav]:checked")].map(x => x.value);
     } else if (t.dataset.bool) {
       c[t.dataset.bool] = t.checked;
+    } else if (t.id === "evPreset") {
+      const p = (PKO.EV_PRESETS || []).find(x => x.id === t.value);
+      if (!p) return;
+      if (c.events.list.length && !confirm(`今のイベント効果(${c.events.list.length}件)を消して、「${p.label}」の内容に置き換えます。よろしいですか?`)) { t.value = ""; return; }
+      c.events.on = true;
+      c.events.list = p.effects.map(e => Object.assign({}, e));
+      rerender = true;
     } else if (t.dataset.evon !== undefined) {
       c.events.on = t.checked;
     } else if (t.dataset.evf) {

@@ -64,10 +64,14 @@ onmessage = async ev => {
   }
 };
 
-// 手伝いの Worker:探索1回分(並び順 × 始め方)か、仕上げ1回分を計算する
+// 手伝いの Worker:探索1回分(並び順 × 始め方)、仕上げ1回分、または画面の週合計の仕上げを計算する
 function runTask(msg, id, task) {
   const { set, C, R, effort } = prepare(msg);
-  const gen = task.kind === "search" ? searchJob(C, set, R, effort, task.perm, task.scope) : refineJob(task.best, C, set, R);
+  let gen;
+  if (task.kind === "search") gen = searchJob(C, set, R, task.effort != null ? task.effort : effort, task.perm, task.scope);
+  else if (task.kind === "refine") gen = refineJob(task.best, C, set, R);
+  else if (task.kind === "tlRefine") gen = tlRefineJob(task.best, C, set, R, task.effortName);
+  else throw new Error("不明なタスク:" + task.kind);
   let last = 0;
   for (let r = gen.next(); ; r = gen.next()) {
     if (r.done) return r.value;
@@ -142,7 +146,7 @@ function prepare(msg) {
 
 async function run(msg) {
   const { rbIn, cond, set, C, Cid, Ckey, R, warnings, effort } = prepare(msg);
-  const search = { done: false };
+  let search = { done: false };
   const plan = orderPlanOf(cond.effort, C.length, set.teamSize), base0 = canonOrder(C, Ckey);
   let last = 0, lastMsg = "";
   const report = r => {
@@ -152,17 +156,28 @@ async function run(msg) {
       postMessage({ type: "progress", p: r.p, msg: r.msg });
     }
   };
-  if (msg.parallel >= 2) {
-    await multiOrderParallel(C, set, R, plan, base0, search, report);
-    postMessage({ type: "tasks-end" });
+  if (cond.effort === "deep") {
+    // じっくり(deep)は、いつもの(normal)と同じ探索も一緒に行い、両方に画面の週合計の仕上げをかけたあと、
+    // 週合計(ルールの減点あり)の高いほうを採る。同じ条件でじっくりがいつものに負けないようにするため
+    if (msg.parallel >= 2) {
+      search = await runDeepParallel(C, set, R, effort, plan, base0, report);
+      postMessage({ type: "tasks-end" });
+    } else {
+      search = runDeepSeq(C, set, R, effort, plan, base0, report);
+    }
   } else {
-    for (const r of multiOrderGen(C, set, R, effort, plan, base0, search)) report(r);
-  }
-  // 画面の週合計での仕上げ(T-022)
-  last = 0;
-  for (const r of tlRefineGen(search, C, set, R, cond.effort)) {
-    const now = Date.now();
-    if (now - last > 150) { last = now; postMessage({ type: "progress", p: r.p, msg: r.msg }); }
+    if (msg.parallel >= 2) {
+      await multiOrderParallel(C, set, R, plan, base0, search, report);
+      postMessage({ type: "tasks-end" });
+    } else {
+      for (const r of multiOrderGen(C, set, R, effort, plan, base0, search)) report(r);
+    }
+    // 画面の週合計での仕上げ(T-022)
+    last = 0;
+    for (const r of tlRefineGen(search, C, set, R, cond.effort)) {
+      const now = Date.now();
+      if (now - last > 150) { last = now; postMessage({ type: "progress", p: r.p, msg: r.msg }); }
+    }
   }
   postMessage({ type: "progress", p: 1, msg: "献立を仕上げています…" });
   // 編成のルール(伝説・幻は1チームに1匹まで。ラティアス+ラティオスは2匹まで)
@@ -492,6 +507,87 @@ async function multiOrderParallel(C, set, R, plan, base0, out, report) {
   const refined = await Promise.all(top.map(f => refine(f.best)));
   finishOrder(C, set, R, out, found, base, fixedBy, top, refined);
 }
+// 画面の週合計(ルールの減点あり)。tlRefineGen が動かなかったとき(候補5体以下など)の比較にも使う
+function tlTotal(sched, C, set, R) {
+  const tl = timelinePlan(sched, C, set, R, evaluatePlan(sched, C, set, R), TL_REFINE.iters);
+  return tl.sim.berryE + tl.sim.skillE + tl.dish.value;
+}
+function pickBetterSearch(searchDeep, searchNormal, C, set, R) {
+  const vDeep = searchDeep.tlRefine ? searchDeep.tlRefine.after : tlTotal(searchDeep.best, C, set, R);
+  const vNormal = searchNormal.tlRefine ? searchNormal.tlRefine.after : tlTotal(searchNormal.best, C, set, R);
+  return vNormal > vDeep ? searchNormal : searchDeep;
+}
+// じっくり(deep)の順番実行(コアが1つのとき):deep と normal をそれぞれ探索・仕上げして高いほうを採る
+function runDeepSeq(C, set, R, effortDeep, planDeep, base0, report) {
+  const searchDeep = { done: false }, searchNormal = { done: false };
+  const planNormal = orderPlanOf("normal", C.length, set.teamSize), effortNormal = PKO.EFFORT.normal;
+  for (const r of multiOrderGen(C, set, R, effortDeep, planDeep, base0, searchDeep)) report({ p: 0.55 * r.p, msg: r.msg });
+  for (const r of tlRefineGen(searchDeep, C, set, R, "deep")) report({ p: 0.55 + 0.15 * ((r.p - 0.97) / 0.03), msg: r.msg });
+  for (const r of multiOrderGen(C, set, R, effortNormal, planNormal, base0, searchNormal)) report({ p: 0.70 + 0.22 * r.p, msg: r.msg });
+  for (const r of tlRefineGen(searchNormal, C, set, R, "normal")) report({ p: 0.92 + 0.08 * ((r.p - 0.97) / 0.03), msg: r.msg });
+  return pickBetterSearch(searchDeep, searchNormal, C, set, R);
+}
+// じっくり(deep)の並列実行:deep と normal の探索・仕上げ・画面の週合計の仕上げを手伝いの Worker にまとめて任せる。
+// 集計と選び方は runDeepSeq と同じなので、順番実行とまったく同じ結果になる
+async function runDeepParallel(C, set, R, effortDeep, planDeep, base0, report) {
+  const planNormal = orderPlanOf("normal", C.length, set.teamSize);
+  const groups = [
+    { effortName: "deep", effort: effortDeep, plan: planDeep, search: { done: false } },
+    { effortName: "normal", effort: PKO.EFFORT.normal, plan: planNormal, search: { done: false } }
+  ];
+  for (const g of groups) {
+    const oj = orderJobs(C, set, R, g.plan, base0);
+    g.perms = oj.perms; g.jobs = oj.jobs;
+    g.results = oj.jobs.map(() => null); g.jobP = oj.jobs.map(() => 0);
+    g.tlP = 0;
+  }
+  const totalJobs = groups.reduce((a, g) => a + g.jobs.length, 0);
+  const totalPerms = groups.reduce((a, g) => a + g.perms.length, 0);
+  const refines = new Map();
+  let doneJobs = 0, shown = 0, searchMsg = "固定の5体を探しています…";
+  const progress = () => {
+    const sSum = groups.reduce((a, g) => a + g.jobP.reduce((x, y) => x + y, 0), 0) / Math.max(1, totalJobs);
+    const rPs = [...refines.values()].map(x => x.p).sort((a, b) => b - a).slice(0, totalPerms);
+    const rSum = rPs.reduce((a, b) => a + b, 0) / Math.max(1, totalPerms);
+    const tSum = groups.reduce((a, g) => a + g.tlP, 0) / groups.length;
+    const p = 0.55 * sSum + 0.20 * rSum + 0.25 * tSum;
+    shown = Math.max(shown, Math.min(1, p));
+    const msg = doneJobs < totalJobs ? `探索 ${doneJobs}/${totalJobs} 完了:${searchMsg}`
+      : tSum > 0 ? "画面の週合計で、入れ替えを見直しています…" : "仕上げ:全候補で入れ替えを試しています…";
+    report({ p: shown, msg });
+  };
+  const refine = best => {
+    const key = JSON.stringify(best);
+    let x = refines.get(key);
+    if (!x) {
+      x = { p: 0 };
+      refines.set(key, x);
+      x.result = askHelper({ kind: "refine", best }, p => { x.p = p; progress(); }).then(r => { x.p = 1; progress(); return r; });
+    }
+    return x.result;
+  };
+  progress();
+  await Promise.all(groups.map(async g => {
+    await Promise.all(g.jobs.map((job, j) =>
+      askHelper({ kind: "search", perm: job.perm, scope: job.scope, effort: g.effort }, (p, m) => { g.jobP[j] = p; searchMsg = m; progress(); }).then(r => {
+        g.results[j] = r; g.jobP[j] = 1; doneJobs++;
+        if (g.plan.refine && g.jobs.every((o, i) => o.k !== job.k || g.results[i])) {
+          const early = topOf(collectSearches(g.jobs, g.results).found, g.plan).find(f => f.k === job.k);
+          if (early) refine(early.best);
+        }
+        progress();
+      })));
+    const { found, fixedBy, base } = collectSearches(g.jobs, g.results);
+    const top = topOf(found, g.plan);
+    const refined = await Promise.all(top.map(f => refine(f.best)));
+    finishOrder(C, set, R, g.search, found, base, fixedBy, top, refined);
+    const tr = await askHelper({ kind: "tlRefine", best: g.search.best, effortName: g.effortName }, p => { g.tlP = Math.max(0, Math.min(1, (p - 0.97) / 0.03)); progress(); });
+    g.tlP = 1; progress();
+    g.search.tlRefine = tr.tlRefine;
+    if (tr.tlRefine && tr.tlRefine.kept > 0) { g.search.best = tr.best; g.search.bestEv = evaluatePlan(tr.best, C, set, R); }
+  }));
+  return pickBetterSearch(groups[0].search, groups[1].search, C, set, R);
+}
 
 // 画面の週合計での仕上げ(T-022、2026-12-11)。
 // 探索は時間を考えない週の見積もり(evaluatePlan)で編成を選ぶが、画面の週合計は食材の届く時刻を考えた献立(timelinePlan)で出す。
@@ -546,6 +642,12 @@ function* tlRefineGen(search, C, set, R, effortName) {
   }
   search.tlRefine = { before: startV, after: curV, swapsBefore: startSw, swapsAfter: curSw, kept, checks, screens, ms: Date.now() - t0 };
   if (kept > 0) { search.best = cur; search.bestEv = evaluatePlan(cur, C, set, R); }
+}
+// 手伝いの Worker 用:画面の週合計での仕上げ1回分
+function* tlRefineJob(best, C, set, R, effortName) {
+  const s = { best: best.map(b => b.slice()) };
+  yield* tlRefineGen(s, C, set, R, effortName);
+  return { best: s.best, tlRefine: s.tlRefine };
 }
 // 条件タブの時刻と料理の大成功の基本の確率を、engine に渡す。
 // engine のファイルは変えず、読み込んだ engine の値(STEP_LIST・ENERGY.greatSuccess)をこの Worker の中だけで差し替える。

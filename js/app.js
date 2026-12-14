@@ -165,6 +165,26 @@
     };
     const items = mid ? [rbItem, optItem] : [optItem, rbItem];
     body.innerHTML = "";
+    // 計算の速さ(4択):計算メニューの上でそのまま選んで実行できる
+    const curEff = (PKO.effortModeOf && PKO.effortModeOf(S.cond && S.cond.effort)) ? S.cond.effort : "fast";
+    const effBox = document.createElement("div");
+    effBox.className = "calc-effort-box";
+    effBox.setAttribute("role", "radiogroup");
+    effBox.setAttribute("aria-label", "計算の速さ");
+    effBox.innerHTML = `<div class="calc-effort-lbl">計算の速さ</div>
+      <div class="effort-grid">${(PKO.EFFORT_MODES || []).map(m => `<label class="effort-opt is-${PKO.esc(m.id)}${m.id === curEff ? " is-on" : ""}"><input type="radio" class="visually-hidden" name="calcEffort" value="${PKO.esc(m.id)}"${m.id === curEff ? " checked" : ""}><span class="effort-head"><span class="effort-name">${PKO.esc(m.name)}</span>${m.rec ? '<span class="effort-badge">おすすめ</span>' : ""}</span><span class="effort-time">${PKO.esc(m.time)}</span></label>`).join("")}</div>`;
+    effBox.addEventListener("change", ev => {
+      const t = ev.target;
+      if (!t || t.name !== "calcEffort") return;
+      S.cond.effort = t.value;
+      S.cond.scope = "both";
+      PKO.saveCond();
+      effBox.querySelectorAll(".effort-opt").forEach(el => {
+        const inp = el.querySelector('input[name="calcEffort"]');
+        el.classList.toggle("is-on", !!inp && inp.value === S.cond.effort);
+      });
+    });
+    body.appendChild(effBox);
     items.forEach(it => {
       const btn = document.createElement("button");
       btn.type = "button";

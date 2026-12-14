@@ -71,6 +71,19 @@
     ingBoost:  { label: "特定の食材のエナジー ×倍(その食材を含む料理と、追加分)", target: false, def: 1.5, step: 0.1, ing: true }
   };
 
+  // イベントのプリセット(選ぶと、そのイベントの代表的な効果をまとめて入れる)
+  PKO.EV_PRESETS = [
+    {
+      id: "holiday2026",
+      label: "ホリデー2026（こおり強化）",
+      effects: [
+        { kind: "ingPlus",   target: "type:こおり", value: 1,    ing: "" },
+        { kind: "skillRate", target: "type:こおり", value: 1.25, ing: "" },
+        { kind: "skillLv",   target: "type:こおり", value: 3,    ing: "" }
+      ]
+    }
+  ];
+
   PKO.DAY_NAMES = ["月", "火", "水", "木", "金", "土", "日"];
   PKO.BLOCK_LABELS = ["朝〜昼", "昼〜夜", "睡眠中"];
   PKO.MEAL_NAMES = ["朝", "昼", "夜"];
@@ -78,6 +91,15 @@
   PKO.MEAL_T = [1, 7, 13];                 // 起床後の料理の時刻(時間)。optimizer.js の MEAL_T
   PKO.BLOCK_START = [0, 7.75, 15.5];       // 起床後の時間帯の始まり。optimizer.js の SIM_BLOCKS
   PKO.OCR_CACHE = "pkopt-ocr-2026-12-09a"; // sw.js の OCR_VERSION と一致させる
+
+  // 計算の速さ(4択)。計算メニューと結果の表示で共有する。50匹の目安(PC)
+  PKO.EFFORT_MODES = [
+    { id: "quick",  name: "さくっとフーディン", time: "50匹で約15〜20秒目安", rec: false },
+    { id: "fast",   name: "はやおきネイティオ", time: "50匹で約50秒目安",     rec: true },
+    { id: "normal", name: "いつものメタグロス", time: "50匹で約1分目安",      rec: false },
+    { id: "deep",   name: "ゆっくりヤドキング", time: "50匹で約1分15秒目安",  rec: false }
+  ];
+  PKO.effortModeOf = id => PKO.EFFORT_MODES.find(m => m.id === id) || null;
 
   // 全20食材の絵文字マップ(BOXカード・立て直し在庫チップ・食材集計で共通使用)
   PKO.ING_EMOJI = {

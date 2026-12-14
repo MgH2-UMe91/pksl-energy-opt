@@ -98,8 +98,8 @@ async function testSettings(patterns, expected) {
   });
 }
 
-function runWorker(input) {
-  return new Promise((res, rej) => PKO.runOptimizer(input, { onDone: res, onError: m => rej(new Error(m)) }));
+function runWorker(input, sequential) {
+  return new Promise((res, rej) => PKO.runOptimizer(input, { onDone: res, onError: m => rej(new Error(m)) }, sequential));
 }
 
 // 3. 1匹ごとの数値が、にとよんツール自身の計算(PokemonStrength.calculate)と同じか
@@ -831,6 +831,27 @@ async function testTlRefine(box, patterns) {
   check("同じ入力なら、仕上げのあとも同じ編成・同じ週合計", r2.total === r.total && deepEq(r2.sched, r.sched) && r2.tlRefine.kept === t.kept);
 }
 
+// 3n. 計算の速さ4択(quick / fast / normal / deep)と、じっくりの保証(deep >= normal、並列=順番)
+async function testEffortModes(box, patterns) {
+  section("3n. 計算の速さ(4択の既定値・移し替え・deep は normal 以上・並列と順番で一致)");
+  const dc = PKO.defaultCond();
+  check("既定値は fast・both", dc.effort === "fast" && dc.scope === "both");
+  const mFc = PKO.normalizeCond({ effort: "fast", scope: "core" });
+  const mUnk = PKO.normalizeCond({ effort: "unknown", scope: "core" });
+  const mQ = PKO.normalizeCond({ effort: "quick" }), mN = PKO.normalizeCond({ effort: "normal" }), mD = PKO.normalizeCond({ effort: "deep" });
+  check("移し替え:fast+core → fast+both、知らない値 → fast+both、quick/normal/deep はそのまま",
+    mFc.effort === "fast" && mFc.scope === "both" && mUnk.effort === "fast" && mUnk.scope === "both" &&
+    mQ.effort === "quick" && mQ.scope === "both" && mN.effort === "normal" && mN.scope === "both" && mD.effort === "deep" && mD.scope === "both");
+  if (document.getElementById("skipOracle").checked) { log("skip", "1週間の計算は飛ばしました"); return; }
+  const imp = PKO.importText([], JSON.stringify(box), pokemonDB);
+  const p = patterns[0];
+  const go = (effort, seq) => runWorker({ candidates: imp.box, cond: Object.assign({}, p.cond, { effort, scope: "both" }), recipeLv: p.recipeLv, stock: p.stock }, seq);
+  const [rq, rn, rd, rdSeq] = [await go("quick"), await go("normal"), await go("deep", false), await go("deep", true)];
+  check(`quick が最後まで動く(${Math.round(rq.total).toLocaleString()})`, Number.isFinite(rq.total) && rq.total > 0 && rq.sched.length === 21);
+  check(`deep は normal 以上(deep ${Math.round(rd.total).toLocaleString()} >= normal ${Math.round(rn.total).toLocaleString()})`, rd.total >= rn.total - 1e-6);
+  check("deep は並列と順番(1コア)で同じ編成・同じ週合計", rd.total === rdSeq.total && deepEq(rd.sched, rdSeq.sched), `${rd.total} / ${rdSeq.total}`);
+}
+
 async function testRebuild(box, patterns) {
   section("3k. 立て直し(T-014):週の途中から、今の在庫で日曜まで計算し直す");
   if (document.getElementById("skipOracle").checked) { log("skip", "飛ばしました"); return; }
@@ -981,6 +1002,7 @@ async function main() {
     await testWeekPlan(box, patterns);
     await testOrderStable(box, patterns);
     await testTlRefine(box, patterns);
+    await testEffortModes(box, patterns);
     await testRebuild(box, patterns);
     await testCcSwapWorker(box, patterns);
   } catch (err) { fail++; log("ng", "テストの途中で止まりました:" + err.message, err.stack); }

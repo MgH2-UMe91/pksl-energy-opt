@@ -275,6 +275,17 @@ button { cursor: pointer; }
   box-shadow: 0 3px 10px rgba(94, 71, 212, .28);
 }
 .btn.small { padding: 5px 10px; font-size: 12px; border-radius: 9px; }
+.ev-preset {
+  width: auto;
+  max-width: 100%;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 9px;
+  background: var(--panel2);
+  color: var(--text);
+  cursor: pointer;
+}
 .btn.danger { color: var(--ng); }
 .btnrow { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
 
@@ -302,6 +313,76 @@ input:focus, select:focus, textarea:focus {
 textarea { min-height: 80px; font-size: 12px; }
 label.check { display: inline-flex; align-items: center; gap: 6px; margin: 4px 10px 4px 0; font-size: 13px; }
 .favs { display: flex; flex-wrap: wrap; padding: 6px 8px; background: var(--panel2); border-radius: 10px; margin-bottom: 10px; }
+
+/* 計算の速さ(4択 2×2グリッド・枠色は各ポケモンの色) */
+.calc-effort-box { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; margin-bottom: 2px; border-bottom: 1px solid var(--line); }
+.calc-effort-lbl { font-size: 12px; font-weight: 600; color: var(--dim); }
+.effort-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 8px; margin-top: 2px; }
+.effort-opt, .effort-pill {
+  --ef-c: var(--accent);
+  --ef-bd: var(--line);
+  --ef-bg: var(--accent-soft);
+}
+.effort-opt {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1.5px solid var(--ef-bd);
+  border-radius: 11px;
+  background: var(--panel);
+  color: var(--text);
+  cursor: pointer;
+  transition: border-color .15s, background .15s, box-shadow .15s;
+}
+.effort-opt.is-quick,  .effort-pill.is-quick  { --ef-c: #d49b00; --ef-bd: rgba(212, 155, 0, .55);  --ef-bg: rgba(212, 155, 0, .13); }
+.effort-opt.is-fast,   .effort-pill.is-fast   { --ef-c: #3f9c35; --ef-bd: rgba(63, 156, 53, .55);  --ef-bg: rgba(63, 156, 53, .12); --ef-badge: #d64d63; }
+.effort-opt.is-normal, .effort-pill.is-normal { --ef-c: #3b7ea8; --ef-bd: rgba(59, 126, 168, .55); --ef-bg: rgba(59, 126, 168, .12); }
+.effort-opt.is-deep,   .effort-pill.is-deep   { --ef-c: #d66478; --ef-bd: rgba(214, 100, 120, .55); --ef-bg: rgba(214, 100, 120, .12); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .effort-opt.is-quick,  :root:not([data-theme="light"]) .effort-pill.is-quick  { --ef-c: #f2c94c; --ef-bd: rgba(242, 201, 76, .50);  --ef-bg: rgba(242, 201, 76, .16); }
+  :root:not([data-theme="light"]) .effort-opt.is-fast,   :root:not([data-theme="light"]) .effort-pill.is-fast   { --ef-c: #74c95b; --ef-bd: rgba(116, 201, 91, .50);  --ef-bg: rgba(116, 201, 91, .16); --ef-badge: #ef7689; }
+  :root:not([data-theme="light"]) .effort-opt.is-normal, :root:not([data-theme="light"]) .effort-pill.is-normal { --ef-c: #6eb3de; --ef-bd: rgba(110, 179, 222, .50); --ef-bg: rgba(110, 179, 222, .16); }
+  :root:not([data-theme="light"]) .effort-opt.is-deep,   :root:not([data-theme="light"]) .effort-pill.is-deep   { --ef-c: #f08fa0; --ef-bd: rgba(240, 143, 160, .50); --ef-bg: rgba(240, 143, 160, .16); }
+}
+:root[data-theme="dark"] .effort-opt.is-quick,  :root[data-theme="dark"] .effort-pill.is-quick  { --ef-c: #f2c94c; --ef-bd: rgba(242, 201, 76, .50);  --ef-bg: rgba(242, 201, 76, .16); }
+:root[data-theme="dark"] .effort-opt.is-fast,   :root[data-theme="dark"] .effort-pill.is-fast   { --ef-c: #74c95b; --ef-bd: rgba(116, 201, 91, .50);  --ef-bg: rgba(116, 201, 91, .16); --ef-badge: #ef7689; }
+:root[data-theme="dark"] .effort-opt.is-normal, :root[data-theme="dark"] .effort-pill.is-normal { --ef-c: #6eb3de; --ef-bd: rgba(110, 179, 222, .50); --ef-bg: rgba(110, 179, 222, .16); }
+:root[data-theme="dark"] .effort-opt.is-deep,   :root[data-theme="dark"] .effort-pill.is-deep   { --ef-c: #f08fa0; --ef-bd: rgba(240, 143, 160, .50); --ef-bg: rgba(240, 143, 160, .16); }
+.effort-opt.is-on {
+  border-color: var(--ef-c);
+  background: var(--ef-bg);
+  box-shadow: inset 0 0 0 1px var(--ef-c);
+}
+.effort-opt:has(input:focus-visible) { outline: 2px solid var(--ef-c); outline-offset: 2px; }
+.effort-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.effort-name { font-size: 13px; font-weight: 700; line-height: 1.3; color: var(--text); }
+.effort-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--ef-badge, var(--ef-c));
+  color: var(--accent-ink);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+.effort-time { font-size: 11px; line-height: 1.35; color: var(--dim); }
+.hero-label-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.effort-pill {
+  display: inline-block;
+  padding: 1px 7px;
+  border: 1px solid var(--ef-bd);
+  border-radius: 999px;
+  background: var(--ef-bg);
+  color: var(--text);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
 
 /* Toggle Switches for Conditions */
 .toggle-group { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
