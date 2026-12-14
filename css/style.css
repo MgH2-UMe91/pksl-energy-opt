@@ -1668,6 +1668,16 @@ dialog.edit-dlg #editForm { display: flex; flex-direction: column; max-height: c
 .rb-genki-slider input[type="range"] { width: 100%; accent-color: var(--accent); }
 
 .run-status-row { display: flex; align-items: center; gap: 8px; }
+#runStatusPanel:has(#btnCancel:not(.hidden)) #runMsg,
+#rebuildHost:has(#rbCancel:not(.hidden)) #rbMsg {
+  height: 2.9em;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
 
 /* Extra Filler Ingredient Assist (200-pot expansion etc.) */
 .extra-assist {
