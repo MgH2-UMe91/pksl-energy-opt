@@ -753,24 +753,68 @@ function buildResult(search, C, Cid, set, R, warnings, cond, msg) {
   const dayTot = [0, 1, 2, 3, 4, 5, 6].map(d => sim.dayE[d] + dish.mealE[3 * d] + dish.mealE[3 * d + 1] + dish.mealE[3 * d + 2]);
   const cc = PKO.ccExpect(sim.acc, ENERGY.greatSuccess, ENERGY.cookingChance.capPercent);
 
-  // 料理(21食):各食事のレシピ必須食材と、なべ余り枠の「すきま食材」アシストも添える
+  // 料理(21食):各食事のレシピ必須食材と、なべ余り枠の「安全すきま食材アシスト」を添える
+  // 今後のレシピで使わない食材を最優先にし、後の料理でも使う食材は「現在の在庫＋ここまでの供給」から次の2食分を温存した範囲だけ提案する
   const P = dish.P || new Array(21).fill(-1);
-  let mealEx = null;
+  const safeExtraByMeal = Array.from({ length: 21 }, () => []);
   try {
-    const det = tlEval(P, buildTimeline(sim, dish.gs, dish.caps, set, R), true);
-    if (det && det.ex) mealEx = det.ex;
+    const T = buildTimeline(sim, dish.gs, dish.caps, set, R);
+    const autoSt = (!set.stockVec && dish.stock) ? dish.stock : null;
+    const totSup = (m, k) => T.cumSup[m * KN + k] + (autoSt ? autoSt[k] : 0);
+    const needCum = new Float64Array(21 * KN);
+    const needAt = (m, k) => (P[m] >= 0 ? dish.R[P[m]].need[k] : 0);
+    for (let k = 0; k < KN; k++) {
+      let c = 0;
+      for (let m = 0; m < 21; m++) { c += needAt(m, k); needCum[m * KN + k] = c; }
+    }
+    const free = new Float64Array(21 * KN);
+    for (let k = 0; k < KN; k++) {
+      let mn = Infinity;
+      for (let m = 20; m >= 0; m--) {
+        const a = totSup(m, k) - needCum[m * KN + k];
+        if (a < mn) mn = a;
+        free[m * KN + k] = mn;
+      }
+    }
+    const usedEx = new Float64Array(KN);
+    const mStart = set.rebuild ? set.rebuild.startMeal : 0;
+    for (let m = mStart; m < 21; m++) {
+      const j = P[m];
+      if (j < 0) continue;
+      let slots = Math.max(0, Math.floor(dish.caps[m] - dish.R[j].count));
+      if (slots <= 0) continue;
+      const safeItems = [], warnItems = [];
+      // 第1パス:今後のレシピで一切使わない食材を単価の高い順に優先
+      for (const k of T.order) {
+        if (slots <= 0) break;
+        const fut = needCum[20 * KN + k] - needCum[m * KN + k];
+        if (fut > 0.5) continue;
+        const avail = Math.min(free[m * KN + k], totSup(m, k) - needCum[m * KN + k]) - usedEx[k];
+        const take = Math.min(slots, Math.floor(Math.max(0, avail)));
+        if (take >= 1) { safeItems.push([ING_NAMES[k], take, 0]); usedEx[k] += take; slots -= take; }
+      }
+      // 第2パス:まだ枠が残るときだけ、後の料理でも使う食材から「次の2食分を温存した余り」を提案
+      if (slots > 0) {
+        for (const k of T.order) {
+          if (slots <= 0) break;
+          const fut = needCum[20 * KN + k] - needCum[m * KN + k];
+          if (fut <= 0.5) continue;
+          const next2 = (m + 1 < 21 ? needAt(m + 1, k) : 0) + (m + 2 < 21 ? needAt(m + 2, k) : 0);
+          const safeNow = totSup(m, k) - needCum[m * KN + k] - next2;
+          const avail = Math.min(free[m * KN + k], safeNow) - usedEx[k];
+          const take = Math.min(slots, Math.floor(Math.max(0, avail)));
+          if (take >= 1) { warnItems.push([ING_NAMES[k], take, 1]); usedEx[k] += take; slots -= take; }
+        }
+      }
+      safeItems.sort((a, b) => b[1] - a[1]);
+      warnItems.sort((a, b) => b[1] - a[1]);
+      safeExtraByMeal[m] = safeItems.concat(warnItems);
+    }
   } catch (e) { /* 取得できなければ省略 */ }
   const meals = P.map((j, m) => {
     const need = j >= 0 ? ING_NAMES.map((name, k) => [name, dish.R[j].need[k]]).filter(x => x[1] > 0) : [];
     const needCount = j >= 0 ? dish.R[j].count : 0;
-    const extra = [];
-    if (mealEx && j >= 0) {
-      for (let k = 0; k < KN; k++) {
-        const v = mealEx[m * KN + k];
-        if (v >= 0.5) extra.push([ING_NAMES[k], Math.round(v)]);
-      }
-      extra.sort((a, b) => b[1] - a[1]);
-    }
+    const extra = safeExtraByMeal[m];
     return {
       m, recipe: j >= 0 ? dish.R[j].jp : null, label: j >= 0 ? dish.R[j].label : null, genre: j >= 0 ? dish.R[j].genre : null,
       energy: dish.mealE ? dish.mealE[m] : 0, baseEnergy: j >= 0 ? dish.Edish[j] : 0,

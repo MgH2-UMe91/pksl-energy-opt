@@ -94,9 +94,11 @@
       if (exList.length) {
         const isBig = remSlots >= 40 || x.cap >= 120;
         const exSum = exList.reduce((a, b) => a + b[1], 0);
+        const hasWarn = exList.some(it => it[2]);
         extraBox = `<div class="extra-assist${isBig ? " is-big" : ""}">
           <div class="extra-assist-head"><b>🥘 すきま食材アシスト</b><span class="note">余り枠 ${remSlots || exSum}個</span></div>
-          <div class="extra-chips">${exList.map(([n, c]) => `<span class="extra-chip" title="${esc(n)}">${PKO.ingEmoji(n)}<b>×${fmt(c)}</b></span>`).join("")}</div>
+          <div class="extra-chips">${exList.map(([n, c, w]) => `<span class="extra-chip${w ? " is-warn" : ""}" title="${esc(n)}${w ? "（後の料理でも使用・次の2食分は温存済み）" : ""}">${PKO.ingEmoji(n)}<b>×${fmt(c)}</b>${w ? '<span class="ex-w">⚠</span>' : ""}</span>`).join("")}</div>
+          ${hasWarn ? '<p class="note" style="margin:5px 0 0;">※⚠は後の料理でも使う食材（次の2食分は温存済み）。⚠なしから優先して入れると安全です。</p>' : ""}
         </div>`;
       } else if (remSlots >= 10 && !Array.isArray(x.extra)) {
         extraBox = `<p class="note" style="margin:6px 0 0;">※再計算すると、なべの余り枠(${remSlots}個)に入れるおすすめ食材が表示されます。</p>`;

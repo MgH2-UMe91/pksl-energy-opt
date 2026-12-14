@@ -1716,6 +1716,8 @@ dialog.edit-dlg #editForm { display: flex; flex-direction: column; max-height: c
   font-variant-numeric: tabular-nums;
 }
 .extra-chip b, .wrec-chip b { color: var(--accent); font-weight: 800; }
+.extra-chip.is-warn { border-color: color-mix(in srgb, var(--warn) 55%, var(--line)); background: color-mix(in srgb, var(--warn) 10%, var(--panel)); }
+.extra-chip .ex-w { font-size: 11px; color: var(--warn); margin-left: 1px; }
 
 /* Weekly Recipes Card under Gantt */
 .wrec-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
