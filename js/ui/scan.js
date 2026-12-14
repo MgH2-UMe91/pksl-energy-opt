@@ -50,8 +50,8 @@
     const el = $("bagSum");
     if (!el || !bag) return;
     const s = Object.values(bag.stock).reduce((a, b) => a + (Number(b) || 0), 0);
-    el.textContent = `合計 ${s} 個` + (s > PKO.STOCK_MAX ? `(元ツールの上限 ${PKO.STOCK_MAX}個を超えています)` : "");
-    el.style.color = s > PKO.STOCK_MAX ? "var(--ng)" : "";
+    el.textContent = `合計 ${s} 個` + (s > PKO.STOCK_MAX ? `（${PKO.STOCK_MAX}個超過・そのまま計算可）` : "");
+    el.style.color = s > PKO.STOCK_MAX ? "var(--warn)" : "";
   }
   function setBag(results) {
     const ok = results.filter(r => !r.error);

@@ -98,7 +98,7 @@ function prepare(msg) {
     rb.cc = Math.min(70, Math.max(0, Number(rbIn.cc) || 0)) / 100;
     rb.pot = Math.max(0, Math.floor(Number(rbIn.pot) || 0));
     set.rebuild = rb;
-  } else if (set.stockTotal > PKO.STOCK_MAX) throw new Error(`週末備蓄の合計が${PKO.STOCK_MAX}個を超えています(${set.stockTotal}個)`);
+  }
   if (set.ex.mode !== "normal" && new Set([set.ex.main, set.ex.sub1, set.ex.sub2]).size < 3) throw new Error("EXモードのメイン・サブのきのみは、3つとも違うタイプにしてください");
   // 育成チーム(育成チームで同期する日があるときだけ使う。画面からは渡さない)。育成チームの子は、探索の候補から外す
   const trainOn = !!PKO.trainSwapDaysOf(set);

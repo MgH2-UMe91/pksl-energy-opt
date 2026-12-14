@@ -283,8 +283,8 @@
     const el = $("stockTotal");
     if (!el) return;
     const s = ING_NAMES.reduce((a, n) => a + Math.max(0, Math.floor(Number(S().stock[n]) || 0)), 0);
-    el.textContent = `合計 ${s} / ${PKO.STOCK_MAX} 個` + (s > PKO.STOCK_MAX ? "(上限を超えています)" : "");
-    el.style.color = s > PKO.STOCK_MAX ? "var(--ng)" : "";
+    el.textContent = `合計 ${s} / ${PKO.STOCK_MAX} 個` + (s > PKO.STOCK_MAX ? "（上限超過・そのまま計算可）" : "");
+    el.style.color = s > PKO.STOCK_MAX ? "var(--warn)" : "";
   }
 
   function onChange(ev) {
