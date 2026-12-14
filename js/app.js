@@ -140,11 +140,15 @@
     const mid = hasRes && !stale;
     const onRebuild = document.body.dataset.tab === "rebuild";
     if (title) title.textContent = mid ? "今週の結果あり" : (stale ? "条件が変更されています" : "計算メニュー");
+    const modelOf = id => (PKO.EFFORT_MODES || []).find(m => m.id === id) || (PKO.EFFORT_MODES || [])[1] || { id: "fast", name: "はやおきネイティオ", time: "" };
+    const curEff = (PKO.effortModeOf && PKO.effortModeOf(S.cond && S.cond.effort)) ? S.cond.effort : "fast";
+    let curM = modelOf(curEff);
     const rbItem = {
+      key: "rb",
       primary: mid,
       ico: "🔄",
-      title: onRebuild ? "今の入力のまま立て直す" : "今の在庫から立て直す",
-      sub: onRebuild ? "現在の在庫・積み立てで日曜までを再計算" : (mid ? "おすすめ · 月曜の予定を残したまま途中から再計算" : "途中から日曜までを再計算（立て直しタブへ）"),
+      titleOf: m => onRebuild ? `「${m.name}」で今の入力のまま立て直す` : `「${m.name}」で立て直す`,
+      sub: onRebuild ? "現在の在庫・積み立てで日曜までを再計算" : (mid ? "月曜の予定を残したまま途中から再計算" : "途中から日曜までを再計算（立て直しタブへ）"),
       run: () => {
         dlg.close();
         if (onRebuild) { const b = PKO.$("rbRun"); if (b && !b.disabled) b.click(); }
@@ -152,10 +156,11 @@
       }
     };
     const optItem = {
+      key: "opt",
       primary: !mid,
       ico: "▶",
-      title: "週はじめから最適化する",
-      sub: !mid ? (stale ? "おすすめ · 条件・BOXの変更を反映して1週間を再計算" : "おすすめ · 月曜〜日曜の1週間を最適化") : "⚠ 週はじめの予定を上書きします",
+      titleOf: m => `「${m.name}」で週はじめから最適化`,
+      sub: !mid ? (stale ? "条件・BOXの変更を反映して1週間を再計算" : "月曜〜日曜の1週間を最適化") : "⚠ 週はじめの予定を上書きします",
       run: () => {
         dlg.close();
         PKO.showTab("result");
@@ -165,33 +170,46 @@
     };
     const items = mid ? [rbItem, optItem] : [optItem, rbItem];
     body.innerHTML = "";
-    // 計算の速さ(4択):計算メニューの上でそのまま選んで実行できる
-    const curEff = (PKO.effortModeOf && PKO.effortModeOf(S.cond && S.cond.effort)) ? S.cond.effort : "fast";
+    // ① 計算モデル(4択)を選ぶ
     const effBox = document.createElement("div");
     effBox.className = "calc-effort-box";
     effBox.setAttribute("role", "radiogroup");
-    effBox.setAttribute("aria-label", "計算の速さ");
-    effBox.innerHTML = `<div class="calc-effort-lbl">計算の速さ</div>
-      <div class="effort-grid">${(PKO.EFFORT_MODES || []).map(m => `<label class="effort-opt is-${PKO.esc(m.id)}${m.id === curEff ? " is-on" : ""}"><input type="radio" class="visually-hidden" name="calcEffort" value="${PKO.esc(m.id)}"${m.id === curEff ? " checked" : ""}><span class="effort-head"><span class="effort-name">${PKO.esc(m.name)}</span>${m.rec ? '<span class="effort-badge">おすすめ</span>' : ""}</span><span class="effort-time">${PKO.esc(m.time)}</span></label>`).join("")}</div>`;
+    effBox.setAttribute("aria-label", "計算モデルを選ぶ");
+    effBox.innerHTML = `<div class="calc-effort-head"><span class="calc-effort-lbl">① 計算モデルを選ぶ</span><span class="calc-effort-hint" id="calcEffHint">${PKO.esc(curM.time || "")}</span></div>
+      <div class="effort-grid">${(PKO.EFFORT_MODES || []).map(m => `<label class="effort-opt is-${PKO.esc(m.id)}${m.id === curEff ? " is-on" : ""}"><input type="radio" class="visually-hidden" name="calcEffort" value="${PKO.esc(m.id)}"${m.id === curEff ? " checked" : ""}><span class="effort-top"><span class="effort-name">${PKO.esc(m.name)}</span><span class="effort-check" aria-hidden="true"></span></span><span class="effort-meta">${m.rec ? '<span class="effort-badge">おすすめ</span>' : ""}<span class="effort-time">${PKO.esc(m.time)}</span></span></label>`).join("")}</div>`;
+    body.appendChild(effBox);
+
+    // ② 選んだモデルで実行
+    const stepDiv = document.createElement("div");
+    stepDiv.className = "calc-step-div";
+    stepDiv.innerHTML = `<span>② 選んだモデルで実行</span>`;
+    body.appendChild(stepDiv);
+
+    const actBtns = [];
+    items.forEach(it => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "sheet-item" + (it.primary ? " is-calc-main" : "");
+      btn.innerHTML = `<span class="sheet-ico${it.primary ? " is-calc-ico" : ""}">${it.ico}</span><span class="sheet-txt"><b class="calc-act-title">${PKO.esc(it.titleOf(curM))}</b><small>${PKO.esc(it.sub)}</small></span>`;
+      btn.addEventListener("click", it.run);
+      body.appendChild(btn);
+      actBtns.push({ it, titleEl: btn.querySelector(".calc-act-title") });
+    });
+
     effBox.addEventListener("change", ev => {
       const t = ev.target;
       if (!t || t.name !== "calcEffort") return;
       S.cond.effort = t.value;
       S.cond.scope = "both";
       PKO.saveCond();
+      curM = modelOf(S.cond.effort);
+      const hint = effBox.querySelector("#calcEffHint");
+      if (hint) hint.textContent = curM.time || "";
       effBox.querySelectorAll(".effort-opt").forEach(el => {
         const inp = el.querySelector('input[name="calcEffort"]');
         el.classList.toggle("is-on", !!inp && inp.value === S.cond.effort);
       });
-    });
-    body.appendChild(effBox);
-    items.forEach(it => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "sheet-item" + (it.primary ? " is-recommended" : "");
-      btn.innerHTML = `<span class="sheet-ico${it.primary ? " is-primary" : ""}">${it.ico}</span><span class="sheet-txt"><b>${PKO.esc(it.title)}</b><small>${PKO.esc(it.sub)}</small></span>`;
-      btn.addEventListener("click", it.run);
-      body.appendChild(btn);
+      actBtns.forEach(({ it, titleEl }) => { if (titleEl) titleEl.textContent = it.titleOf(curM); });
     });
     if (dlg.showModal) dlg.showModal();
   }

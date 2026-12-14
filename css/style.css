@@ -315,8 +315,39 @@ label.check { display: inline-flex; align-items: center; gap: 6px; margin: 4px 1
 .favs { display: flex; flex-wrap: wrap; padding: 6px 8px; background: var(--panel2); border-radius: 10px; margin-bottom: 10px; }
 
 /* 計算の速さ(4択 2×2グリッド・枠色は各ポケモンの色) */
-.calc-effort-box { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; margin-bottom: 2px; border-bottom: 1px solid var(--line); }
-.calc-effort-lbl { font-size: 12px; font-weight: 600; color: var(--dim); }
+.calc-effort-box { display: flex; flex-direction: column; gap: 6px; padding-bottom: 4px; }
+.calc-effort-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.calc-effort-lbl { font-size: 12.5px; font-weight: 800; color: var(--text); }
+.calc-effort-hint { font-size: 12px; color: var(--dim); }
+.calc-step-div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 2px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--dim);
+}
+.calc-step-div::before, .calc-step-div::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.sheet-item.is-calc-main {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.sheet-item.is-calc-main .sheet-txt small {
+  color: var(--accent-ink);
+  opacity: .88;
+}
+.sheet-ico.is-calc-ico {
+  background: rgba(255, 255, 255, .2);
+  border-color: rgba(255, 255, 255, .25);
+  color: var(--accent-ink);
+}
 .effort-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 8px; margin-top: 2px; }
 .effort-opt, .effort-pill {
   --ef-c: var(--accent);
@@ -328,16 +359,39 @@ label.check { display: inline-flex; align-items: center; gap: 6px; margin: 4px 1
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
   padding: 9px 10px;
-  border: 1.5px solid var(--ef-bd);
-  border-radius: 11px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
   background: var(--panel);
   color: var(--text);
+  opacity: .76;
   cursor: pointer;
-  transition: border-color .15s, background .15s, box-shadow .15s;
+  transition: border-color .15s, background .15s, box-shadow .15s, opacity .15s;
 }
+.effort-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; }
+.effort-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; }
+.effort-check {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  border-radius: 999px;
+  border: 1.5px solid var(--dim);
+  opacity: .45;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+}
+.effort-opt.is-on .effort-check {
+  border-color: var(--ef-c);
+  background: var(--ef-c);
+  color: #fff;
+  opacity: 1;
+}
+.effort-opt.is-on .effort-check::after { content: "✓"; }
 .effort-opt.is-quick,  .effort-pill.is-quick  { --ef-c: #d49b00; --ef-bd: rgba(212, 155, 0, .55);  --ef-bg: rgba(212, 155, 0, .13); }
 .effort-opt.is-fast,   .effort-pill.is-fast   { --ef-c: #3f9c35; --ef-bd: rgba(63, 156, 53, .55);  --ef-bg: rgba(63, 156, 53, .12); --ef-badge: #d64d63; }
 .effort-opt.is-normal, .effort-pill.is-normal { --ef-c: #3b7ea8; --ef-bd: rgba(59, 126, 168, .55); --ef-bg: rgba(59, 126, 168, .12); }
@@ -353,6 +407,7 @@ label.check { display: inline-flex; align-items: center; gap: 6px; margin: 4px 1
 :root[data-theme="dark"] .effort-opt.is-normal, :root[data-theme="dark"] .effort-pill.is-normal { --ef-c: #6eb3de; --ef-bd: rgba(110, 179, 222, .50); --ef-bg: rgba(110, 179, 222, .16); }
 :root[data-theme="dark"] .effort-opt.is-deep,   :root[data-theme="dark"] .effort-pill.is-deep   { --ef-c: #f08fa0; --ef-bd: rgba(240, 143, 160, .50); --ef-bg: rgba(240, 143, 160, .16); }
 .effort-opt.is-on {
+  opacity: 1;
   border-color: var(--ef-c);
   background: var(--ef-bg);
   box-shadow: inset 0 0 0 1px var(--ef-c);
