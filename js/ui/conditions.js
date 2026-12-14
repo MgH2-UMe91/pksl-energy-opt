@@ -78,9 +78,9 @@
     const ev = c.events;
     const searchMode = c.effort === "fast" ? "fast" : c.effort === "deep" ? "deep" : "normal";
     const searchOpts = [
-      ["fast", "速い（目安・主要な役から素早く探索）"],
-      ["normal", "標準（おすすめ・バランスよく両方探索）"],
-      ["deep", "じっくり（高精度・時間をかけて詰める）"]
+      ["fast", "速い（50匹で約50秒・目安）"],
+      ["normal", "標準（50匹で約1分半・おすすめ）"],
+      ["deep", "じっくり（50匹で約1分・高精度）"]
     ];
     $("condHost").innerHTML = `
     <div class="panel" data-csec="basic">

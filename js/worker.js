@@ -2,7 +2,13 @@
  * 画面 → Worker: { type:"start", candidates, cond, recipeLv, stock, trainSwapTeam }, { type:"cancel" }(画面側で terminate する)
  *   trainSwapTeam(なくてよい):育成チーム(candidates と同じ形、5匹まで)。育成チームで同期する日の日中の時間帯に固定して計算する(案A。画面からは渡さない)
  *   simFix(なくてよい、テスト用):その計算の間だけ PKO.SIM_FIX を上書きする(例 { box: false } でボックスの回復を切る)
- * Worker → 画面: { type:"progress", p, msg, best }, { type:"done", result }, { type:"error", message } */
+ * Worker → 画面: { type:"progress", p, msg, best }, { type:"done", result }, { type:"error", message }
+ *
+ * 並列の探索(T-028):"start" に parallel(手伝いの Worker の数、2以上)があると、この Worker はまとめ役になり、
+ * 並びごとの searchGen(A/B)と refineGen を、画面(js/runner.js)が起こす手伝いの Worker に任せる。順位付けから先は、この Worker で行う。
+ * Worker → 画面: { type:"task", id, task }, { type:"tasks-end" } / 画面 → Worker: { type:"task-progress", id, p, msg }, { type:"task-done", id, result }
+ * 画面 → 手伝い: { type:"task", id, msg("start" と同じ中身), task } / 手伝い → 画面: "task-progress"・"task-done"・"error"
+ * parallel がなければ、この Worker だけで順番に計算する。どちらでも結果は同じ(乱数の種・候補の並び・選ぶ順は変えない) */
 "use strict";
 // 1匹ごとの数値は、にとよんツールの計算(nito/nito-calc.js・nito-db.js・nito-prep.js)に置き換える。
 // 1週間の流れは元ツールの写し(nito-sim.js)で、料理のたびの げんき回復と睡眠中にためるスキルの数え方だけ、にとよんに合わせる。編成の探し方・料理は元ツールのまま
@@ -27,23 +33,51 @@ function loadData() {
   return dataReady;
 }
 
+const pending = new Map();   // まとめ役:手伝いに頼んだ仕事(番号 → { resolve, progress })
+let taskSeq = 0;
+function askHelper(task, progress) {
+  const id = ++taskSeq;
+  return new Promise(resolve => { pending.set(id, { resolve, progress }); postMessage({ type: "task", id, task }); });
+}
+
 onmessage = async ev => {
   const msg = ev.data || {};
-  if (msg.type !== "start") return;
+  if (msg.type === "task-progress" || msg.type === "task-done") {
+    const t = pending.get(msg.id);
+    if (!t) return;
+    if (msg.type === "task-progress") { if (t.progress) t.progress(msg.p, msg.msg); }
+    else { pending.delete(msg.id); t.resolve(msg.result); }
+    return;
+  }
+  if (msg.type !== "start" && msg.type !== "task") return;
+  const input = msg.type === "task" ? msg.msg : msg;
   try {
     await loadData();
     const keep = Object.assign({}, PKO.SIM_FIX);
-    if (msg.simFix && typeof msg.simFix === "object") Object.assign(PKO.SIM_FIX, msg.simFix);
+    if (input.simFix && typeof input.simFix === "object") Object.assign(PKO.SIM_FIX, input.simFix);
     let result;
-    try { result = run(msg); } finally { Object.assign(PKO.SIM_FIX, keep); }
-    postMessage({ type: "done", result });
+    try { result = msg.type === "task" ? runTask(input, msg.id, msg.task) : await run(input); }
+    finally { Object.assign(PKO.SIM_FIX, keep); }
+    postMessage(msg.type === "task" ? { type: "task-done", id: msg.id, result } : { type: "done", result });
   } catch (e) {
     postMessage({ type: "error", message: String(e && e.message || e), stack: String(e && e.stack || "") });
   }
 };
 
+// 手伝いの Worker:探索1回分(並び順 × 始め方)か、仕上げ1回分を計算する
+function runTask(msg, id, task) {
+  const { set, C, R, effort } = prepare(msg);
+  const gen = task.kind === "search" ? searchJob(C, set, R, effort, task.perm, task.scope) : refineJob(task.best, C, set, R);
+  let last = 0;
+  for (let r = gen.next(); ; r = gen.next()) {
+    if (r.done) return r.value;
+    const now = Date.now();
+    if (now - last > 150) { last = now; postMessage({ type: "task-progress", id, p: r.value.p, msg: r.value.msg }); }
+  }
+}
+
 // 元ツールの runOptimizer(optimizer.js 2825行目)と同じ準備・同じ探索
-function run(msg) {
+function prepare(msg) {
   const cond = PKO.normalizeCond(msg.cond);
   // 立て直し(T-014):msg.rebuild = { meal(まだ作っていない最初のごはん 0〜20), cooked, cc(積み立てた料理チャンス %), pot(なべの増加), stock(今の在庫 {食材名: 個数}), planSched(週はじめの予定の編成。番号の代わりに id) }
   // 今の在庫は手入力の備蓄として、そのごはんから使う。前の週からの持ち越しは使わず、積み立てた料理チャンスとなべの増加を最初のごはんに足す。元気は rebuild.e0(既定100)。useBoxGenki なら BOX の現在げんきを使い、未設定の子は e0
@@ -103,16 +137,26 @@ function run(msg) {
   const R = RECIPES.filter(r => !set.genre || r.genre === set.genre);
   if (R.some(r => r.estimated)) warnings.push("概算値のレシピ(" + R.filter(r => r.estimated).map(r => r.label).join("、") + ")は、基本エナジーを食材数から推定した値です");
   const effort = PKO.EFFORT[cond.effort] || 1;
+  return { rbIn, cond, set, C, Cid, Ckey, R, warnings, effort };
+}
 
+async function run(msg) {
+  const { rbIn, cond, set, C, Cid, Ckey, R, warnings, effort } = prepare(msg);
   const search = { done: false };
-  const gen = multiOrderGen(C, set, R, effort, orderPlanOf(cond.effort, C.length, set.teamSize), canonOrder(C, Ckey), search);
+  const plan = orderPlanOf(cond.effort, C.length, set.teamSize), base0 = canonOrder(C, Ckey);
   let last = 0, lastMsg = "";
-  for (const r of gen) {
+  const report = r => {
     const now = Date.now();
     if (now - last > 150 || r.msg !== lastMsg) {
       last = now; lastMsg = r.msg;
       postMessage({ type: "progress", p: r.p, msg: r.msg });
     }
+  };
+  if (msg.parallel >= 2) {
+    await multiOrderParallel(C, set, R, plan, base0, search, report);
+    postMessage({ type: "tasks-end" });
+  } else {
+    for (const r of multiOrderGen(C, set, R, effort, plan, base0, search)) report(r);
   }
   // 画面の週合計での仕上げ(T-022)
   last = 0;
@@ -165,7 +209,8 @@ function run(msg) {
 // 仕上げ(refineGen)は、並び順ごとに、2つの探索(主要な役から・全候補から)のよいほうにかけ、いちばん高いものを採る
 //   (前は上位とも届いた順の編成だけにかけていたので、仕上げの前の評価が低かった並び順のよい編成を取りこぼしていた。2026-12-09 の測定)
 // runs:並び順の数
-const ORDER_PLAN = { fast: { runs: 3 }, normal: { runs: 3 }, deep: { runs: 3 } };
+// refine: false は、並び順ごとの仕上げ(refineGen)をかけない。「さっと」(quick、T-028)だけ。画面の週合計での仕上げは TL_REFINE で軽くする
+const ORDER_PLAN = { quick: { runs: 3, refine: false }, fast: { runs: 3 }, normal: { runs: 3 }, deep: { runs: 3 } };
 // 候補が多いと、1回の探索が重くなる。候補の数で並び順の数を減らす(ORDER_N:[この数まで, 並び順の数])。それより多ければ1通り(きのみ順)。
 // 2026-12-10 の測定(本人の設定):100匹は、じっくりなら1通りでも3通りと同じ週合計(157秒・447秒)、ふつうは1通りで 6,469,259・2通りで 6,527,703(155秒・296秒)。
 // 54匹は、レベル順がないと固定の5体がよくならない(1通り 5,902,179、3通り 6,397,878)
@@ -176,9 +221,10 @@ const ORDER_CFG = { canon: true, refineAll: true, kinds: ["berry", "level", "ski
 function orderPlanOf(effortName, n, teamSize) {
   const p = ORDER_PLAN[effortName] || ORDER_PLAN.normal;
   const top = ORDER_CFG.top[effortName] || 1;
-  if (n <= (teamSize || TEAM_SIZE)) return { runs: 1, top };   // 候補が5体以下なら、並び順で結果は変わらない
+  const refine = p.refine !== false;
+  if (n <= (teamSize || TEAM_SIZE)) return { runs: 1, top, refine };   // 候補が5体以下なら、並び順で結果は変わらない
   const lim = (ORDER_CFG.orderN || ORDER_N).find(([max]) => n <= max);
-  return { runs: Math.min(p.runs, lim ? lim[1] : 1), top };
+  return { runs: Math.min(p.runs, lim ? lim[1] : 1), top, refine };
 }
 // 決まった順:レベルの高い順、同じなら中身の印の順。画面から届いた並び順によらず、同じ候補なら同じ順になる
 // 現在げんき・性別は並び順(=探索の結果)に影響させない。げんきを変えただけで週の結果が変わらないように
@@ -315,49 +361,66 @@ function* searchGen(C, set, R, effort, out) {
   out.baselineSched = fixed(team);
   out.done = true;
 }
-function* multiOrderGen(C, set, R, effort, plan, base0, out) {
-  const n = C.length, perms = ORDER_CFG.old ? orderPermsOld(base0, plan.runs) : orderPerms(C, set, R, plan.runs);
+// 探す仕事の一覧:並び順 k × 始め方 s(この順に結果をまとめる)
+function orderJobs(C, set, R, plan, base0) {
+  const perms = ORDER_CFG.old ? orderPermsOld(base0, plan.runs) : orderPerms(C, set, R, plan.runs);
   const scopes = set.scope === "both" ? ["core", "all"] : [set.scope];
-  const jobs = perms.length * scopes.length, P1 = 0.65;   // 進み具合:①に65%、②に35%
-  const sameSched = (a, b) => a.length === b.length && a.every((blk, i) => blk.length === b[i].length && blk.every((v, q) => v === b[i][q]));
+  const jobs = [];
+  for (let k = 0; k < perms.length; k++) for (const scope of scopes) jobs.push({ k, perm: perms[k], scope });
+  return { perms, scopes, jobs };
+}
+// 探索1回分:searchGen と、その編成の評価。ほかの回の結果は使わないので、別の Worker で動かせる
+function* searchJob(C, set, R, effort, perm, scope) {
+  const n = C.length, Ck = perm.map(i => C[i]), o = {};
+  // この回の番号(並べ替えた候補の番号)を、元の候補の番号に戻す。育成チーム(C.length から後ろ)はそのまま
+  const back = sc => sc.map(b => b.map(j => j < n ? perm[j] : j));
+  yield* searchGen(Ck, Object.assign({}, set, { scope }), R, effort, o);
+  const best = back(o.best), baselineSched = back(o.baselineSched);
   // 5体固定の週合計:結果に出すのと同じ時間を考えた評価(育成の入れ替え朝の減点なし)。bothGenBest の fixedTotal と同じ
   const fixedTotal = sc => {
     PKO.trainSwapOff(true);
     try { const tl = timelinePlan(sc, C, set, R, evaluatePlan(sc, C, set, R), 8000); return tl.sim.berryE + tl.sim.skillE + tl.dish.value; }
     finally { PKO.trainSwapOff(false); }
   };
+  return { best, baselineSched, coreCount: o.coreCount, v: strictTotal(best, C, set, R), bv: fixedTotal(baselineSched) };
+}
+// 探索の結果を、仕事の順にまとめる(まだ終わっていない回は null。飛ばす)
+function collectSearches(jobs, results) {
+  const sameSched = (a, b) => a.length === b.length && a.every((blk, i) => blk.length === b[i].length && blk.every((v, q) => v === b[i][q]));
   const found = [], fixedBy = {};
   let base = null;
-  for (let k = 0; k < perms.length; k++) {
-    const perm = perms[k], Ck = perm.map(i => C[i]);
-    // この回の番号(並べ替えた候補の番号)を、元の候補の番号に戻す。育成チーム(C.length から後ろ)はそのまま
-    const back = sc => sc.map(b => b.map(j => j < n ? perm[j] : j));
-    for (let s = 0; s < scopes.length; s++) {
-      const o = {}, job = k * scopes.length + s;
-      const tag = `探索 ${job + 1}/${jobs}:`;
-      for (const r of searchGen(Ck, Object.assign({}, set, { scope: scopes[s] }), R, effort, o)) yield { p: P1 * (job + r.p) / jobs, msg: tag + r.msg };
-      const best = back(o.best);
-      const dup = found.find(f => sameSched(f.best, best));
-      if (dup) dup.first = dup.first || k === 0;
-      else found.push({ best, v: strictTotal(best, C, set, R), scope: scopes[s], coreCount: o.coreCount, first: k === 0, k });
-      const bs = back(o.baselineSched), bv = fixedTotal(bs);
-      if (!(fixedBy[scopes[s]] >= bv)) fixedBy[scopes[s]] = bv;
-      if (!base || bv > base.v) base = { sched: bs, v: bv, scope: scopes[s], coreCount: o.coreCount };
-    }
-  }
-  // ② 仕上げをかけて、いちばん高いものを採る
+  jobs.forEach(({ k, scope }, j) => {
+    const r = results[j];
+    if (!r) return;
+    const dup = found.find(f => sameSched(f.best, r.best));
+    if (dup) dup.first = dup.first || k === 0;
+    else found.push({ best: r.best, v: r.v, scope, coreCount: r.coreCount, first: k === 0, k });
+    if (!(fixedBy[scope] >= r.bv)) fixedBy[scope] = r.bv;
+    if (!base || r.bv > base.v) base = { sched: r.baselineSched, v: r.bv, scope, coreCount: r.coreCount };
+  });
+  return { found, fixedBy, base };
+}
+// 仕上げをかける編成:並び順ごとに、よいほう(仕上げの前の評価)。前の版(ORDER_CFG.old)は上位 top と届いた順(1回目)の編成
+function topOf(found, plan) {
   found.sort((a, b) => b.v - a.v);
-  // 並び順ごとに、よいほう(仕上げの前の評価)に仕上げをかける。前の版(ORDER_CFG.old)は上位 top と届いた順(1回目)の編成
-  const top = ORDER_CFG.old || !ORDER_CFG.refineAll ? found.filter((f, i) => i < Math.max(1, plan.top) || f.first)
+  if (!plan.refine) return [];
+  return ORDER_CFG.old || !ORDER_CFG.refineAll ? found.filter((f, i) => i < Math.max(1, plan.top) || f.first)
     : found.filter((f, i) => found.findIndex(g => g.k === f.k) === i);
-  let win = null;
-  for (let t = 0; t < top.length; t++) {
-    const f = top[t], s = { best: f.best.map(b => b.slice()) };
-    const tag = top.length > 1 ? `仕上げ ${t + 1}/${top.length}:` : "仕上げ:";
-    for (let g = refineGen(s, C, set, R), r = g.next(); !r.done; r = g.next()) yield { p: P1 + (1 - P1) * (t + Math.min(1, r.value || 0)) / top.length, msg: tag + "全候補で入れ替えを試しています…" };
-    const v = s.refinedGain > 0 ? strictTotal(s.best, C, set, R) : f.v;
-    if (!win || v > win.v) win = { best: s.best, v, refinedGain: s.refinedGain || 0, scope: f.scope, coreCount: f.coreCount };
-  }
+}
+// 仕上げ1回分
+function* refineJob(best, C, set, R) {
+  const s = { best: best.map(b => b.slice()) };
+  for (let g = refineGen(s, C, set, R), r = g.next(); !r.done; r = g.next()) yield { p: Math.min(1, r.value || 0), msg: "全候補で入れ替えを試しています…" };
+  return { best: s.best, refinedGain: s.refinedGain || 0, v: s.refinedGain > 0 ? strictTotal(s.best, C, set, R) : null };
+}
+// いちばん高いものを採って、結果にする
+function finishOrder(C, set, R, out, found, base, fixedBy, top, refined) {
+  // 仕上げをかけないとき(「さっと」)は、仕上げの前の評価がいちばん高い編成を採る(found は topOf で高い順に並んでいる)
+  let win = top.length ? null : { best: found[0].best, refinedGain: 0, scope: found[0].scope, coreCount: found[0].coreCount };
+  top.forEach((f, t) => {
+    const s = refined[t], v = s.refinedGain > 0 ? s.v : f.v;
+    if (!win || v > win.v) win = { best: s.best, v, refinedGain: s.refinedGain, scope: f.scope, coreCount: f.coreCount };
+  });
   out.best = win.best; out.bestEv = evaluatePlan(win.best, C, set, R);
   out.refinedGain = win.refinedGain;
   out.coreCount = win.scope === "all" ? 0 : win.coreCount;
@@ -369,6 +432,66 @@ function* multiOrderGen(C, set, R, effort, plan, base0, out) {
   out.orderTotals = found.map(f => f.v);
   out.done = true;
 }
+// この Worker だけで順番に探す
+function* multiOrderGen(C, set, R, effort, plan, base0, out) {
+  const { jobs } = orderJobs(C, set, R, plan, base0), P1 = plan.refine ? 0.65 : 0.97;   // 進み具合:①に65%、②に35%(仕上げがなければ①だけ)
+  const results = [];
+  for (let j = 0; j < jobs.length; j++) {
+    const tag = `探索 ${j + 1}/${jobs.length}:`;
+    const g = searchJob(C, set, R, effort, jobs[j].perm, jobs[j].scope);
+    let r = g.next();
+    for (; !r.done; r = g.next()) yield { p: P1 * (j + r.value.p) / jobs.length, msg: tag + r.value.msg };
+    results.push(r.value);
+  }
+  // ② 仕上げをかけて、いちばん高いものを採る
+  const { found, fixedBy, base } = collectSearches(jobs, results);
+  const top = topOf(found, plan), refined = [];
+  for (let t = 0; t < top.length; t++) {
+    const tag = top.length > 1 ? `仕上げ ${t + 1}/${top.length}:` : "仕上げ:";
+    const g = refineJob(top[t].best, C, set, R);
+    let r = g.next();
+    for (; !r.done; r = g.next()) yield { p: P1 + (1 - P1) * (t + r.value.p) / top.length, msg: tag + r.value.msg };
+    refined.push(r.value);
+  }
+  finishOrder(C, set, R, out, found, base, fixedBy, top, refined);
+}
+// 手伝いの Worker で同時に探す(T-028)。並び順の A と B がそろったら、その並び順の仕上げを先に始める。
+// 仕上げの結果は、渡した編成だけで決まる。そろってから順番の計算と同じ選び方をして、先に始めた分に当てはまらないものは、そのとき頼む
+async function multiOrderParallel(C, set, R, plan, base0, out, report) {
+  const { perms, scopes, jobs } = orderJobs(C, set, R, plan, base0), P1 = plan.refine ? 0.65 : 0.97;
+  const results = jobs.map(() => null), jobP = jobs.map(() => 0), refines = new Map();
+  let done = 0, shown = 0, searchMsg = "固定の5体を探しています…";
+  const progress = () => {
+    const ps = [...refines.values()].map(x => x.p).sort((a, b) => b - a).slice(0, perms.length);
+    const p = P1 * jobP.reduce((a, b) => a + b, 0) / jobs.length + (1 - P1) * ps.reduce((a, b) => a + b, 0) / perms.length;
+    shown = Math.max(shown, Math.min(1, p));
+    report({ p: shown, msg: done < jobs.length ? `探索 ${done}/${jobs.length} 完了:${searchMsg}` : "仕上げ:全候補で入れ替えを試しています…" });
+  };
+  const refine = best => {
+    const key = JSON.stringify(best);
+    let x = refines.get(key);
+    if (!x) {
+      x = { p: 0 };
+      refines.set(key, x);
+      x.result = askHelper({ kind: "refine", best }, p => { x.p = p; progress(); }).then(r => { x.p = 1; progress(); return r; });
+    }
+    return x.result;
+  };
+  progress();
+  await Promise.all(jobs.map((job, j) =>
+    askHelper({ kind: "search", perm: job.perm, scope: job.scope }, (p, m) => { jobP[j] = p; searchMsg = m; progress(); }).then(r => {
+      results[j] = r; jobP[j] = 1; done++;
+      if (plan.refine && done < jobs.length && jobs.every((o, i) => o.k !== job.k || results[i])) {
+        const early = topOf(collectSearches(jobs, results).found, plan).find(f => f.k === job.k);
+        if (early) refine(early.best);
+      }
+      progress();
+    })));
+  const { found, fixedBy, base } = collectSearches(jobs, results);
+  const top = topOf(found, plan);
+  const refined = await Promise.all(top.map(f => refine(f.best)));
+  finishOrder(C, set, R, out, found, base, fixedBy, top, refined);
+}
 
 // 画面の週合計での仕上げ(T-022、2026-12-11)。
 // 探索は時間を考えない週の見積もり(evaluatePlan)で編成を選ぶが、画面の週合計は食材の届く時刻を考えた献立(timelinePlan)で出す。
@@ -379,7 +502,8 @@ function* multiOrderGen(C, set, R, effort, plan, base0, out) {
 // 残す条件:週合計が上がる、または週合計が同じで入れ替えの回数が減る。
 // 先に安い回数(screenIters)で当たりをつけ、今の値から screenTol 以上は下がらないものだけ iters 回で確かめる。確かめる回数は maxCheck まで。
 // 減点つきの評価(伝説・幻のルール、育成チームでの同期)で比べるので、ルールを破る替え方は残らない。timelinePlan の乱数の種は決まっているので、同じ入力なら同じ結果になる
-const TL_REFINE = { on: true, iters: 30000, screenIters: 3000, screenTol: 0.001, others: 2, passes: 1, maxCheck: { fast: 40, normal: 80, deep: 160 } };
+const TL_REFINE = { on: true, iters: 30000, screenIters: 3000, screenTol: 0.001, others: 2, passes: 1, maxCheck: { quick: 10, fast: 40, normal: 80, deep: 160 },
+  screenItersOf: { quick: 1000 } };   // 「さっと」(T-028)は当たりをつける回数も減らす
 function schedSwaps(s, from) { let n = 0; for (let b = Math.max(1, from + 1); b < s.length; b++) for (const x of s[b]) if (!s[b - 1].includes(x)) n++; return n; }
 function* tlRefineGen(search, C, set, R, effortName) {
   const cfg = TL_REFINE, s0 = search.best;
@@ -388,7 +512,8 @@ function* tlRefineGen(search, C, set, R, effortName) {
   const t0 = Date.now(), n = C.length;
   const from = set.rebuild ? set.rebuild.startBlock : 0;   // 立て直しでは、過ぎた時間帯は変えない
   const tot = (s, it) => { const tl = timelinePlan(s, C, set, R, evaluatePlan(s, C, set, R), it); return tl.sim.berryE + tl.sim.skillE + tl.dish.value; };
-  let cur = s0.map(b => b.slice()), curV = tot(cur, cfg.iters), curS = tot(cur, cfg.screenIters), curSw = schedSwaps(cur, from);
+  const screenIters = cfg.screenItersOf[effortName] || cfg.screenIters;
+  let cur = s0.map(b => b.slice()), curV = tot(cur, cfg.iters), curS = tot(cur, screenIters), curSw = schedSwaps(cur, from);
   const startV = curV, startSw = curSw;
   const maxCheck = cfg.maxCheck[effortName] || cfg.maxCheck.normal;
   let checks = 0, screens = 0, kept = 0;
@@ -410,7 +535,7 @@ function* tlRefineGen(search, C, set, R, effortName) {
         for (const y of opts) {
           if (checks >= maxCheck) break;
           const s = cur.map(t => t.slice()); s[b][q] = y;
-          const vs = tot(s, cfg.screenIters); screens++;
+          const vs = tot(s, screenIters); screens++;
           if (vs < curS - cfg.screenTol * Math.abs(curS)) continue;
           const v = tot(s, cfg.iters), sw = schedSwaps(s, from); checks++;
           if (v > curV + 1e-6 || (v >= curV - 1e-6 && sw < curSw)) { cur = s; curV = v; curS = vs; curSw = sw; kept++; moved = true; break; }

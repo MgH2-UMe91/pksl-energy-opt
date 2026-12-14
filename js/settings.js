@@ -391,7 +391,7 @@
       ingBoost: list.filter(e => e.kind === "ingBoost" && e.ing).map(e => ({ ing: e.ing, m: e.value > 0 ? e.value : 1 }))
     };
   };
-  PKO.EFFORT = { fast: 0.4, normal: 1, deep: 3 };
+  PKO.EFFORT = { quick: 0.4, fast: 0.4, normal: 1, deep: 3 };   // quick(さっと):探し方は fast と同じ。仕上げの違いは js/worker.js
 
   // 料理チャンスの積み上げ:expectedGreatSuccess(optimizer.js 565行目)と同じ計算を、分布を残しながら行う。
   // 返り値:mu(期待倍率)・p(大成功確率)は engine と同じ値。stack[m] = その料理の時点の積み上げの期待値(0〜cap)
