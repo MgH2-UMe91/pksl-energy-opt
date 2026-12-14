@@ -115,9 +115,14 @@
     </div>
 
     <div class="panel" data-csec="stock">
-      <div class="rlvhead"><h2 class="withinfo">週末備蓄・持ち越し<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="bagInfo">i</button></h2>
+      <div class="rlvhead"><h2 class="withinfo">持ち越し・週末備蓄<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="bagInfo">i</button></h2>
         <label class="iconbtn rlvadd" title="食材の画面のスクショを読む"><input type="file" id="bagFile" accept="image/*" multiple class="visually-hidden" aria-label="食材の画面のスクショから備蓄を読む"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>食材画面を読む</span></label></div>
       <div class="infotip hidden" id="bagInfo" role="note">バッグ → 食材 の画面のスクショを選びます(上とスクロール後の2枚など)。食材名でまとめ、写っていない食材は0個とします。読み取った個数は、確認の画面で直してから「手動」の個数に入れられます。</div>
+      <div class="grid2">
+        ${numField("carryBoost", "持ち越しエナジー", 'min="0" step="1"')}
+        ${numField("carryPot", "持ち越し:なべ拡張(個)", 'min="0" step="1"')}
+        ${numField("carryCC", "持ち越し:大成功率アップ(%)", 'min="0" max="100" step="1"')}
+      </div>
       ${selField("stockInput", "備蓄の入れ方", [["auto", "自動(総数だけ入れて、組み合わせはツールが提案)"], ["manual", "手動(食材ごとに個数を入れる)"]])}
       <div id="bagSlot"></div>
       <div class="${c.stockInput === "manual" ? "hidden" : ""}">
@@ -127,11 +132,6 @@
       <div class="${c.stockInput === "manual" ? "" : "hidden"}">
         <div class="grid2">${ING_NAMES.map(n => `<label class="field"><span>${esc(n)}</span><input type="number" min="0" step="1" data-stock="${esc(n)}" value="${esc(S().stock[n] ?? "")}" inputmode="numeric"></label>`).join("")}</div>
         <p class="note" id="stockTotal"></p>
-      </div>
-      <div class="grid2">
-        ${numField("carryBoost", "持ち越し:料理エナジーのブースト", 'min="0" step="1"')}
-        ${numField("carryPot", "持ち越し:なべ拡張(個)", 'min="0" step="1"')}
-        ${numField("carryCC", "持ち越し:大成功率アップ(%)", 'min="0" max="100" step="1"')}
       </div>
     </div>
 
