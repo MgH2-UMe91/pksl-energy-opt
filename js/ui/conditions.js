@@ -68,7 +68,28 @@
   function parkBag() { const b = $("scanBagHost"); if (b) $("condHost").before(b); }
   function placeBag() { const b = $("scanBagHost"), slot = $("bagSlot"); if (b && slot) slot.appendChild(b); }
 
+  // 描き直しでスクロールの位置とキーボードのフォーカスが飛ばないよう、描く前に覚えて、描いたあとに戻す
+  function focusSelector(el) {
+    if (!el || el === document.body) return "";
+    if (el.id) return `#${el.id}`;
+    for (const a of ["data-stock-preset", "data-sp-copy-to", "data-stock", "data-k", "data-time-tab"]) {
+      if (el.hasAttribute && el.hasAttribute(a)) return `[${a}="${el.getAttribute(a)}"]`;
+    }
+    return "";
+  }
   function render() {
+    const host = $("condHost");
+    const scrolls = [];
+    for (let n = host; n && n !== document.documentElement; n = n.parentElement) if (n.scrollTop || n.scrollLeft) scrolls.push([n, n.scrollTop, n.scrollLeft]);
+    const wx = window.scrollX, wy = window.scrollY;
+    const ae = document.activeElement;
+    const sel = host && ae && host.contains(ae) ? focusSelector(ae) : "";
+    renderInner();
+    if (sel) { const el = host.querySelector(sel); if (el && typeof el.focus === "function") el.focus({ preventScroll: true }); }
+    for (const [n, t, l] of scrolls) { n.scrollTop = t; n.scrollLeft = l; }
+    if (window.scrollX !== wx || window.scrollY !== wy) window.scrollTo(wx, wy);
+  }
+  function renderInner() {
     parkBag();
     const c = S().cond;
     // EXの選択欄の初期値は元ツールと同じ TYPE_NAMES[0..2]

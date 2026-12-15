@@ -1327,6 +1327,22 @@ async function testPhase1Features(box) {
   check("注意欄マスキング:決まった形でない文は置き換えない(「の」「幻」でも崩れない)",
     PKO.maskWarningText(oddWarn, shortR, { mask: true }) === oddWarn &&
     PKO.maskWarningText("スキル効果を反映していない候補(実際より弱く評価されます):の(料理チャンスS)、幻", shortR, { mask: true }) === "スキル効果を反映していない候補(実際より弱く評価されます):ピカチュウ Lv.30(料理チャンスS)、イーブイ Lv.20");
+  // 種族名が分からない子(古い結果で、BOXにもいない)は、隠す設定が ON ならニックネームを出さない
+  const unkPoke = { i: 0, id: "gone1", label: "ひみつの名前" };
+  check("種族名マスキング:種族名が分からない子は、ONなら「(不明)」でニックネームを出さず、OFFは今までどおり",
+    PKO.formatPokeName(unkPoke, { mask: true, box: [sampleEntry] }) === "(不明)" &&
+    PKO.formatPokeName(Object.assign({ lv: 33 }, unkPoke), { mask: true, box: [] }) === "(不明) Lv.33" &&
+    PKO.formatPokeName(unkPoke, { mask: false, box: [sampleEntry] }) === "ひみつの名前" &&
+    !PKO.maskWarningText("いちばん低い子", { pokes: [unkPoke] }, { mask: true }).includes("ひみつ"));
+  // 同じ取り込みに同じ種族・同じニックネームが2件以上:マージせず新しく入れ、そのことを知らせる(マージOFFでは知らせない)
+  const mkTwin = (lv, label) => PKO.sanitizeEntry({ p: "ライチュウ", label, lv, sl: 3, pat: "aaa", nu: "other", nd: "other", subs: ["その他", "その他", "その他", "その他", "その他"] });
+  const twinA = mkTwin(30, "そっくり"), twinB = mkTwin(31, "そっくり");
+  const twinPlan = PKO.planImport([], [twinA, twinB, mkTwin(32, "ひとり")], db, { merge: true });
+  const twinRes = PKO.applyImportPlan([], twinPlan, { action: "merge" });
+  const twinOff = PKO.applyImportPlan([], PKO.planImport([], [twinA, twinB], db, { merge: false }), { action: "merge" });
+  check("取り込み:同じ種族・同じニックネームが同じ取り込みに2件あると、マージせず新しく入れたことを知らせる(OFFでは出さない)",
+    twinPlan.multi.length === 2 && twinRes.added === 3 && twinRes.multiAdded === 2 && twinRes.message.includes("同じ種族・同じニックネームの個体が複数あった") &&
+    twinRes.message.includes("2件") && twinRes.message.includes("ライチュウ「そっくり」") && !twinRes.message.includes("(2)") && !twinOff.message.includes("複数あった") && twinOff.added === 2, twinRes.message);
   // OCR のまとめて取り込み:入らなかった下書きは理由つきで残す(同じ内容・上限)
   const ocBox = [PKO.sanitizeEntry({ id: "ex1", p: "デデンネ", label: "もと", lv: 40, sl: 3, pat: "aaa", nu: "other", nd: "other", subs: ["その他", "その他", "その他", "その他", "その他"] })];
   const mk2 = (lv, label) => PKO.sanitizeEntry({ p: "ライチュウ", label, lv, sl: 3, pat: "aaa", nu: "other", nd: "other", subs: ["その他", "その他", "その他", "その他", "その他"] });

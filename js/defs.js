@@ -244,7 +244,8 @@
       }
       return label || species;
     }
-    const base = species || label;
+    // 種族名が分からないときは、隠す設定が ON ならニックネームを出さない(古い結果で、BOXから消えた子など)
+    const base = species || (label ? "(不明)" : "");
     if (!base) return "";
     if (opts.hasLevel) return base;
     const nLv = Number(lv);

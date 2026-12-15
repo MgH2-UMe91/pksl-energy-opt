@@ -441,7 +441,7 @@
       }
     }
 
-    const adds = [], merges = [];
+    const adds = [], merges = [], multi = [];   // multi = 同じ取り込みに同じ種族・同じニックネームが2件以上あり、マージせず新しく入れる個体
     let dup = 0;
     const plannedAdds = [];
     for (const e of resolved) {
@@ -457,9 +457,10 @@
       if (box.some(x => PKS.sameContent(x, e)) || plannedAdds.some(x => PKS.sameContent(x, e))) { dup++; continue; }
       plannedAdds.push(e);
       adds.push(e);
+      if (merge && PKO.hasExplicitNickname(e) && batchCount.get(e.p + "\0" + e.label) > 1) multi.push(e);
     }
     return {
-      adds, merges, dup, unknown,
+      adds, merges, multi, dup, unknown,
       invalid: opts.invalid || 0,
       notes: (opts.notes || []).slice(),
       kind: opts.kind || null,
@@ -496,6 +497,7 @@
     choice = choice || { action: "merge" };
     const out = box.slice();
     let added = 0, merged = 0, dup = plan.dup || 0, over = 0, skipped = 0;
+    const multiAdded = [];
     const toAdd = (plan.adds || []).slice();
 
     if (choice.action === "new") {
@@ -520,6 +522,7 @@
       e.label = PKS.uniqueLabel(out, e.label);
       out.push(e);
       added++;
+      if (plan.multi && plan.multi.includes(raw)) multiAdded.push({ p: e.p, label: raw.label });   // 名前は(2)をつける前のもの
     }
 
     const parts = [];
@@ -530,8 +533,14 @@
     if (plan.unknown) parts.push(`ポケモンのデータ(にとよんツール)にないポケモン${plan.unknown}件は、計算できないためスキップ`);
     if (plan.invalid) parts.push(`不正なデータ${plan.invalid}件はスキップ`);
     if (over) parts.push(`上限(${PKO.BOX_MAX}匹)を超えた${over}件はスキップ`);
+    if (multiAdded.length) {
+      // 名前が決められないので、マージせず新しい個体として入れたことを知らせる。隠す設定が ON のときはニックネームを出さない
+      const masked = PKO.isMaskSpecies && PKO.isMaskSpecies();
+      const names = [...new Set(multiAdded.map(e => masked ? e.p : `${e.p}「${e.label}」`))];
+      parts.push(`同じ取り込みに同じ種族・同じニックネームの個体が複数あったので、マージせず新しい個体として入れました(${multiAdded.length}件:${names.slice(0, 3).join("、")}${names.length > 3 ? "ほか" : ""})`);
+    }
     for (const n of plan.notes || []) parts.push(n);
-    return { box: out, added, merged, dup, over, skipped, message: parts.join("/"), ok: (added + merged) > 0 };
+    return { box: out, added, merged, dup, over, skipped, multiAdded: multiAdded.length, message: parts.join("/"), ok: (added + merged) > 0 };
   };
 
   // 取り込み:テキストの形式を見分けて、BOXに足す。box は書き換えずに新しい配列を返す

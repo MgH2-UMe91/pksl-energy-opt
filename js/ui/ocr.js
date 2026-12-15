@@ -169,7 +169,7 @@
     }
     const went = valid.length - kept.length;
     if (valid.length === 1) {
-      const lbl = valid[0].entry.label;
+      const lbl = PKO.formatPokeName(valid[0].entry);   // 隠す設定が ON なら「種族名 Lv.XX」
       if (!went) return false;
       $("ocrMsg").textContent = r.merged ? `「${lbl}」を更新(マージ)しました` : `「${lbl}」をBOXに入れました`;
     } else {

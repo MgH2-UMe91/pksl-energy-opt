@@ -174,7 +174,7 @@
       $("editDlg").close();
     });
     if (!isNew) $("editDel").addEventListener("click", () => {
-      if (!confirm(`「${entry.label}」を削除します。よろしいですか?`)) return;
+      if (!confirm(`「${PKO.formatPokeName(entry)}」を削除します。よろしいですか?`)) return;
       S().box.splice(S().box.indexOf(entry), 1);
       PKO.saveBox();
       $("editDlg").close();
