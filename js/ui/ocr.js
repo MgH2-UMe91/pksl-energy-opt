@@ -128,26 +128,61 @@
     if (t.tagName === "SELECT" || t.type === "number") rerenderCard(x);
   }
 
-  function addDraft(x) {
-    const box = S().box, el = document.querySelector(`.ocr-card[data-id="${x.id}"] [data-msg]`);
+  function draftToEntry(x) {
+    const el = document.querySelector(`.ocr-card[data-id="${x.id}"] [data-msg]`);
     const say = (t, ok) => { if (el) { el.textContent = t; el.className = "msg " + (ok ? "ok" : "ng"); } };
-    if (!x.d.p || !S().db.some(q => q.name === x.d.p)) { say("ポケモンを選んでください"); return false; }
-    if (!Number(x.d.lv)) { say("レベルを入れてください"); return false; }
+    if (!x.d.p || !S().db.some(q => q.name === x.d.p)) { say("ポケモンを選んでください"); return null; }
+    if (!Number(x.d.lv)) { say("レベルを入れてください"); return null; }
     const e = PKO.entryFromDraft(x.d);
-    if (!e) { say("入力を確かめてください"); return false; }
-    if (box.some(b => PKS.sameContent(b, e))) { say("同じ内容の個体がすでにBOXにあります"); return false; }
-    if (box.length >= PKO.BOX_MAX) { say(`BOXは${PKO.BOX_MAX}匹までです`); return false; }
-    e.id = PKS.newSavedId();
-    e.label = PKS.uniqueLabel(box, e.label);
-    box.push(e);
-    PKO.saveBox();
-    drop(x);
-    $("ocrMsg").textContent = `「${e.label}」をBOXに入れました`; $("ocrMsg").className = "msg ok";
-    return true;
+    if (!e) { say("入力を確かめてください"); return null; }
+    return { entry: e, say };
   }
+
+  async function addDrafts(list) {
+    const mergeCb = $("ocrMerge");
+    const merge = !!(mergeCb && mergeCb.checked);
+    const valid = [];
+    for (const x of list) {
+      const r = draftToEntry(x);
+      if (r) valid.push({ x, entry: r.entry, say: r.say });
+    }
+    if (!valid.length) return false;
+
+    const plan = PKO.planImport(S().box, valid.map(v => v.entry), S().db, { merge });
+    let choice = { action: "merge" };
+    if (merge && plan.merges.length) {
+      choice = await PKO.confirmMerge(plan);
+      if (choice.action === "cancel") {
+        $("ocrMsg").textContent = "取り込みをキャンセルしました"; $("ocrMsg").className = "msg";
+        return false;
+      }
+    }
+    const before = S().box;
+    const r = PKO.applyImportPlan(before, plan, choice);
+    const outs = PKO.draftOutcomes(before, r, plan, choice, valid.map(v => v.entry));
+    if (r.added || r.merged) { S().box = r.box; PKO.saveBox(); }
+    for (const [i, v] of valid.entries()) if (outs[i].ok) drop(v.x);   // 入った下書きだけ消す。入らなかった下書きは理由つきで残す
+    const kept = valid.filter((v, i) => !outs[i].ok);
+    for (const v of kept) {
+      const el = document.querySelector(`.ocr-card[data-id="${v.x.id}"] [data-msg]`);
+      if (el) { el.textContent = outs[valid.indexOf(v)].reason; el.className = "msg ng"; }
+    }
+    const went = valid.length - kept.length;
+    if (valid.length === 1) {
+      const lbl = valid[0].entry.label;
+      if (!went) return false;
+      $("ocrMsg").textContent = r.merged ? `「${lbl}」を更新(マージ)しました` : `「${lbl}」をBOXに入れました`;
+    } else {
+      $("ocrMsg").textContent = r.message + (kept.length ? `(入らなかった${kept.length}件は一覧に残しています)` : "");
+    }
+    $("ocrMsg").className = "msg " + (went ? "ok" : "ng");
+    return went > 0;
+  }
+  function addDraft(x) { return addDrafts([x]); }
   function drop(x) {
     URL.revokeObjectURL(x.url);
-    drafts.splice(drafts.indexOf(x), 1);
+    const idx = drafts.indexOf(x);
+    if (idx >= 0) drafts.splice(idx, 1);
     render();
   }
 
@@ -169,7 +204,10 @@
     });
     $("ocrList").addEventListener("change", onChange);
     $("ocrList").addEventListener("click", onClick);
-    $("ocrAddAll").addEventListener("click", () => { for (const x of drafts.filter(q => q.d).slice()) addDraft(x); });
+    $("ocrAddAll").addEventListener("click", () => { addDrafts(drafts.filter(q => q.d).slice()); });
+    // 誤マージ防止:OCRダイアログを閉じるときも毎回チェックをOFFに戻す
+    const ocrDlg = $("ocrDlg");
+    if (ocrDlg) ocrDlg.addEventListener("close", () => { const cb = $("ocrMerge"); if (cb) cb.checked = false; });
     $("ocrOffline").addEventListener("click", () => PKO.cacheOcrFiles($("ocrOfflineMsg")));
     PKO.ocrCacheStatus().then(t => { $("ocrOfflineMsg").textContent = t; });
   };

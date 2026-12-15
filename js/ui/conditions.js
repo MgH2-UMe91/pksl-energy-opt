@@ -9,6 +9,8 @@
   let activeDay = 0;   // 「曜日ごと」のときに表示中の曜日(月=0〜日=6)
   let copyMsg = "";    // 「この日を全曜日にコピー」を押したあとの一言
   let activeSub = "basic";   // 条件タブ内のサブタブ(basic / stock / time / recipe)
+  let presetMode = null;     // 備蓄パターンの操作欄(null | "rename" | "copy")
+  let presetMsg = "";        // 備蓄パターン操作後のメッセージ
 
   function applySubTab() {
     document.querySelectorAll("#condSubTabs .csub-btn").forEach(b => {
@@ -134,6 +136,7 @@
         ${selField("stockMode", "備蓄の使い方", [["all", "すべての食材を対象(すきま食材にも使う)"], ["recipe", "作る料理のレシピ食材だけを対象"]])}
       </div>
       <div class="${c.stockInput === "manual" ? "" : "hidden"}">
+        ${stockPresetsHtml()}
         <div class="grid2">${ING_NAMES.map(n => `<label class="field"><span>${esc(n)}</span><input type="number" min="0" step="1" data-stock="${esc(n)}" value="${esc(S().stock[n] ?? "")}" inputmode="numeric"></label>`).join("")}</div>
         <p class="note" id="stockTotal"></p>
       </div>
@@ -283,12 +286,56 @@
     return { kind, target: K.tdef || "all", value: K.def, ing: K.ing ? (ING_NAMES.includes(ingDef) ? ingDef : ING_NAMES[0]) : "" };
   }
 
+  function stockPresetsHtml() {
+    const sp = S().stockPresets;
+    if (!sp || !Array.isArray(sp.slots)) return "";
+    const active = sp.active, cur = sp.slots[active] || { name: PKO.defaultStockPresetName(0), stock: {} };
+    const pills = sp.slots.map((slot, i) => {
+      const cnt = i === active ? PKO.stockTotalCount(S().stock) : PKO.stockTotalCount(slot.stock);
+      const on = i === active;
+      return `<button type="button" class="stock-preset-pill${on ? " is-active" : ""}" data-stock-preset="${i}" aria-pressed="${on ? "true" : "false"}"><span class="sp-name">${esc(slot.name)}</span><span class="sp-cnt" data-sp-cnt="${i}">${cnt}個</span></button>`;
+    }).join("");
+    let sub = "";
+    if (presetMode === "rename") {
+      sub = `<div class="stock-preset-sub sp-rename-bar">
+        <input type="text" id="spRenameInput" maxlength="20" value="${esc(cur.name)}" placeholder="${esc(PKO.defaultStockPresetName(active))}" aria-label="パターン名">
+        <div class="sp-sub-btns">
+          <button type="button" class="btn small primary" id="spRenameSave">保存</button>
+          <button type="button" class="btn small" id="spSubCancel">やめる</button>
+        </div>
+      </div>`;
+    } else if (presetMode === "copy") {
+      sub = `<div class="stock-preset-sub sp-copy-bar">
+        <span class="note" style="margin:0;">「${esc(cur.name)}」をコピーする先を選んでください</span>
+        <div class="sp-copy-targets">
+          ${sp.slots.map((slot, i) => i === active ? "" : `<button type="button" class="btn small" data-sp-copy-to="${i}">${esc(slot.name)}</button>`).join("")}
+          <button type="button" class="btn small" id="spSubCancel">やめる</button>
+        </div>
+      </div>`;
+    }
+    return `<div class="stock-presets">
+      <div class="stock-preset-grid" role="group" aria-label="食材備蓄のパターン切替">${pills}</div>
+      <div class="stock-preset-acts">
+        <button type="button" class="btn small${presetMode === "rename" ? " is-on" : ""}" id="spRenameToggle">名前変更</button>
+        <button type="button" class="btn small${presetMode === "copy" ? " is-on" : ""}" id="spCopyToggle">別パターンへコピー</button>
+        <button type="button" class="btn small danger" id="spClear">全0クリア</button>
+      </div>
+      ${sub}
+      ${presetMsg ? `<p class="msg ok" id="spMsg">${esc(presetMsg)}</p>` : ""}
+    </div>`;
+  }
+
   function updateStockTotal() {
     const el = $("stockTotal");
     if (!el) return;
     const s = ING_NAMES.reduce((a, n) => a + Math.max(0, Math.floor(Number(S().stock[n]) || 0)), 0);
     el.textContent = `合計 ${s} / ${PKO.STOCK_MAX} 個` + (s > PKO.STOCK_MAX ? "（上限超過・そのまま計算可）" : "");
     el.style.color = s > PKO.STOCK_MAX ? "var(--warn)" : "";
+    const sp = S().stockPresets;
+    if (sp) {
+      const cntEl = document.querySelector(`#condHost [data-sp-cnt="${sp.active}"]`);
+      if (cntEl) cntEl.textContent = `${s}個`;
+    }
   }
 
   function onChange(ev) {
@@ -408,6 +455,65 @@
   }
   function onClick(ev) {
     const c = S().cond;
+    const spBtn = ev.target.closest("[data-stock-preset]");
+    if (spBtn) {
+      const idx = Number(spBtn.dataset.stockPreset);
+      presetMode = null; presetMsg = "";
+      PKO.selectStockPreset(idx);
+      render();
+      return;
+    }
+    if (ev.target.id === "spRenameToggle") {
+      presetMode = presetMode === "rename" ? null : "rename";
+      presetMsg = "";
+      render();
+      const inp = $("spRenameInput");
+      if (inp) { inp.focus(); inp.select(); }
+      return;
+    }
+    if (ev.target.id === "spRenameSave") {
+      const inp = $("spRenameInput");
+      if (inp && S().stockPresets) {
+        const nm = PKO.renameStockPreset(S().stockPresets.active, inp.value);
+        presetMode = null;
+        presetMsg = `パターン名を「${nm}」に変更しました`;
+        render();
+      }
+      return;
+    }
+    if (ev.target.id === "spCopyToggle") {
+      presetMode = presetMode === "copy" ? null : "copy";
+      presetMsg = "";
+      render();
+      return;
+    }
+    const copyTo = ev.target.closest("[data-sp-copy-to]");
+    if (copyTo && S().stockPresets) {
+      const from = S().stockPresets.active, to = Number(copyTo.dataset.spCopyTo);
+      const dst = S().stockPresets.slots[to];
+      const dstCnt = dst ? PKO.stockTotalCount(dst.stock) : 0;
+      if (dstCnt > 0 && !confirm(`「${dst.name}」(合計${dstCnt}個)を上書きコピーします。よろしいですか?`)) return;
+      PKO.copyStockPreset(from, to);
+      presetMode = null;
+      presetMsg = `「${dst.name}」へコピーしました`;
+      render();
+      return;
+    }
+    if (ev.target.id === "spSubCancel") {
+      presetMode = null;
+      render();
+      return;
+    }
+    if (ev.target.id === "spClear" && S().stockPresets) {
+      const idx = S().stockPresets.active, cur = S().stockPresets.slots[idx];
+      const cnt = PKO.stockTotalCount(S().stock);
+      if (cnt > 0 && !confirm(`「${cur.name}」の備蓄(合計${cnt}個)をすべて0にクリアします。よろしいですか?`)) return;
+      PKO.clearStockPreset(idx);
+      presetMode = null;
+      presetMsg = `「${cur.name}」をすべて0にクリアしました`;
+      render();
+      return;
+    }
     const tabBtn = ev.target.closest("[data-time-tab]");
     if (tabBtn && !tabBtn.disabled) {
       const val = tabBtn.dataset.timeTab;
@@ -444,6 +550,13 @@
   PKO.initConditions = function () {
     $("condHost").addEventListener("change", onChange);
     $("condHost").addEventListener("click", onClick);
+    $("condHost").addEventListener("keydown", ev => {
+      if (ev.key === "Enter" && ev.target && ev.target.id === "spRenameInput") {
+        ev.preventDefault();
+        const btn = $("spRenameSave");
+        if (btn) btn.click();
+      }
+    });
     const subTabs = $("condSubTabs");
     if (subTabs) subTabs.addEventListener("click", ev => {
       const b = ev.target.closest("[data-csub]");

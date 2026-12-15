@@ -209,4 +209,80 @@
     if (PKO.RECIPE_SHORT[name]) return PKO.RECIPE_SHORT[name];
     return String(name).length > 10 ? String(name).slice(0, 9) + "…" : String(name);
   };
+
+  // ---- 種族名マスキング表示(ニックネームを隠す設定) ----
+  PKO.isMaskSpecies = function () {
+    if (PKO.state && typeof PKO.state.maskSpecies === "boolean") return PKO.state.maskSpecies;
+    if (typeof PKO.load === "function") {
+      const ui = PKO.load("ui", null);
+      if (ui && typeof ui === "object") return !!ui.maskSpecies;
+    }
+    return false;
+  };
+  // 個体の表示名。マスキングOFF時は従来通りニックネームのまま、ON時は種族名に置換し、
+  // opts.hasLevel が偽(元々レベル表示がない箇所)のときのみ " Lv.XX" を補完する。
+  PKO.formatPokeName = function (item, opts) {
+    if (!item || typeof item !== "object") return "";
+    opts = opts || {};
+    let species = item.p || item.name || "";
+    let lv = item.lv != null ? item.lv : item.level;
+    const box = Array.isArray(opts.box) ? opts.box : (PKO.state && Array.isArray(PKO.state.box) ? PKO.state.box : null);
+    if ((!species || lv == null) && box) {
+      const found = (item.id != null ? box.find(b => b && b.id === item.id) : null)
+        || (item.label ? box.find(b => b && b.label === item.label) : null);
+      if (found) {
+        if (!species) species = found.p || found.name || "";
+        if (lv == null) lv = found.lv != null ? found.lv : found.level;
+      }
+    }
+    const masked = opts.mask !== undefined ? !!opts.mask : PKO.isMaskSpecies();
+    const label = item.label || "";
+    if (!masked) {
+      if (opts.boxDisplay) {
+        const def = species && lv != null ? `${species} Lv${lv}` : "";
+        return (label && label !== def) ? label : (species || label);
+      }
+      return label || species;
+    }
+    const base = species || label;
+    if (!base) return "";
+    if (opts.hasLevel) return base;
+    const nLv = Number(lv);
+    return (lv !== "" && lv != null && Number.isFinite(nLv)) ? `${base} Lv.${nLv}` : base;
+  };
+  // 注意欄(r.warnings)内の個体名をマスキング置換する
+  PKO.maskWarningText = function (text, r, opts) {
+    const s = String(text ?? "");
+    const masked = opts && opts.mask !== undefined ? !!opts.mask : PKO.isMaskSpecies();
+    if (!masked || !s || !r) return s;
+    const list = [];
+    if (Array.isArray(r.pokes)) list.push(...r.pokes);
+    if (r.whistle && Array.isArray(r.whistle.members)) list.push(...r.whistle.members);
+    if (!list.length) return s;
+    const map = new Map();
+    for (const p of list) {
+      if (!p || !p.label) continue;
+      const rep = PKO.formatPokeName(p, opts);
+      if (rep && !map.has(p.label)) map.set(p.label, rep);
+    }
+    if (!map.size) return s;
+    // ① 未登録データ・② スキル未対応の固定テンプレート
+    const p1 = "食材確率またはスキル確率のデータが未登録のため、0として計算しています:";
+    if (s.startsWith(p1)) {
+      return p1 + s.slice(p1.length).split("、").map(tok => map.get(tok) || tok).join("、");
+    }
+    const p2 = "スキル効果を反映していない候補(実際より弱く評価されます):";
+    if (s.startsWith(p2)) {
+      return p2 + s.slice(p2.length).split("、").map(tok => {
+        const m = /^(.+)(\([^()]+\))$/.exec(tok);
+        return m && map.has(m[1]) ? map.get(m[1]) + m[2] : (map.get(tok) || tok);
+      }).join("、");
+    }
+    // ③ 育成チーム同期の「いちばん低い子:LABEL 数値」
+    if (s.includes("(いちばん低い子:")) {
+      return s.replace(/(\(いちばん低い子:)(.+)( \d+\))/, (all, pre, lbl, suf) => map.has(lbl) ? pre + map.get(lbl) + suf : all);
+    }
+    // ④ ①〜③以外の文は置き換えない(「の」「幻」のような短いニックネームで、文が崩れるため)
+    return s;
+  };
 })(typeof globalThis !== "undefined" ? globalThis : this);

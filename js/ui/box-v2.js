@@ -77,8 +77,7 @@
   }
 
   function displayName(e) {
-    const def = `${e.p} Lv${e.lv}`;
-    return (e.label && e.label !== def) ? e.label : e.p;
+    return PKO.formatPokeName ? PKO.formatPokeName(e, { hasLevel: true, boxDisplay: true }) : ((e.label && e.label !== `${e.p} Lv${e.lv}`) ? e.label : e.p);
   }
 
   function filteredSorted(candSet) {
@@ -168,8 +167,10 @@
     const ings = PKO.entryIngs(entry, poke).map(n => PKO.ingEmoji(n)).join(" ");
     const curG = genkiOf(entry);
     const gc = genkiColor(curG);
+    const shown = displayName(entry);
+    const subPrefix = shown !== entry.p ? `${esc(entry.p)} · ` : "";
     body.innerHTML = `
-      <div class="gk-sub">${esc(displayName(entry))} <span class="note">${esc(entry.p)} · Lv.${entry.lv} · ${ings}</span></div>
+      <div class="gk-sub">${esc(shown)} <span class="note">${subPrefix}Lv.${entry.lv} · ${ings}</span></div>
       <div class="gk-box">
         <div class="gk-top"><span>現在のげんき（立て直しに反映）</span><b id="gkVal" style="color:${gc}">${curG} / 150</b></div>
         <input type="range" id="gkSlider" min="0" max="150" value="${curG}" class="gk-range">
@@ -375,6 +376,7 @@
     PKO.on("box", render);
     PKO.on("boxMarks", render);
     PKO.on("cond", render);
+    PKO.on("maskSpecies", render);
     const showTab = PKO.showTab;
     PKO.showTab = function (name) {
       if (name !== "box") { autoMenuOpen = false; selecting = false; pickOrder = null; }

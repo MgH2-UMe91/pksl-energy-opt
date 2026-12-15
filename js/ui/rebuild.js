@@ -234,5 +234,6 @@
     setInterval(() => { if (!R().auto) return; const m = startOf().m; if (m !== last) { last = m; if (!$("rbRun") || !$("rbRun").disabled) renderForm(); } }, 60 * 1000);
     PKO.on("cond", () => { if ($("tab_rebuild").classList.contains("hidden")) renderResult(); });
     PKO.on("result", () => { if (!$("rbRun") || !$("rbRun").disabled) renderForm(); });   // 週はじめの予定が変わったら、料理チャンスの目安の欄を出すかを決め直す
+    PKO.on("maskSpecies", renderResult);
   };
 })();

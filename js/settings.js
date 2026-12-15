@@ -441,8 +441,56 @@
   "use strict";
   const PKO = root.PKO = root.PKO || {};
   PKO.SETTINGS_APP = "hensei-navi";
+  PKO.STOCK_PRESET_COUNT = 6;
+  PKO.defaultStockPresetName = i => `パターン${i + 1}`;
   const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
   const pad = n => String(n).padStart(2, "0");
+
+  // 備蓄オブジェクト:{ 食材名: 個数 }(空欄は "")。0以上の整数だけ残す
+  function sanitizeStockObj(raw) {
+    const out = {};
+    if (isObj(raw)) for (const [k, v] of Object.entries(raw)) {
+      if (v === "") { out[k] = ""; continue; }
+      const n = Math.floor(Number(v));
+      if (Number.isFinite(n) && n >= 0) out[k] = n;
+    }
+    return out;
+  }
+  PKO.sanitizeStock = sanitizeStockObj;
+  PKO.stockTotalCount = function (stock) {
+    if (!isObj(stock)) return 0;
+    let sum = 0;
+    for (const v of Object.values(stock)) {
+      const n = Math.floor(Number(v));
+      if (Number.isFinite(n) && n > 0) sum += n;
+    }
+    return sum;
+  };
+  // 食材BOX(週末備蓄)の6パターン:{ active: 0..5, slots: [{ name, stock }, ...] }
+  // raw がない(初回移行)ときは、既存の fallbackStock をパターン1に引き継ぐ
+  PKO.normalizeStockPresets = function (raw, fallbackStock) {
+    const N = PKO.STOCK_PRESET_COUNT;
+    if (!isObj(raw) || !Array.isArray(raw.slots)) {
+      return {
+        active: 0,
+        slots: Array.from({ length: N }, (_, i) => ({
+          name: PKO.defaultStockPresetName(i),
+          stock: i === 0 ? sanitizeStockObj(fallbackStock) : {}
+        }))
+      };
+    }
+    const ai = Math.floor(Number(raw.active));
+    const active = Number.isFinite(ai) ? Math.min(N - 1, Math.max(0, ai)) : 0;
+    const slots = Array.from({ length: N }, (_, i) => {
+      const src = isObj(raw.slots[i]) ? raw.slots[i] : null;
+      const nm = src && typeof src.name === "string" ? src.name.trim().slice(0, 20) : "";
+      return {
+        name: nm || PKO.defaultStockPresetName(i),
+        stock: src ? sanitizeStockObj(src.stock) : {}
+      };
+    });
+    return { active, slots };
+  };
 
   // ファイル名:hensei-navi_settings_20261203.json(端末の日付)
   PKO.settingsBackupName = function (d) {
@@ -450,13 +498,20 @@
     return `${PKO.SETTINGS_APP}_settings_${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}.json`;
   };
   PKO.settingsBackupJson = function (s, theme) {
-    return JSON.stringify({
+    const out = {
       app: PKO.SETTINGS_APP, kind: "settings", version: 1, exportedAt: new Date().toISOString(),
       cond: s.cond, recipeLv: s.recipeLv, stock: s.stock, theme: theme === "light" || theme === "dark" ? theme : "system"
-    }, null, 2);
+    };
+    if (s && isObj(s.stockPresets) && Array.isArray(s.stockPresets.slots)) {
+      out.stockPresets = PKO.normalizeStockPresets(s.stockPresets, s.stock);
+    }
+    if (s && typeof s.maskSpecies === "boolean") {
+      out.maskSpecies = s.maskSpecies;
+    }
+    return JSON.stringify(out, null, 2);
   };
 
-  // 読み込む前の確かめ。返り値 { ok:true, data:{ cond, recipeLv, stock, theme, exportedAt } } か { ok:false, error }
+  // 読み込む前の確かめ。返り値 { ok:true, data:{ cond, recipeLv, stock, stockPresets, maskSpecies, theme, exportedAt } } か { ok:false, error }
   PKO.parseSettingsBackup = function (text) {
     const t = String(text == null ? "" : text).replace(/^﻿/, "").trim();
     if (!t) return { ok: false, error: "ファイルが空です" };
@@ -480,13 +535,14 @@
     const u = Math.round(Number(rl.uniform));
     const recipeLv = { mode: rl.mode === "each" ? "each" : "uniform", uniform: Number.isFinite(u) && u >= 1 ? Math.min(70, u) : 30, levels, updatedAt: Date.now() };
     // 備蓄:{ 食材名: 個数 }(空欄は "")。0以上の整数だけ残す
-    const stock = {};
-    if (isObj(d.stock)) for (const [k, v] of Object.entries(d.stock)) {
-      if (v === "") { stock[k] = ""; continue; }
-      const n = Math.floor(Number(v));
-      if (Number.isFinite(n) && n >= 0) stock[k] = n;
-    }
+    const stock = sanitizeStockObj(d.stock);
+    // 備蓄の6パターン(任意項目。古いバックアップには入っていないので null)
+    const stockPresets = (isObj(d.stockPresets) && Array.isArray(d.stockPresets.slots))
+      ? PKO.normalizeStockPresets(d.stockPresets, stock)
+      : null;
+    // 種族名マスキング(任意項目。古いバックアップには入っていないので null)
+    const maskSpecies = typeof d.maskSpecies === "boolean" ? d.maskSpecies : null;
     const theme = d.theme === "light" || d.theme === "dark" ? d.theme : "system";
-    return { ok: true, data: { cond: PKO.normalizeCond(d.cond), recipeLv, stock, theme, exportedAt: typeof d.exportedAt === "string" ? d.exportedAt : "" } };
+    return { ok: true, data: { cond: PKO.normalizeCond(d.cond), recipeLv, stock, stockPresets, maskSpecies, theme, exportedAt: typeof d.exportedAt === "string" ? d.exportedAt : "" } };
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

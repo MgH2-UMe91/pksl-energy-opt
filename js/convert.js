@@ -23,6 +23,8 @@
     if (raw.sex === "m" || raw.sex === "f") s.sex = raw.sex;
     // BOX の表示 v2 で付けられる色違い・お気に入りの色(計算には使わない)
     if (raw.shiny === true) s.shiny = true;
+    // まっしろミント使用済み(性格名は元のまま残し、計算は補正なし。nu/nd は other)
+    if (raw.mint === true) s.mint = true;
     if (Array.isArray(raw.fav)) { const f = raw.fav.filter(c => typeof c === "string" && /^[a-z]{2,12}$/.test(c)).slice(0, 10); if (f.length) s.fav = f; }
     // 取り込みで、データにない食材だったため1つ目の食材にした枠(3枠。元の食材名。直したら消す)
     if (Array.isArray(raw.ingMiss) && raw.ingMiss.some(Boolean)) s.ingMiss = [0, 1, 2].map(i => String(raw.ingMiss[i] ?? "").trim().slice(0, 20));
@@ -177,6 +179,25 @@
     return e.pat.split("").map(c => ({ a: poke.ingredientA, b: poke.ingredientB, c: poke.ingredientC }[c] || ""));
   };
 
+  // まっしろミント使用済み判定(CSVの「まっしろミント」列)
+  const MINT_TRUE = new Set(["1", "true", "あり", "有", "○", "◯", "〇", "使用", "使用済", "使用済み", "済", "yes", "on", "mint", "ミント", "✓", "✔"]);
+  PKO.isMintUsed = function (v) {
+    const s = String(v ?? "").normalize("NFKC").trim().toLowerCase();
+    return !!s && MINT_TRUE.has(s);
+  };
+  const escRe = s => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // 自動生成ラベル(「種族名 LvXX」または「種族名 LvXX (2)」等)かどうか
+  PKO.isAutoLabel = function (label, species) {
+    const l = String(label ?? "").trim();
+    if (!l) return true;
+    const p = String(species ?? "").trim();
+    if (!p) return false;
+    return new RegExp(`^${escRe(p)}\\s+Lv\\.?\\d+(?:\\s*\\(\\d+\\))?$`, "i").test(l);
+  };
+  PKO.hasExplicitNickname = function (entry) {
+    return !!entry && !PKO.isAutoLabel(entry.label, entry.p);
+  };
+
   // CSV → 個体の配列(まだBOXには入れない)。返り値 { entries, notes, error }
   PKO.csvToEntries = function (text, db) {
     const first = text.split(/\r?\n/)[0] || "";
@@ -186,7 +207,7 @@
     const head = rows[0].map(h => h.trim());
     const col = n => head.indexOf(n);
     if (col("ポケモン") < 0 || col("レベル") < 0) return { entries: [], notes: [], error: "CSVの見出し(ポケモン・レベル)が見つかりません" };
-    let ingMiss = 0, lvUpSub = 0;
+    let ingMiss = 0, lvUpSub = 0, mintCount = 0;
     const unknownNames = [], unknownNature = new Set(), entries = [];
     const now = Date.now();
     rows.slice(1).forEach((row, ri) => {
@@ -213,7 +234,15 @@
       const pat = mi ? "aaa" : "a" + pickSlot(g("食材2"), false, 1) + pickSlot(g("食材3"), true, 2);
       const nat = g("せいかく");
       if (nat && !PKO.NATURE_EFFECT[nat]) unknownNature.add(nat);
-      const { nu, nd } = PKO.natureToNuNd(nat);
+      let { nu, nd } = PKO.natureToNuNd(nat);
+      let natureVal = PKO.NATURE_EFFECT[nat] ? nat : null;
+      // まっしろミント使用済み:性格名は元のまま残し、補正なし(nu:"other", nd:"other"、mint:true)にする。計算は js/nito-prep.js が mint を見て補正なしにする
+      let mint = false;
+      if (PKO.isMintUsed(g("まっしろミント"))) {
+        mintCount++;
+        nu = "other"; nd = "other";
+        mint = true;
+      }
       const subsRaw = ["Lv10", "Lv25", "Lv50", "Lv70", "Lv80"].map(h => g(h).replace(/\s/g, ""));
       const subs = subsRaw.map(n => {
         if (n.includes("スキルレベルアップ")) lvUpSub++;
@@ -221,8 +250,9 @@
       });
       const spText = g("SP").replace(/[,，\s]/g, "");
       const raw = { p: poke.name, lv: g("レベル"), sl: g("スキルレベル") || 6, pat, nu, nd, subs, label: g("ニックネーム"),
-        sp: spText === "" ? null : Number(spText), nature: PKO.NATURE_EFFECT[nat] ? nat : null, subsRaw, src: "csv", updatedAt: now - ri };
+        sp: spText === "" ? null : Number(spText), nature: natureVal, subsRaw, src: "csv", updatedAt: now - ri };
       if (mi) raw.mi = mi;
+      if (mint) raw.mint = true;
       if (miss.some(Boolean)) raw.ingMiss = miss;
       // ミュウ:メインスキル列に、選んだスキル(12種)があれば入れる。「オールマイティー」や空欄は未選択のまま
       if (PKO.isVersatilePoke(poke)) { const sk = PKO.versatileOf(g("メインスキル")); if (sk) raw.sk = sk; }
@@ -233,6 +263,7 @@
     if (unknownNames.length) notes.push(`ポケモンのデータ(にとよんツール)にないポケモン${unknownNames.length}件は、計算できないためスキップ(${[...new Set(unknownNames)].slice(0, 5).join("、")})`);
     if (ingMiss) notes.push(`食材がデータと合わない${ingMiss}か所は「a」として登録`);
     if (unknownNature.size) notes.push(`不明なせいかく(${[...unknownNature].join("、")})は補正なしで登録`);
+    if (mintCount) notes.push(`まっしろミント使用${mintCount}件は性格補正なしで登録`);
     if (lvUpSub) notes.push(`スキルレベルアップ系のサブスキル${lvUpSub}件は計算では「その他」扱い(スキルレベルを確認してください)`);
     return { entries, notes, error: null };
   };
@@ -258,35 +289,256 @@
     return { entries, kind, invalid, error: null };
   };
 
-  // 取り込み:テキストの形式を見分けて、BOXに足す。box は書き換えずに新しい配列を返す
-  PKO.importText = function (box, text, db) {
-    text = String(text || "").trim();
-    const isJson = /^[\[{]/.test(text);
-    const r = isJson ? PKO.jsonToEntries(text) : PKO.csvToEntries(text, db);
-    if (r.error) return { box, added: 0, message: r.error, ok: false };
-    const out = box.slice();
-    let added = 0, dup = 0, unknown = 0, over = 0;
-    for (const e of r.entries) {
-      if (db.length && !db.some(p => p.name === e.p)) {
+  // ---- 同種族・同ニックネームのマージ ----
+  const NU_SHORT = { other: "なし", speedUp: "おてスピ↑", foodUp: "食材↑", skillUp: "スキル↑" };
+  const ND_SHORT = { other: "なし", speedDown: "おてスピ↓", foodDown: "食材↓", skillDown: "スキル↓" };
+  function fmtNature(e) {
+    const corr = e.mint ? "補正なし・ミント" : (e.nu === "other" && e.nd === "other") ? "補正なし" : `${NU_SHORT[e.nu] || e.nu}/${ND_SHORT[e.nd] || e.nd}`;
+    return e.nature ? `${e.nature}(${corr})` : corr;
+  }
+  function subDisp(e, i) {
+    const r = e.subsRaw && e.subsRaw[i];
+    if (r) return r;
+    const s = e.subs && e.subs[i];
+    return (!s || s === "その他") ? "なし" : PKO.subToFormal(s);
+  }
+
+  // 既存個体 existing に、取り込み個体 incoming の更新対象項目を反映した個体と差分一覧を返す
+  PKO.mergeEntry = function (existing, incoming, db) {
+    const poke = Array.isArray(db) ? (db.find(p => p.name === existing.p) || null) : null;
+    const isMythIng = !!(poke && poke.mewIngredients);
+    const isVersatile = PKO.isVersatilePoke(poke);
+
+    // サブスキル:取り込み側に subsRaw があれば反映、なければ(パパさんJSON等)変わらない枠の正式名は残す
+    const nextSubs = incoming.subs.slice();
+    let nextSubsRaw = null;
+    if (Array.isArray(incoming.subsRaw)) {
+      nextSubsRaw = incoming.subsRaw.slice();
+    } else if (Array.isArray(existing.subsRaw)) {
+      nextSubsRaw = [0, 1, 2, 3, 4].map(i => nextSubs[i] === existing.subs[i] ? existing.subsRaw[i] : PKO.subToFormal(nextSubs[i]));
+    }
+
+    // せいかく・補正:取り込み側に性格名があれば反映。なければ(パパさんJSON等)補正が同じなら既存の性格名を維持
+    let nextNature = incoming.nature || null;
+    const nextNu = incoming.nu, nextNd = incoming.nd;
+    // ミント:CSV は列のとおり。パパさんJSON等は、補正が同じなら既存のミントの印を維持
+    let nextMint = !!incoming.mint;
+    if (incoming.src === "json" && nextNu === existing.nu && nextNd === existing.nd) nextMint = !!existing.mint;
+    if (!nextNature && incoming.src === "json" && nextNu === existing.nu && nextNd === existing.nd) {
+      nextNature = existing.nature || null;
+    }
+
+    // SP:取り込み側に値がある場合のみ更新
+    const nextSp = incoming.sp != null ? incoming.sp : existing.sp;
+
+    // 幻のポケモン:食材(mi)・メインスキル(sk)が変わっていれば反映
+    const prevMi = Array.isArray(existing.mi) ? existing.mi.slice() : null;
+    let nextMi = prevMi;
+    let miChanged = false;
+    if (isMythIng && Array.isArray(incoming.mi) && incoming.mi.some(Boolean)) {
+      nextMi = incoming.mi.slice();
+      miChanged = JSON.stringify(prevMi || ["", "", ""]) !== JSON.stringify(nextMi);
+    }
+    const prevSk = existing.sk || "";
+    let nextSk = prevSk;
+    if (isVersatile && incoming.sk) {
+      nextSk = incoming.sk;
+    }
+
+    // 変更項目に応じて ingMiss / chkOk をリセット・再評価
+    let nextIngMiss = existing.ingMiss ? existing.ingMiss.slice() : undefined;
+    if (miChanged) {
+      nextIngMiss = (incoming.ingMiss && incoming.ingMiss.some(Boolean)) ? incoming.ingMiss.slice() : undefined;
+    }
+    const lvChanged = incoming.lv !== existing.lv;
+    let nextChkOk = Array.isArray(existing.chkOk) ? existing.chkOk.slice() : undefined;
+    if (nextChkOk && (lvChanged || miChanged)) {
+      nextChkOk = nextChkOk.filter(x => !x.startsWith("empty:"));
+      if (!nextChkOk.length) nextChkOk = undefined;
+    }
+
+    const raw = {
+      // 既存個体から引き継ぐ項目: id・pin は必ず引き継ぎ、genki・sex・shiny・fav は取り込み側に指定がなければ引き継ぐ
+      id: existing.id,
+      label: existing.label,
+      p: existing.p,
+      pat: existing.pat,
+      pin: existing.pin,
+      genki: incoming.genki != null ? incoming.genki : existing.genki,
+      sex: incoming.sex || existing.sex,
+      shiny: incoming.shiny === true ? true : existing.shiny,
+      fav: Array.isArray(incoming.fav) && incoming.fav.length ? incoming.fav.slice() : (Array.isArray(existing.fav) ? existing.fav.slice() : undefined),
+      // 更新する項目
+      lv: incoming.lv,
+      sl: incoming.sl,
+      subs: nextSubs,
+      subsRaw: nextSubsRaw,
+      nature: nextNature,
+      mint: nextMint || undefined,
+      nu: nextNu,
+      nd: nextNd,
+      sp: nextSp,
+      mi: nextMi || undefined,
+      sk: nextSk || undefined,
+      ingMiss: nextIngMiss,
+      chkOk: nextChkOk,
+      src: incoming.src || existing.src,
+      updatedAt: Date.now()
+    };
+    const entry = PKO.sanitizeEntry(raw);
+
+    // 変更差分を作成
+    const diffs = [];
+    if (existing.lv !== entry.lv) diffs.push({ field: "lv", label: "レベル", before: `Lv.${existing.lv}`, after: `Lv.${entry.lv}` });
+    if (existing.sl !== entry.sl) diffs.push({ field: "sl", label: "スキルLv", before: `Lv.${existing.sl}`, after: `Lv.${entry.sl}` });
+    if (existing.nu !== entry.nu || existing.nd !== entry.nd || (existing.nature || "") !== (entry.nature || "") || !!existing.mint !== !!entry.mint) {
+      diffs.push({ field: "nature", label: "せいかく", before: fmtNature(existing), after: fmtNature(entry) });
+    }
+    const subChanges = [];
+    for (let i = 0; i < 5; i++) {
+      const b = subDisp(existing, i), a = subDisp(entry, i);
+      if (b !== a) subChanges.push(`${PKS.SUB_LABELS[i]}: ${b} → ${a}`);
+    }
+    if (subChanges.length) diffs.push({ field: "subs", label: "サブスキル", before: "", after: subChanges.join(" / ") });
+    if (existing.sp !== entry.sp && entry.sp != null) {
+      diffs.push({ field: "sp", label: "SP", before: existing.sp != null ? String(existing.sp) : "未設定", after: String(entry.sp) });
+    }
+    if (isMythIng && miChanged) {
+      const fmtMi = m => (m && m.some(Boolean)) ? [0, 1, 2].map(k => m[k] || "空").join(" / ") : "未設定";
+      diffs.push({ field: "mi", label: "食材", before: fmtMi(prevMi), after: fmtMi(entry.mi) });
+    }
+    if (isVersatile && prevSk !== (entry.sk || "")) {
+      diffs.push({ field: "sk", label: "メインスキル", before: prevSk || "未選択", after: entry.sk || "未選択" });
+    }
+    return { entry, diffs };
+  };
+
+  // 取り込み計画を作成(まだBOXは変更しない)。opts: { merge:boolean, kind?, invalid?, notes? }
+  PKO.planImport = function (box, entries, db, opts) {
+    opts = opts || {};
+    const merge = !!opts.merge;
+    const resolved = [];
+    let unknown = 0;
+    for (const raw of entries || []) {
+      const e = Object.assign({}, raw, { subs: raw.subs.slice(), subsRaw: raw.subsRaw ? raw.subsRaw.slice() : null });
+      if (raw.mi) e.mi = raw.mi.slice();
+      if (raw.ingMiss) e.ingMiss = raw.ingMiss.slice();
+      if (db && db.length && !db.some(p => p.name === e.p)) {
         const f = PKO.findPokemonByName(db, e.p);   // 「ガーディ(ヒスイ)」のように、かっこや空白の書き方だけ違う名前は、データの名前に直す
         if (!f) { unknown++; continue; }
         e.p = f.name;
       }
+      resolved.push(e);
+    }
+
+    // 同一バッチ内で同種族・同ニックネームが重複している場合は曖昧なのでマージ対象外にする
+    const batchCount = new Map();
+    if (merge) {
+      for (const e of resolved) {
+        if (!PKO.hasExplicitNickname(e)) continue;
+        const k = e.p + "\0" + e.label;
+        batchCount.set(k, (batchCount.get(k) || 0) + 1);
+      }
+    }
+
+    const adds = [], merges = [];
+    let dup = 0;
+    const plannedAdds = [];
+    for (const e of resolved) {
+      if (merge && PKO.hasExplicitNickname(e) && batchCount.get(e.p + "\0" + e.label) === 1) {
+        const matches = box.filter(x => x.p === e.p && x.label === e.label);
+        if (matches.length === 1) {
+          const m = PKO.mergeEntry(matches[0], e, db);
+          if (!m.diffs.length) { dup++; continue; }
+          merges.push({ existing: matches[0], incoming: e, merged: m.entry, diffs: m.diffs });
+          continue;
+        }
+      }
+      if (box.some(x => PKS.sameContent(x, e)) || plannedAdds.some(x => PKS.sameContent(x, e))) { dup++; continue; }
+      plannedAdds.push(e);
+      adds.push(e);
+    }
+    return {
+      adds, merges, dup, unknown,
+      invalid: opts.invalid || 0,
+      notes: (opts.notes || []).slice(),
+      kind: opts.kind || null,
+      error: null
+    };
+  };
+
+  // 画面から取り込んだ下書きごとの結果(OCR の「まとめてBOXに入れる」用)。入らなかった下書きに理由を付ける
+  // before = 取り込み前のBOX、r = applyImportPlan の結果、entries = 下書きから作った個体(planImport に渡したもの)
+  PKO.draftOutcomes = function (before, r, plan, choice, entries) {
+    const fresh = r.box.filter(b => !before.includes(b));
+    const merging = !(choice && choice.action === "new");
+    return entries.map(e => {
+      if (fresh.some(b => PKS.sameContent(b, e) || (b.p === e.p && b.label === e.label))) return { ok: true, reason: "" };
+      if (before.some(b => PKS.sameContent(b, e))) return { ok: false, reason: "同じ内容の個体がすでにBOXにあります" };
+      if (merging && (plan.merges || []).some(m => m.incoming.p === e.p && m.incoming.label === e.label)) return { ok: false, reason: "更新を見送りました" };
+      if (r.over) return { ok: false, reason: `BOXは${PKO.BOX_MAX}匹までなので入りませんでした` };
+      return { ok: false, reason: "同じ内容の個体が、ほかの下書きにあります" };
+    });
+  };
+
+  PKO.planImportText = function (box, text, db, opts) {
+    text = String(text || "").trim();
+    const isJson = /^[\[{]/.test(text);
+    const r = isJson ? PKO.jsonToEntries(text) : PKO.csvToEntries(text, db);
+    if (r.error) return { adds: [], merges: [], dup: 0, unknown: 0, invalid: 0, notes: [], kind: null, error: r.error };
+    return PKO.planImport(box, r.entries, db, { merge: !!(opts && opts.merge), kind: r.kind, invalid: r.invalid, notes: r.notes });
+  };
+
+  // 取り込み計画を適用する。box は書き換えずに新しい配列を返す
+  // choice: { action: "merge" | "new", ids?: Set<string> | string[] }
+  PKO.applyImportPlan = function (box, plan, choice) {
+    if (plan.error) return { box, added: 0, merged: 0, message: plan.error, ok: false };
+    choice = choice || { action: "merge" };
+    const out = box.slice();
+    let added = 0, merged = 0, dup = plan.dup || 0, over = 0, skipped = 0;
+    const toAdd = (plan.adds || []).slice();
+
+    if (choice.action === "new") {
+      for (const m of plan.merges || []) toAdd.push(m.incoming);
+    } else {
+      const idSet = choice.ids ? new Set(choice.ids) : null;
+      for (const m of plan.merges || []) {
+        if (idSet && !idSet.has(m.existing.id)) { skipped++; continue; }
+        const idx = out.findIndex(x => x.id === m.existing.id);
+        if (idx >= 0) { out[idx] = m.merged; merged++; }
+      }
+    }
+
+    for (const raw of toAdd) {
+      const e = Object.assign({}, raw, { subs: raw.subs.slice(), subsRaw: raw.subsRaw ? raw.subsRaw.slice() : null });
+      if (raw.mi) e.mi = raw.mi.slice();
+      if (raw.ingMiss) e.ingMiss = raw.ingMiss.slice();
       if (out.some(x => PKS.sameContent(x, e))) { dup++; continue; }
       if (out.length >= PKO.BOX_MAX) { over++; continue; }
       if (out.some(x => x.id === e.id)) e.id = PKS.newSavedId();
-      if (r.kind !== "app") e.id = PKS.newSavedId();
+      if (plan.kind !== "app") e.id = PKS.newSavedId();
       e.label = PKS.uniqueLabel(out, e.label);
       out.push(e);
       added++;
     }
-    const parts = [`${added}件を追加`];
+
+    const parts = [];
+    if (merged) parts.push(`${merged}件を更新`);
+    if (added || !merged) parts.push(`${added}件を追加`);
+    if (skipped) parts.push(`更新を見送った${skipped}件はスキップ`);
     if (dup) parts.push(`同じ内容${dup}件はスキップ`);
-    if (unknown) parts.push(`ポケモンのデータ(にとよんツール)にないポケモン${unknown}件は、計算できないためスキップ`);
-    if (r.invalid) parts.push(`不正なデータ${r.invalid}件はスキップ`);
+    if (plan.unknown) parts.push(`ポケモンのデータ(にとよんツール)にないポケモン${plan.unknown}件は、計算できないためスキップ`);
+    if (plan.invalid) parts.push(`不正なデータ${plan.invalid}件はスキップ`);
     if (over) parts.push(`上限(${PKO.BOX_MAX}匹)を超えた${over}件はスキップ`);
-    for (const n of r.notes || []) parts.push(n);
-    return { box: out, added, message: parts.join("/"), ok: added > 0 };
+    for (const n of plan.notes || []) parts.push(n);
+    return { box: out, added, merged, dup, over, skipped, message: parts.join("/"), ok: (added + merged) > 0 };
+  };
+
+  // 取り込み:テキストの形式を見分けて、BOXに足す。box は書き換えずに新しい配列を返す
+  PKO.importText = function (box, text, db, opts) {
+    const plan = PKO.planImportText(box, text, db, opts);
+    if (plan.error) return { box, added: 0, merged: 0, message: plan.error, ok: false };
+    return PKO.applyImportPlan(box, plan, { action: "merge" });
   };
 
   // ---- 書き出し ----
@@ -313,8 +565,9 @@
       const ings = PKO.entryIngs(e, poke);
       const subs = e.subs.map((s, i) => (e.subsRaw && PKO.subToShort(e.subsRaw[i]) === s && e.subsRaw[i]) ? e.subsRaw[i] : PKO.subToFormal(s));
       // 性格が「わからない」(未選択で補正なし)の個体は空欄で書き出す。取り込み直しても「わからない」のまま(要確認の印も残る)
-      const nat = (!e.nature && e.nu === "other" && e.nd === "other") ? "" : (e.nature && (() => { const r = PKO.natureToNuNd(e.nature); return r.nu === e.nu && r.nd === e.nd; })()) ? e.nature : PKO.nuNdToNature(e.nu, e.nd);
-      lines.push([e.label, e.p, e.lv, e.sl, ...ings, PKO.isVersatilePoke(poke) ? PKO.versatileOf(e.sk) : (poke.skillType || ""), nat, "", ...subs, "", "", "", e.sp ?? ""].map(q).join(","));
+      // ミントを使った子は、元の性格名と、ミント列の印(1)で書き出す。取り込み直しても同じになる
+      const nat = e.mint ? (e.nature || "") : (!e.nature && e.nu === "other" && e.nd === "other") ? "" : (e.nature && (() => { const r = PKO.natureToNuNd(e.nature); return r.nu === e.nu && r.nd === e.nd; })()) ? e.nature : PKO.nuNdToNature(e.nu, e.nd);
+      lines.push([e.label, e.p, e.lv, e.sl, ...ings, PKO.isVersatilePoke(poke) ? PKO.versatileOf(e.sk) : (poke.skillType || ""), nat, e.mint ? "1" : "", ...subs, "", "", "", e.sp ?? ""].map(q).join(","));
     }
     return lines.join("\r\n") + "\r\n";
   };

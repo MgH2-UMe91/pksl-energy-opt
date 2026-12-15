@@ -151,13 +151,14 @@
       const patVal = mi ? "aaa" : (f.pat ? f.pat.value : "aaa");
       const skVal = PKO.isVersatilePoke(p) && f.sk ? (f.sk.value || undefined) : undefined;
       const ingSame = f.p.value === e.p && (mi ? JSON.stringify(e.mi || []) === JSON.stringify(mi) : patVal === e.pat);
+      const keepMint = !!(e.mint && f.nature.value && f.nature.value === e.nature);   // 性格を変えたらミントの印は外す
       const raw = Object.assign({}, e, {
         p: f.p.value, label: f.label.value.trim(), lv: f.lv.value, sl: f.sl.value, sp: e.sp ?? null,
         sex: f.sex ? f.sex.value : (e.sex || ""),
         genki: f.genki && f.genki.value !== "" ? Number(f.genki.value) : e.genki,
         mi: mi || undefined, sk: skVal,
         ingMiss: ingSame ? e.ingMiss : undefined,
-        pat: patVal, nature: f.nature.value || null, nu: f.nu.value, nd: f.nd.value, subs, subsRaw,
+        pat: patVal, nature: f.nature.value || null, nu: keepMint ? "other" : f.nu.value, nd: keepMint ? "other" : f.nd.value, mint: keepMint ? true : undefined, subs, subsRaw,
         src: isNew ? "manual" : e.src, updatedAt: Date.now()
       });
       const s = PKO.sanitizeEntry(raw);
@@ -181,12 +182,79 @@
     $("editDlg").showModal();
   }
 
+  // ---- マージ確認ダイアログ(CSV/JSON・OCR 共通) ----
+  function confirmMerge(plan) {
+    const dlg = $("mergeConfirmDlg"), body = $("mergeConfirmBody"), title = $("mergeConfirmTitle");
+    if (!dlg || !body) {
+      const ok = confirm(`同じ種族・ニックネームの個体(${plan.merges.length}件)を更新(マージ)しますか？`);
+      return Promise.resolve(ok ? { action: "merge" } : { action: "cancel" });
+    }
+    if (title) title.textContent = `マージしますか？（${plan.merges.length}件）`;
+    const addNote = plan.adds && plan.adds.length ? `（ほかに新規追加 ${plan.adds.length}件）` : "";
+    body.innerHTML = `
+      <p class="note" style="margin:0 0 8px;">同じ種族・ニックネームの既存個体が見つかりました。チェックを入れた個体を上書き更新します${addNote}。</p>
+      <div class="merge-list">${plan.merges.map((m, idx) => `
+        <label class="merge-item">
+          <div class="merge-item-head">
+            <input type="checkbox" class="merge-chk" value="${esc(m.existing.id)}" checked>
+            <b>${esc(m.existing.label)}</b>
+            <span class="note">(${esc(m.existing.p)})</span>
+          </div>
+          <ul class="merge-diffs">${m.diffs.map(d => d.before
+            ? `<li><span class="md-lbl">${esc(d.label)}</span><span class="md-val"><span class="md-old">${esc(d.before)}</span> → <b class="md-new">${esc(d.after)}</b></span></li>`
+            : `<li><span class="md-lbl">${esc(d.label)}</span><span class="md-val"><b class="md-new">${esc(d.after)}</b></span></li>`).join("")}</ul>
+        </label>`).join("")}</div>
+      <div class="merge-acts">
+        <button type="button" class="btn primary" id="mergeDoMerge">マージして取り込む</button>
+        <button type="button" class="btn" id="mergeDoNew">マージせず新規追加</button>
+        <button type="button" class="btn" id="mergeDoCancel">キャンセル</button>
+      </div>`;
+
+    return new Promise(resolve => {
+      let done = false;
+      const finish = res => {
+        if (done) return;
+        done = true;
+        dlg.removeEventListener("close", onClose);
+        if (dlg.open) dlg.close();
+        resolve(res);
+      };
+      const onClose = () => finish({ action: "cancel" });
+      dlg.addEventListener("close", onClose);
+      const topBtn = $("mergeCancelTop");
+      if (topBtn) topBtn.onclick = () => finish({ action: "cancel" });
+      $("mergeDoCancel").onclick = () => finish({ action: "cancel" });
+      $("mergeDoNew").onclick = () => finish({ action: "new" });
+      $("mergeDoMerge").onclick = () => {
+        const ids = [...body.querySelectorAll(".merge-chk:checked")].map(el => el.value);
+        finish({ action: "merge", ids });
+      };
+      dlg.showModal();
+    });
+  }
+  PKO.confirmMerge = confirmMerge;
+
   // ---- 取り込み・書き出し ----
-  function doImport(text) {
-    const r = PKO.importText(S().box, text, S().db);
+  async function doImport(text) {
     const m = $("importMsg");
+    const mergeCb = $("importMerge");
+    const merge = !!(mergeCb && mergeCb.checked);
+    const plan = PKO.planImportText(S().box, text, S().db, { merge });
+    if (plan.error) { m.textContent = plan.error; m.className = "msg ng"; return false; }
+    let choice = { action: "merge" };
+    if (merge && plan.merges.length) {
+      choice = await confirmMerge(plan);
+      if (choice.action === "cancel") {
+        m.textContent = "取り込みをキャンセルしました"; m.className = "msg";
+        return false;
+      }
+    }
+    const r = PKO.applyImportPlan(S().box, plan, choice);
     m.textContent = r.message; m.className = "msg " + (r.ok ? "ok" : "ng");
-    if (r.added) { S().box = r.box; if (!PKO.saveBox()) { m.textContent += "/※この端末には保存できませんでした"; m.className = "msg ng"; } }
+    if (r.added || r.merged) {
+      S().box = r.box;
+      if (!PKO.saveBox()) { m.textContent += "/※この端末には保存できませんでした"; m.className = "msg ng"; }
+    }
     return r.ok;
   }
   function download(name, text, type) {
@@ -235,7 +303,7 @@
   PKO.doExport = doExport;      // 書き出しのカードのボタンから使う
 
   PKO.initBox = function () {
-    $("btnImportText").addEventListener("click", () => { if (doImport($("importText").value)) $("importText").value = ""; });
+    $("btnImportText").addEventListener("click", async () => { if (await doImport($("importText").value)) $("importText").value = ""; });
     $("importFile").addEventListener("change", ev => {
       const f = ev.target.files && ev.target.files[0];
       if (!f) return;
@@ -245,6 +313,9 @@
       rd.onerror = () => { $("importMsg").textContent = "ファイルを読み込めませんでした"; ev.target.value = ""; };
       rd.readAsText(f);
     });
+    // 誤マージ防止:取り込みダイアログを閉じるときも毎回チェックをOFFに戻す
+    const impDlg = $("importDlg");
+    if (impDlg) impDlg.addEventListener("close", () => { const cb = $("importMerge"); if (cb) cb.checked = false; });
     $("btnClearBox").addEventListener("click", () => {
       if (!S().box.length) { $("clearDlg").close(); return; }
       if (!confirm(`BOXの${S().box.length}匹を全部消します。元に戻せません。よろしいですか?`)) return;

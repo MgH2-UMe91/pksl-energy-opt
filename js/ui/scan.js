@@ -102,8 +102,10 @@
         S().stock = Object.assign({}, bag.stock);
         S().cond.stockInput = "manual";
         PKO.saveStock(); PKO.saveCond();
+        const sp = S().stockPresets;
+        const pName = sp && sp.slots && sp.slots[sp.active] ? `「${sp.slots[sp.active].name}」` : "備蓄";
         bag = null; bagHtml();
-        say($("bagMsg"), "備蓄に反映しました(備蓄の入れ方を「手動」にしました)", true);
+        say($("bagMsg"), `${pName}に反映しました(備蓄の入れ方を「手動」にしました)`, true);
         PKO.emit("condRerender");
       } else if (ev.target.id === "bagClear") { bag = null; if (bagTarget === "rebuild") { bagTarget = "stock"; bagHome(); } bagHtml(); }
     });

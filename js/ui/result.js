@@ -124,11 +124,11 @@
         if (swap.old) {
           swapHtml = `<div class="cc-swap"><span>🔄 交代の目安は、「最適化する」を押し直すと出ます</span></div>`;
         } else if (swap.keepMax) {
-          swapHtml = `<div class="cc-swap"><span>🔄 <b>${esc(swap.ded.label)}</b> は交代しないのが有利</span><small>${swap.reset ? "月曜の朝に積み上げが0に戻ります" : `比較: ${esc(swap.sub.label)}`}</small></div>`;
+          swapHtml = `<div class="cc-swap"><span>🔄 <b>${pokeName(swap.ded)}</b> は交代しないのが有利</span><small>${swap.reset ? "月曜の朝に積み上げが0に戻ります" : `比較: ${pokeName(swap.sub)}`}</small></div>`;
         } else if (swap.thresh === 0) {
-          swapHtml = `<div class="cc-swap is-hit"><span>🔄 <b>${esc(swap.sub.label)}</b> へ交代が有利</span><small>今の料理規模ではエナジー役が上回ります</small></div>`;
+          swapHtml = `<div class="cc-swap is-hit"><span>🔄 <b>${pokeName(swap.sub)}</b> へ交代が有利</span><small>今の料理規模ではエナジー役が上回ります</small></div>`;
         } else {
-          swapHtml = `<div class="cc-swap${hit ? " is-hit" : ""}"><span>🔄 <b>+${swap.thresh}%</b> 積んだら(大成功 ${swap.cap}%) <b>${esc(swap.sub.label)}</b> に交代</span><small>${hit ? "目安到達！" : `あと ${(swap.thresh - curStackPct).toFixed(1)}%`}</small></div>`;
+          swapHtml = `<div class="cc-swap${hit ? " is-hit" : ""}"><span>🔄 <b>+${swap.thresh}%</b> 積んだら(大成功 ${swap.cap}%) <b>${pokeName(swap.sub)}</b> に交代</span><small>${hit ? "目安到達！" : `あと ${(swap.thresh - curStackPct).toFixed(1)}%`}</small></div>`;
         }
       }
       cc = `<div class="cc-box${hit ? " cc-hit" : ""}">
@@ -145,7 +145,8 @@
     if (!prev) return { add: cur.slice(), del: [] };
     return { add: cur.filter(i => !prev.includes(i)), del: prev.filter(i => !cur.includes(i)) };
   }
-  const nameOf = (r, i) => esc(r.pokes[i].label);
+  const pokeName = p => esc(PKO.formatPokeName ? PKO.formatPokeName(p) : (p && p.label) || "");
+  const nameOf = (r, i) => pokeName(r.pokes[i]);
   function showCc(r, blk) {
     const team = r.sched[blk];
     if (team.some(i => r.pokes[i].cc)) return true;
@@ -194,7 +195,7 @@
         const pk = r.pokes[m.i], g = Number(m.genki), ng = !(g >= TRAIN_OK - 1e-9), pct = Math.max(0, Math.min(100, g));
         const mk = pk ? marksOf(pk) : "";
         const steps = [m.wake != null ? `起床 ${v(m.wake)}` : "", m.meal != null ? `ごはん ${v(m.meal)}` : "", `同期の前 ${v(g)}`].filter(Boolean).join(" → ");
-        return `<li class="train-mem${ng ? " is-low" : ""}"><span class="train-name">${pk ? esc(pk.label) : "?"}${mk ? ` <span class="mk">${mk}</span>` : ""}</span>${ng ? '<span class="train-flag">100未満</span>' : "<span></span>"}<b class="train-val">${v(g)}</b><span class="train-steps">${steps}${Number(m.heal) > 0.5 ? `<small>(スキル +${v(m.heal)})</small>` : ""}</span><span class="train-bar" aria-hidden="true"><i style="width:${pct}%"></i></span></li>`;
+        return `<li class="train-mem${ng ? " is-low" : ""}"><span class="train-name">${pk ? pokeName(pk) : "?"}${mk ? ` <span class="mk">${mk}</span>` : ""}</span>${ng ? '<span class="train-flag">100未満</span>' : "<span></span>"}<b class="train-val">${v(g)}</b><span class="train-steps">${steps}${Number(m.heal) > 0.5 ? `<small>(スキル +${v(m.heal)})</small>` : ""}</span><span class="train-bar" aria-hidden="true"><i style="width:${pct}%"></i></span></li>`;
       }).join("");
       const sum = low ? `<span class="train-flag">${low}匹が100未満</span>` : '<span class="pill pill-gain">全員100以上</span>';
       return `<div class="train-day"><div class="train-dayhead"><span class="day-chip d${md}">${dn}</span><b>${title}</b>${sum}</div><p class="note">${sub}</p><ul class="train-list">${items}</ul>${t.ok ? "" : `<p class="note">100に足りない分の合計:${v(t.short)}</p>`}</div>`;
@@ -214,7 +215,7 @@
         : `<span class="whistle-ing-none">食材 0</span>`;
       return `<li class="whistle-mem">
         <div class="whistle-mem-top">
-          <span class="whistle-mem-name"><b>${esc(m.label)}</b>${m.isFav ? `<span class="whistle-tag is-fav">好物×${w.favMult || 2}</span>` : ""}${m.otebo ? '<span class="whistle-tag is-hb">おてぼ</span>' : ""}</span>
+          <span class="whistle-mem-name"><b>${pokeName(m)}</b>${m.isFav ? `<span class="whistle-tag is-fav">好物×${w.favMult || 2}</span>` : ""}${m.otebo ? '<span class="whistle-tag is-hb">おてぼ</span>' : ""}</span>
           <b class="whistle-mem-e">${fmt(m.totalE)}</b>
         </div>
         <div class="whistle-mem-sub">
@@ -229,24 +230,29 @@
           <div class="extra-chips">${w.ings.map(it => `<span class="extra-chip" title="${esc(it.name)} (${fmt(it.energy)})" aria-label="${esc(it.name)} ${fmt(it.count)}個">${PKO.ingEmoji(it.name)}<b>×${fmt(it.count)}</b></span>`).join("")}</div>
         </div>`
       : `<div class="whistle-ings-box"><div class="whistle-ings-head"><b>集まる食材（種類ごと）</b><span class="note">0個（きのみのみ）</span></div></div>`;
-    return `<div class="panel whistle-card">
-      <div class="whistle-head">
-        <h2>${title}</h2>
-        <div class="whistle-total-box">
-          <span class="whistle-total-lbl">合計目安</span>
-          <b class="whistle-total-num">${fmt(w.total)}</b>
+    return `<details class="panel whistle-card">
+      <summary class="whistle-head">
+        <span class="whistle-title">${title}</span>
+        <span class="whistle-head-r">
+          <span class="whistle-total-box">
+            <span class="whistle-total-lbl">合計目安</span>
+            <b class="whistle-total-num">${fmt(w.total)}</b>
+          </span>
+          <span class="chev" aria-hidden="true"></span>
+        </span>
+      </summary>
+      <div class="whistle-body">
+        <p class="note whistle-sub">おてつだいホイッスル（3時間分）の期待値が最大</p>
+        <div class="whistle-summary">
+          <span class="pill whistle-pill-berry">きのみ <b>${fmt(w.berryE)}</b> <small>(${fmt(w.berryCount)}個)</small></span>
+          <span class="pill whistle-pill-ing">食材 <b>${fmt(w.ingE)}</b></span>
+          ${w.oteboCount > 0 ? `<span class="pill pill-accent">おてぼ ×${w.oteboCount}</span>` : ""}
         </div>
+        <ul class="whistle-list">${rows}</ul>
+        ${ingBox}
+        <p class="note whistle-note">※チェック入り候補(${fmt(w.candCount || w.members.length)}匹)から算出。げんき最大(×0.45)・メインスキル発動なし・いいキャンプチケット/イベントの効果なし・${w.favMult > 2 ? `EXのきのみエナジー(好物×${w.favMult})は反映、おてつだい時間などのEXの効果はなし` : "EXのおてつだい時間などの効果はなし"}・1匹ごとに3時間分の期待個数を四捨五入して計算。</p>
       </div>
-      <p class="note whistle-sub">おてつだいホイッスル（3時間分）の期待値が最大</p>
-      <div class="whistle-summary">
-        <span class="pill whistle-pill-berry">きのみ <b>${fmt(w.berryE)}</b> <small>(${fmt(w.berryCount)}個)</small></span>
-        <span class="pill whistle-pill-ing">食材 <b>${fmt(w.ingE)}</b></span>
-        ${w.oteboCount > 0 ? `<span class="pill pill-accent">おてぼ ×${w.oteboCount}</span>` : ""}
-      </div>
-      <ul class="whistle-list">${rows}</ul>
-      ${ingBox}
-      <p class="note whistle-note">※チェック入り候補(${fmt(w.candCount || w.members.length)}匹)から算出。げんき最大(×0.45)・メインスキル発動なし・いいキャンプチケット/イベントの効果なし・${w.favMult > 2 ? `EXのきのみエナジー(好物×${w.favMult})は反映、おてつだい時間などのEXの効果はなし` : "EXのおてつだい時間などの効果はなし"}・1匹ごとに3時間分の期待個数を四捨五入して計算。</p>
-    </div>`;
+    </details>`;
   }
 
   function nowCard(r, loc) {
@@ -315,7 +321,7 @@
         <div class="gantt-hdr"><span></span>${PKO.DAY_NAMES.map(d => `<span>${d}</span>`).join("")}</div>
         ${active.map((p, idx) => {
           const col = colors[idx % colors.length];
-          return `<div class="gantt-row is-clickable" data-open-work="${p.i}"><span class="gantt-name">${esc(p.label)}</span><span class="gantt-cells">${r.sched.map((blk, bi) => `<i class="${blk.includes(p.i) ? "on" : ""}${bi % 3 === 0 ? " gap" : ""}" style="--gc:${col}"></i>`).join("")}</span></div>`;
+          return `<div class="gantt-row is-clickable" data-open-work="${p.i}"><span class="gantt-name">${pokeName(p)}</span><span class="gantt-cells">${r.sched.map((blk, bi) => `<i class="${blk.includes(p.i) ? "on" : ""}${bi % 3 === 0 ? " gap" : ""}" style="--gc:${col}"></i>`).join("")}</span></div>`;
         }).join("")}
       </div>
     </div>`;
@@ -372,7 +378,7 @@
       <div class="work-list">${activePokes.map(p => {
         const w = Math.min(100, Math.round(p.hours / 168 * 100));
         const foc = focusIdx === p.i ? " is-focus" : "";
-        return `<div class="work-item${foc}"><div class="work-top"><b>${esc(p.label)}</b><span class="note">${p.hours.toFixed(0)}時間 · げんき平均 ${p.genkiAvg.toFixed(0)}</span></div><div class="work-bar"><i style="width:${w}%"></i></div></div>`;
+        return `<div class="work-item${foc}"><div class="work-top"><b>${pokeName(p)}</b><span class="note">${p.hours.toFixed(0)}時間 · げんき平均 ${p.genkiAvg.toFixed(0)}</span></div><div class="work-bar"><i style="width:${w}%"></i></div></div>`;
       }).join("")}</div>`;
     const cls = dlg.querySelector("#workDlgClose");
     if (cls) cls.addEventListener("click", () => dlg.close());
@@ -464,7 +470,8 @@
       <button type="button" class="rsub-btn${vs.sub === "sched" ? " active" : ""}" data-rsub="sched" role="tab">1週間</button>
     </div>`;
 
-    const warnHtml = r.warnings.length ? `<details class="fold"><summary>注意(${r.warnings.length})</summary><div class="inner">${r.warnings.map(w => `<p class="note">・${esc(w)}</p>`).join("")}</div></details>` : "";
+    const warnText = w => esc(PKO.maskWarningText ? PKO.maskWarningText(w, r) : w);
+    const warnHtml = r.warnings.length ? `<details class="fold"><summary>注意(${r.warnings.length})</summary><div class="inner">${r.warnings.map(w => `<p class="note">・${warnText(w)}</p>`).join("")}</div></details>` : "";
 
     let bodyHtml = "";
     if (vs.sub === "now") {
@@ -561,6 +568,7 @@
     });
     PKO.on("box", () => { updateInfo(); if ($("tab_result").classList.contains("hidden")) render(); });   // 候補を変えたら、結果の「古い結果です」の注意も合わせる
     PKO.on("cond", () => { updateInfo(); if ($("tab_result").classList.contains("hidden")) render(); });   // 時刻を変えたら表示も合わせる
+    PKO.on("maskSpecies", render);
     updateInfo(); render();
     // 時間帯が変わったときだけ描き直す(開いている折りたたみを勝手に閉じないため)
     let lastBlock = PKO.locateNow(new Date(), S().cond).block;

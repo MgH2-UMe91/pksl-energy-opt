@@ -496,9 +496,13 @@ function testWhistle(box) {
   try {
     PKO.renderResultView(div, Object.assign({}, baseRes, { whistle: wPlain }), { manual: null, sub: "now", day: null }, () => {});
     const card = div.querySelector(".whistle-card");
-    check("結果UI:「笛ならこの5匹」カードが表示され、5匹の名前・合計・きのみ・食材・注記が含まれる",
-      !!card && card.textContent.includes("笛ならこの5匹") && wPlain.members.every(m => card.textContent.includes(m.label)) &&
-      card.textContent.includes(Math.round(wPlain.total).toLocaleString("ja-JP")) && card.textContent.includes("げんき最大"));
+    const sum = card && card.querySelector("summary");
+    const body = card && card.querySelector(".whistle-body");
+    check("結果UI:「笛ならこの5匹」カードは初期折りたたみのdetailsで、見出しに名前・合計・開閉マーク、展開中身に5匹・食材・注記がある",
+      !!card && card.tagName === "DETAILS" && card.open === false && !!sum && !!body &&
+      sum.textContent.includes("笛ならこの5匹") && sum.textContent.includes(Math.round(wPlain.total).toLocaleString("ja-JP")) && !!sum.querySelector(".chev") &&
+      !sum.textContent.includes("げんき最大") &&
+      wPlain.members.every(m => body.textContent.includes(m.label)) && body.textContent.includes("げんき最大"));
     PKO.renderResultView(div, baseRes, { manual: null, sub: "now", day: null }, () => {});
     check("結果UI:古い保存済み結果(r.whistle なし)でもエラーにならず静かに非表示", !div.querySelector(".whistle-card"));
   } finally { PKO.state = prevState; }
@@ -1218,6 +1222,173 @@ async function testOcrRead(samples) {
   }
 }
 
+// 17. フェーズ1 機能追加(4件: 備蓄6パターン、種族名マスキング+Lv補完、マージ取り込み+ミント+幻、笛折りたたみ)
+async function testPhase1Features(box) {
+  section("17. フェーズ1 機能追加(備蓄6パターン / 種族名マスキング / マージ取り込み / 笛折りたたみ)");
+  const db = pokemonDB;
+
+  // ① 食材BOX 6パターン保持 & 設定バックアップ互換
+  const migrated = PKO.normalizeStockPresets(null, { "とくせんリンゴ": 45, "あまいミツ": "", "不正": -3 });
+  check("備蓄6パターン:初回移行で6枠作成し、現在のstockをパターン1へ引き継ぐ",
+    migrated.active === 0 && migrated.slots.length === 6 &&
+    migrated.slots[0].name === "パターン1" && migrated.slots[0].stock["とくせんリンゴ"] === 45 && migrated.slots[0].stock["あまいミツ"] === "" &&
+    !("不正" in migrated.slots[0].stock) && migrated.slots[5].name === "パターン6" && PKO.stockTotalCount(migrated.slots[0].stock) === 45);
+  migrated.slots[1].name = "カレー週";
+  migrated.slots[1].stock = { "ワカクサコーン": 80, "マメミート": 40 };
+  migrated.active = 1;
+  const stWithPresets = { cond: PKO.defaultCond(), recipeLv: { mode: "uniform", uniform: 30, levels: {} }, stock: migrated.slots[1].stock, stockPresets: migrated, maskSpecies: true };
+  const bakNew = PKO.parseSettingsBackup(PKO.settingsBackupJson(stWithPresets, "dark"));
+  check("設定バックアップ:6パターンと種族名マスキングを書き出し・復元できる",
+    bakNew.ok && bakNew.data.stockPresets && bakNew.data.stockPresets.active === 1 &&
+    bakNew.data.stockPresets.slots[1].name === "カレー週" && bakNew.data.stockPresets.slots[1].stock["ワカクサコーン"] === 80 &&
+    bakNew.data.maskSpecies === true);
+  const oldJson = JSON.stringify({ app: PKO.SETTINGS_APP, kind: "settings", version: 1, cond: PKO.defaultCond(), recipeLv: { mode: "uniform", uniform: 30, levels: {} }, stock: { "とくせんリンゴ": 12 }, theme: "light" });
+  const bakOld = PKO.parseSettingsBackup(oldJson);
+  check("設定バックアップ互換:6パターン・マスキングなしの古いバックアップも正常に読める",
+    bakOld.ok && bakOld.data.stockPresets === null && bakOld.data.maskSpecies === null && bakOld.data.stock["とくせんリンゴ"] === 12);
+
+  // ② 種族名マスキング ＋ マスキング時のみLv補完
+  const sampleEntry = PKO.sanitizeEntry({ id: "m1", p: "デデンネ", label: "しぐれ", lv: 55, sl: 5, pat: "abb", nu: "foodUp", nd: "speedDown", nature: "ひかえめ", subs: ["スキル確率M", "おてスピS", "その他", "その他", "その他"] });
+  const sampleResPoke = { i: 0, id: "m1", label: "しぐれ", name: "デデンネ", level: 55, kind: "cc", cc: true, skillType: "料理チャンスS", hours: 100, genkiAvg: 95 };
+  const sampleResSub = { i: 1, id: "m2", label: "ぴかちゃん", name: "ライチュウ", level: 60, kind: "eCeil", skillType: "エナジーチャージS", hours: 68, genkiAvg: 90 };
+  const oldResPoke = { i: 0, id: "m1", label: "しぐれ" };   // 古い結果で name / level 欠落
+  check("種族名マスキング:OFF時はニックネームのまま(Lv増やさない)、ON時は種族名+Lv.XX、hasLevel時はLv重複なし、古い結果はBOXから補完",
+    PKO.formatPokeName(sampleResPoke, { mask: false }) === "しぐれ" &&
+    PKO.formatPokeName(sampleResPoke, { mask: true }) === "デデンネ Lv.55" &&
+    PKO.formatPokeName(sampleEntry, { mask: true, hasLevel: true, boxDisplay: true }) === "デデンネ" &&
+    PKO.formatPokeName(sampleEntry, { mask: false, hasLevel: true, boxDisplay: true }) === "しぐれ" &&
+    PKO.formatPokeName(oldResPoke, { mask: true, box: [sampleEntry] }) === "デデンネ Lv.55");
+  const fakeR = {
+    engine: PKO.ENGINE_VERSION, at: Date.now(), total: 1000000, baseTotal: 900000, gain: 11.1,
+    breakdown: { berry: 400000, skill: 100000, recipe: 400000, extra: 100000 },
+    sched: Array.from({ length: 21 }, (_, b) => b === 0 ? [0] : [1]),
+    baselineSched: [0, 1],
+    pokes: [sampleResPoke, sampleResSub],
+    meals: Array.from({ length: 21 }, (_, m) => ({ m, recipe: "とくせんリンゴカレー", label: "とくせんリンゴカレー", energy: 10000, p: 0.2, mu: 1.2, cap: 30, need: [], needCount: 7, extra: [], ccAdd: 0.05, ccStack: 0.1, ccAfter: 0.08 })),
+    dayTot: new Array(7).fill(140000), dayE: new Array(7).fill(70000),
+    ing: { cols: [0, 1], rows: [{ name: "とくせんリンゴ", per: [10, 5], stock: 0, total: 15, usedR: 10, usedE: 5, short: 0 }], useStock: false },
+    ccSwap: { v: 1, base: [10, 30], stackMax: 70, pairs: [{ ded: 0, sub: 1, weekdayCap: 40, sundayCap: 60 }], byBlock: Array(21).fill(0) },
+    trainSwap: [{ day: 0, mday: 1, no: 1, role: "night", clock: 420, score: 100, ok: false, short: 15, members: [{ i: 0, wake: 85, meal: 85, heal: 0, genki: 85, ok: false }] }],
+    whistle: { v: 1, hours: 3, field: 0.5, favs: [], favMult: 2, oteboCount: 0, berryCount: 20, berryE: 2000, ingE: 500, total: 2500, ings: [], members: [{ id: "m1", label: "しぐれ", name: "デデンネ", level: 55, isFav: false, otebo: false, berryCount: 20, berryE: 2000, ingE: 500, totalE: 2500, ings: [] }], candCount: 2 },
+    warnings: [
+      "スキル効果を反映していない候補(実際より弱く評価されます):しぐれ(料理チャンスS)",
+      "育成チームでの同期:火曜 7:00(月曜の夜の睡眠)の前に、場にいるチームの全員を元気100以上にできる編成が見つかりませんでした(いちばん低い子:ぴかちゃん 85)"
+    ]
+  };
+  check("注意欄マスキング:OFF時はそのまま、ON時は個体名を種族名 Lv.XXに置換",
+    PKO.maskWarningText(fakeR.warnings[0], fakeR, { mask: false }) === fakeR.warnings[0] &&
+    PKO.maskWarningText(fakeR.warnings[0], fakeR, { mask: true }).includes("デデンネ Lv.55(料理チャンスS)") &&
+    PKO.maskWarningText(fakeR.warnings[1], fakeR, { mask: true }).includes("いちばん低い子:ライチュウ Lv.60 85"));
+  const prevState = PKO.state;
+  const hostNow = document.createElement("div"), hostSched = document.createElement("div");
+  try {
+    PKO.state = { box: [sampleEntry], cond: PKO.defaultCond(), recipeLv: { mode: "uniform", uniform: 30, levels: {} }, stock: {}, maskSpecies: false };
+    PKO.renderResultView(hostNow, fakeR, { manual: 1, sub: "now", day: 0 }, () => {});
+    const offOk = hostNow.textContent.includes("しぐれ") && hostNow.textContent.includes("ぴかちゃん") && !hostNow.textContent.includes("デデンネ Lv.55");
+    PKO.state.maskSpecies = true;
+    PKO.renderResultView(hostNow, fakeR, { manual: 1, sub: "now", day: 0 }, () => {});
+    PKO.renderResultView(hostSched, fakeR, { manual: 1, sub: "sched", day: 0 }, () => {});
+    const onOk = !hostNow.textContent.includes("しぐれ") && !hostNow.textContent.includes("ぴかちゃん") &&
+      hostNow.textContent.includes("デデンネ Lv.55") && hostNow.textContent.includes("ライチュウ Lv.60") &&
+      !hostSched.textContent.includes("しぐれ") && hostSched.textContent.includes("デデンネ Lv.55") && hostSched.textContent.includes("ライチュウ Lv.60");
+    check("結果画面マスキング:今やること/1週間タブ(編成・外す・5体固定・デデスワップ・育成同期・笛・稼働マップ・食材集計・注意欄)を切替", offOk && onOk);
+  } finally { PKO.state = prevState; }
+
+  // ③ 同種族・同ニックネームのマージ取り込み・まっしろミント・幻・毎回OFFリセット
+  check("まっしろミント判定:1/TRUE/あり/○/使用はtrue、0/false/空/なしはfalse",
+    ["1", "TRUE", "true", "あり", "○", "使用", "使用済み"].every(v => PKO.isMintUsed(v)) &&
+    ["0", "false", "", "なし", "未使用"].every(v => !PKO.isMintUsed(v)));
+  const ded = db.find(p => p.name === "デデンネ");
+  const mintCsv = [
+    "ニックネーム,ポケモン,レベル,スキルレベル,食材1,食材2,食材3,メインスキル,せいかく,まっしろミント,Lv10,Lv25,Lv50,Lv70,Lv80,一緒に眠った時間,色違い,お気に入り,SP",
+    `ミント個,デデンネ,50,4,${ded.ingredientA},${ded.ingredientB},${ded.ingredientB},料理チャンスS,しんちょう,1,スキル確率アップM,おてつだいスピードS,おてつだいボーナス,,,,,,4200`,
+    `通常個,デデンネ,50,4,${ded.ingredientA},${ded.ingredientB},${ded.ingredientB},料理チャンスS,しんちょう,0,スキル確率アップM,おてつだいスピードS,おてつだいボーナス,,,,,,4200`
+  ].join("\r\n");
+  const mintImp = PKO.csvToEntries(mintCsv, db);
+  const me0 = mintImp.entries[0], me1 = mintImp.entries[1];
+  check("CSVまっしろミント:使用済みは補正なし(nu/nd=other, nitoNature=Serious, 要確認なし)、未使用はしんちょうのまま",
+    me0 && me0.nu === "other" && me0.nd === "other" && PKO.nitoNature(me0).name === "Serious" && PKO.checkIssues(me0, ded).length === 0 &&
+    me1 && me1.nu === "skillUp" && me1.nd === "foodDown" && me1.nature === "しんちょう");
+  check("まっしろミント:元の性格名(しんちょう)を残し、計算は補正なし。CSVに書き出すと元の性格名とミント列に戻る",
+    me0.nature === "しんちょう" && me0.mint === true && !me1.mint &&
+    (() => {
+      const csv2 = PKO.exportCsv([me0, me1], db).split("\r\n"), c0 = csv2[1].split(","), c1 = csv2[2].split(",");
+      const back = PKO.csvToEntries(csv2.join("\r\n"), db).entries;
+      return c0[8] === "しんちょう" && c0[9] === "1" && c1[8] === "しんちょう" && c1[9] === "" &&
+        back[0].mint === true && back[0].nature === "しんちょう" && back[0].nu === "other" && !back[1].mint;
+    })());
+  const mintOld = PKO.sanitizeEntry(Object.assign({}, me0, { nature: "まじめ", mint: undefined }));
+  const mintMerge = PKO.mergeEntry(mintOld, me0, db);
+  check("マージ:ミントの印と元の性格名が入り、差分に出る(補正なし・ミント)",
+    mintMerge.entry.mint === true && mintMerge.entry.nature === "しんちょう" && mintMerge.diffs.some(d => d.field === "nature" && d.after.includes("しんちょう(補正なし・ミント)")), JSON.stringify(mintMerge.diffs));
+  // 注意欄:決まった形でない文は、短いニックネーム(「の」「幻」)でも崩れない
+  const shortR = { pokes: [{ id: "a", label: "の", p: "ピカチュウ", lv: 30 }, { id: "b", label: "幻", p: "イーブイ", lv: 20 }] };
+  const oddWarn = "候補が足りないため、伝説・幻のポケモンが、この週の入れ替えに入りません";
+  check("注意欄マスキング:決まった形でない文は置き換えない(「の」「幻」でも崩れない)",
+    PKO.maskWarningText(oddWarn, shortR, { mask: true }) === oddWarn &&
+    PKO.maskWarningText("スキル効果を反映していない候補(実際より弱く評価されます):の(料理チャンスS)、幻", shortR, { mask: true }) === "スキル効果を反映していない候補(実際より弱く評価されます):ピカチュウ Lv.30(料理チャンスS)、イーブイ Lv.20");
+  // OCR のまとめて取り込み:入らなかった下書きは理由つきで残す(同じ内容・上限)
+  const ocBox = [PKO.sanitizeEntry({ id: "ex1", p: "デデンネ", label: "もと", lv: 40, sl: 3, pat: "aaa", nu: "other", nd: "other", subs: ["その他", "その他", "その他", "その他", "その他"] })];
+  const mk2 = (lv, label) => PKO.sanitizeEntry({ p: "ライチュウ", label, lv, sl: 3, pat: "aaa", nu: "other", nd: "other", subs: ["その他", "その他", "その他", "その他", "その他"] });
+  const dEnt = [mk2(30, "新しい子"), PKO.sanitizeEntry(Object.assign({}, ocBox[0], { id: undefined })), mk2(31, "上限の子")];
+  const ocPlan = PKO.planImport(ocBox, dEnt, db, { merge: false });
+  const ocLimit = PKO.BOX_MAX;
+  const bigBox = ocBox.concat(Array.from({ length: ocLimit - 2 }, (_, i) => PKO.sanitizeEntry({ id: "f" + i, p: "ピカチュウ", label: "ふ" + i, lv: 1 + (i % 60), sl: 1 + (i % 7), pat: "aaa", nu: i % 3 ? "other" : "foodUp", nd: "other", subs: ["その他", "その他", "その他", "その他", "その他"], sp: i })));
+  const ocPlan2 = PKO.planImport(bigBox, dEnt, db, { merge: false });
+  const ocRes2 = PKO.applyImportPlan(bigBox, ocPlan2, { action: "merge" });
+  const ocOut2 = PKO.draftOutcomes(bigBox, ocRes2, ocPlan2, { action: "merge" }, dEnt);
+  const ocRes = PKO.applyImportPlan(ocBox, ocPlan, { action: "merge" });
+  const ocOut = PKO.draftOutcomes(ocBox, ocRes, ocPlan, { action: "merge" }, dEnt);
+  check("OCRのまとめて取り込み:入った下書きだけ消え、同じ内容・上限で入らなかった下書きは理由つきで残る",
+    ocOut[0].ok && !ocOut[1].ok && ocOut[1].reason.includes("すでにBOXにあります") && ocOut[2].ok &&
+    ocOut2[0].ok && !ocOut2[1].ok && !ocOut2[2].ok && ocOut2[2].reason.includes("匹まで"), JSON.stringify([ocOut, ocOut2, ocRes2.over]));
+
+  // マージ判定・更新項目・引き継ぎ項目・自動ラベル除外・複数一致除外・幻のポケモン
+  const ex1 = PKO.sanitizeEntry({ id: "keepid01", p: "デデンネ", label: "しぐれ", lv: 55, sl: 5, pat: "abb", nu: "foodUp", nd: "speedDown", nature: "ひかえめ", subs: ["スキル確率M", "おてスピS", "その他", "その他", "その他"], subsRaw: ["スキル確率アップM", "おてつだいスピードS", "", "", ""], sp: 7000, pin: "in", genki: 82, sex: "f", shiny: true, fav: ["red"], src: "csv" });
+  const exAuto = PKO.sanitizeEntry({ id: "autoid01", p: "デデンネ", label: "デデンネ Lv50", lv: 50, sl: 3, pat: "aaa", nu: "other", nd: "other", nature: "まじめ", subs: ["その他", "その他", "その他", "その他", "その他"], src: "csv" });
+  const exDupA = PKO.sanitizeEntry({ id: "dupid01", p: "ライチュウ", label: "雷丸", lv: 40, sl: 2, pat: "aaa", nu: "other", nd: "other", subs: [], src: "csv" });
+  const exDupB = PKO.sanitizeEntry({ id: "dupid02", p: "ライチュウ", label: "雷丸", lv: 45, sl: 2, pat: "aaa", nu: "other", nd: "other", subs: [], src: "csv" });
+  const exDark = PKO.sanitizeEntry({ id: "darkid01", p: "ダークライ", label: "ゆめくい2nd", lv: 50, sl: 6, pat: "aaa", mi: ["マメミート", "モーモーミルク", ""], chkOk: ["empty:2"], nu: "other", nd: "other", nature: "てれや", subs: ["最大所持数アップL", "おてスピS", "その他", "その他", "その他"], subsRaw: ["最大所持数アップL", "おてつだいスピードS", "睡眠EXPボーナス", "", ""], src: "csv" });
+  const exMew = PKO.sanitizeEntry({ id: "mewid01", p: "ミュウ", label: "ミュー太", lv: 60, sl: 5, pat: "aaa", mi: ["とくせんエッグ", "げきからハーブ", ""], sk: "料理チャンスS", nu: "other", nd: "other", nature: "きまぐれ", subs: [], src: "csv" });
+  const baseBox = [ex1, exAuto, exDupA, exDupB, exDark, exMew];
+
+  const mergeCsv = [
+    "ニックネーム,ポケモン,レベル,スキルレベル,食材1,食材2,食材3,メインスキル,せいかく,まっしろミント,Lv10,Lv25,Lv50,Lv70,Lv80,一緒に眠った時間,色違い,お気に入り,SP",
+    `しぐれ,デデンネ,60,6,${ded.ingredientA},${ded.ingredientB},${ded.ingredientB},料理チャンスS,ひかえめ,あり,スキル確率アップM,おてつだいスピードS,おてつだいボーナス,,,,,,8200`,
+    `,デデンネ,50,4,${ded.ingredientA},${ded.ingredientA},${ded.ingredientA},料理チャンスS,まじめ,0,,,,,,,,,`,
+    `雷丸,ライチュウ,55,3,とくせんリンゴ,とくせんリンゴ,とくせんリンゴ,エナジーチャージS,まじめ,0,,,,,,,,,`,
+    `ゆめくい2nd,ダークライ,60,7,マメミート,モーモーミルク,めざましコーヒー,ナイトメア (エナジーチャージM),てれや,0,最大所持数アップL,おてつだいスピードS,睡眠EXPボーナス,,,,,,,`,
+    `ミュー太,ミュウ,60,6,とくせんエッグ,げきからハーブ,おいしいシッポ,げんきオールS,きまぐれ,0,,,,,,,,,,`
+  ].join("\r\n");
+
+  const planOff = PKO.planImportText(baseBox, mergeCsv, db, { merge: false });
+  const planOn = PKO.planImportText(baseBox, mergeCsv, db, { merge: true });
+  check("マージ判定:OFF時はマージ0件、ON時は一意の明示ニックネーム3件(しぐれ・ゆめくい2nd・ミュー太)のみマージ候補(自動ラベル・複数一致は新規)",
+    planOff.merges.length === 0 && planOn.merges.length === 3 && planOn.adds.length === 2 &&
+    deepEq(planOn.merges.map(m => m.existing.id), ["keepid01", "darkid01", "mewid01"]));
+
+  const applied = PKO.applyImportPlan(baseBox, planOn, { action: "merge" });
+  const u1 = applied.box.find(x => x.id === "keepid01");
+  const uDark = applied.box.find(x => x.id === "darkid01");
+  const uMew = applied.box.find(x => x.id === "mewid01");
+  check("マージ反映:id/pin/genki/sex/shiny/favを引き継ぎ、lv/sl/subs/ミント性格/SPを更新",
+    applied.merged === 3 && applied.added === 2 &&
+    u1 && u1.id === "keepid01" && u1.pin === "in" && u1.genki === 82 && u1.sex === "f" && u1.shiny === true && deepEq(u1.fav, ["red"]) &&
+    u1.lv === 60 && u1.sl === 6 && u1.subs[2] === "おてぼ" && u1.nu === "other" && u1.nd === "other" && u1.sp === 8200);
+  check("幻のポケモンマージ:ダークライのmi更新+chkOkリセット、ミュウのmiとsk更新",
+    uDark && uDark.lv === 60 && uDark.sl === 7 && deepEq(uDark.mi, ["マメミート", "モーモーミルク", "めざましコーヒー"]) && !uDark.chkOk &&
+    uMew && uMew.sl === 6 && deepEq(uMew.mi, ["とくせんエッグ", "げきからハーブ", "おいしいしっぽ"]) && uMew.sk === "げんきオールS");
+
+  const appliedNew = PKO.applyImportPlan(baseBox, planOn, { action: "new" });
+  check("マージせず新規追加:既存個体は変更せず、別個体として追加する",
+    appliedNew.merged === 0 && appliedNew.added === 5 && appliedNew.box.find(x => x.id === "keepid01").lv === 55);
+
+  const html = await getText("../index.html");
+  check("誤マージ防止:index.html の importMerge / ocrMerge はデフォルトOFF(checked なし)",
+    /<input[^>]*id="importMerge"[^>]*>/.test(html) && !/<input[^>]*id="importMerge"[^>]*checked/.test(html) &&
+    /<input[^>]*id="ocrMerge"[^>]*>/.test(html) && !/<input[^>]*id="ocrMerge"[^>]*checked/.test(html));
+}
+
 async function main() {
   out.innerHTML = ""; pass = 0; fail = 0;
   document.getElementById("summary").textContent = "実行中…";
@@ -1242,6 +1413,7 @@ async function main() {
     const samples = await ocrSamples();
     await testOcrLocate(samples);
     testOcrDraft();
+    await testPhase1Features(box);
     await Stage3.run({ check, section, log, deepEq, getText, getJson });
     await testOcrRead(samples);
     testNitoMatch();

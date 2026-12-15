@@ -16,6 +16,27 @@
   }
   PKO.setTheme = function (t) { t = t === "light" || t === "dark" ? t : "system"; saveTheme(t); applyTheme(t); };
 
+  function loadMaskSpecies() {
+    const ui = PKO.load("ui", {}) || {};
+    return !!ui.maskSpecies;
+  }
+  function applyMaskSpecies(on) {
+    const b = $("menuMaskSpecies");
+    if (b) {
+      b.setAttribute("aria-checked", on ? "true" : "false");
+      b.classList.toggle("is-on", !!on);
+    }
+  }
+  PKO.setMaskSpecies = function (on) {
+    on = !!on;
+    if (PKO.state) PKO.state.maskSpecies = on;
+    const ui = PKO.load("ui", {}) || {};
+    ui.maskSpecies = on;
+    PKO.save("ui", ui);
+    applyMaskSpecies(on);
+    PKO.emit("maskSpecies");
+  };
+
   // BOXの書き出し(BOX画面の「エクスポート」):カードの中に3つのボタン
   // 書き出しのカード:最初は「CSVをコピー」「ファイルを保存」の2つ。「ファイルを保存」を押すと、同じカードの中に3つの形式を出す
   function showFiles(on) {
@@ -49,9 +70,17 @@
     const whenText = when && !isNaN(when) ? `(${when.getFullYear()}/${when.getMonth() + 1}/${when.getDate()} に書き出したもの)` : "";
     if (!confirm(`今の設定(条件・レシピLv・食材の備蓄・表示)を、このファイルの内容${whenText}で上書きします。BOX・最適化の結果・実績はそのままです。よろしいですか?`)) { say("読み込みをやめました", false); return; }
     const S = PKO.state;
-    S.cond = d.cond; S.recipeLv = d.recipeLv; S.stock = d.stock;
+    S.cond = d.cond; S.recipeLv = d.recipeLv;
+    if (d.stockPresets) {
+      S.stockPresets = PKO.normalizeStockPresets(d.stockPresets, d.stock);
+      const curSlot = S.stockPresets.slots[S.stockPresets.active];
+      S.stock = curSlot ? Object.assign({}, curSlot.stock) : Object.assign({}, d.stock);
+    } else {
+      S.stock = d.stock;
+    }
     PKO.saveCond(); PKO.saveRecipeLv(); PKO.saveStock();
     PKO.setTheme(d.theme);
+    if (typeof d.maskSpecies === "boolean") PKO.setMaskSpecies(d.maskSpecies);
     PKO.emit("condRerender"); PKO.emit("recipeRerender");
     say("設定を読み込みました", true);
   }
@@ -66,6 +95,7 @@
 
   PKO.initMenu = function () {
     applyTheme(loadTheme());
+    applyMaskSpecies(loadMaskSpecies());
     // 上に貼りつく帯の高さ(BOX v2 の選択の帯をその下に出すため)
     const hdr = document.querySelector("header.top");
     const setHdr = () => document.documentElement.style.setProperty("--hdr", hdr.offsetHeight + "px");
@@ -74,7 +104,8 @@
     $("appMenu").addEventListener("click", ev => {
       const b = ev.target.closest("button");
       if (!b) return;
-      if (b.id === "menuSettings") { open(false); $("settingsMsg").textContent = ""; $("settingsMsg").className = "msg"; $("settingsDlg").showModal(); }
+      if (b.id === "menuMaskSpecies") PKO.setMaskSpecies(!PKO.isMaskSpecies());   // 押した瞬間に切り替えて再描画
+      else if (b.id === "menuSettings") { open(false); $("settingsMsg").textContent = ""; $("settingsMsg").className = "msg"; $("settingsDlg").showModal(); }
       else if (b.dataset.themeSet) PKO.setTheme(b.dataset.themeSet);   // 押した瞬間に切り替わる。メニューは閉じない
       else if (b.id === "menuAbout") { open(false); $("aboutDlg").showModal(); }
     });
@@ -94,7 +125,14 @@
     });
     // BOXタブのボタン → カード(ダイアログ)を開く。カードは、外側(暗いところ)をタップしても閉じる
     document.querySelectorAll("#exportDlg [data-export]").forEach(b => b.addEventListener("click", () => PKO.doExport(b.dataset.export)));
-    document.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => { const d = $(b.dataset.open); if (d && !d.open) d.showModal(); }));
+    document.querySelectorAll("[data-open]").forEach(b => b.addEventListener("click", () => {
+      const d = $(b.dataset.open);
+      if (d && !d.open) {
+        if (d.id === "importDlg") { const cb = $("importMerge"); if (cb) cb.checked = false; }
+        if (d.id === "ocrDlg") { const cb = $("ocrMerge"); if (cb) cb.checked = false; }
+        d.showModal();
+      }
+    }));
     document.querySelectorAll("dialog.card-dlg, #aboutDlg, #exportDlg").forEach(d => d.addEventListener("click", ev => {
       if (ev.target !== d) return;
       const r = d.getBoundingClientRect();

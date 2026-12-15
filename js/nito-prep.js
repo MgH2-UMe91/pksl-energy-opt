@@ -25,6 +25,7 @@
   const UP = { speedUp: "isSpeedOfHelpUp", foodUp: "isIngredientFindingUp", skillUp: "isMainSkillChanceUp", other: "isExpGainsUp" };
   const DOWN = { speedDown: "isSpeedOfHelpDown", foodDown: "isIngredientFindingDown", skillDown: "isMainSkillChanceDown", other: "isExpGainsDown" };
   PKO.nitoNature = function (saved) {
+    if (saved.mint) return new N.Nature("Serious");   // まっしろミント使用済み:性格名は残して、補正なしで計算
     if (saved.nature && natEnOf[saved.nature]) return new N.Nature(natEnOf[saved.nature]);
     const nu = saved.nu || "other", nd = saved.nd || "other";
     if (nu === "other" && nd === "other") return new N.Nature("Serious");

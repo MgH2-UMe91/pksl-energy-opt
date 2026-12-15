@@ -3,8 +3,8 @@
   "use strict";
   const PKO = window.PKO;
   const S = PKO.state = {
-    box: [], cond: null, recipeLv: null, stock: {}, result: null,
-    db: [], ready: false
+    box: [], cond: null, recipeLv: null, stock: {}, stockPresets: null, result: null,
+    maskSpecies: false, db: [], ready: false
   };
   PKO.esc = PKS.esc;
   PKO.$ = id => document.getElementById(id);
@@ -30,7 +30,61 @@
     PKO.emit("cond");
   };
   PKO.saveRecipeLv = function () { S.recipeLv.updatedAt = Date.now(); PKO.save("recipeLv", S.recipeLv); PKO.emit("recipeLv"); };
-  PKO.saveStock = function () { PKO.save("stock", S.stock); PKO.emit("stock"); };
+  PKO.saveStock = function () {
+    if (S.stockPresets && Array.isArray(S.stockPresets.slots)) {
+      const slot = S.stockPresets.slots[S.stockPresets.active];
+      if (slot) slot.stock = Object.assign({}, S.stock);
+      PKO.save("stockPresets", S.stockPresets);
+    }
+    PKO.save("stock", S.stock);
+    PKO.emit("stock");
+  };
+  PKO.selectStockPreset = function (idx) {
+    if (!S.stockPresets || !Array.isArray(S.stockPresets.slots)) return;
+    const n = Math.floor(Number(idx));
+    if (!Number.isFinite(n) || n < 0 || n >= S.stockPresets.slots.length) return;
+    // 切り替え前に現在の手入力を現行スロットへ同期
+    const prev = S.stockPresets.slots[S.stockPresets.active];
+    if (prev) prev.stock = Object.assign({}, S.stock);
+    S.stockPresets.active = n;
+    S.stock = Object.assign({}, S.stockPresets.slots[n].stock);
+    PKO.save("stockPresets", S.stockPresets);
+    PKO.save("stock", S.stock);
+    PKO.emit("stock");
+  };
+  PKO.renameStockPreset = function (idx, name) {
+    if (!S.stockPresets || !Array.isArray(S.stockPresets.slots)) return "";
+    const slot = S.stockPresets.slots[idx];
+    if (!slot) return "";
+    const trimmed = String(name ?? "").trim().slice(0, 20);
+    slot.name = trimmed || PKO.defaultStockPresetName(idx);
+    PKO.save("stockPresets", S.stockPresets);
+    PKO.emit("stock");
+    return slot.name;
+  };
+  PKO.copyStockPreset = function (fromIdx, toIdx) {
+    if (!S.stockPresets || !Array.isArray(S.stockPresets.slots)) return false;
+    const src = S.stockPresets.slots[fromIdx], dst = S.stockPresets.slots[toIdx];
+    if (!src || !dst || fromIdx === toIdx) return false;
+    if (fromIdx === S.stockPresets.active) src.stock = Object.assign({}, S.stock);
+    dst.stock = Object.assign({}, src.stock);
+    if (toIdx === S.stockPresets.active) S.stock = Object.assign({}, dst.stock);
+    PKO.save("stockPresets", S.stockPresets);
+    PKO.save("stock", S.stock);
+    PKO.emit("stock");
+    return true;
+  };
+  PKO.clearStockPreset = function (idx) {
+    if (!S.stockPresets || !Array.isArray(S.stockPresets.slots)) return false;
+    const slot = S.stockPresets.slots[idx];
+    if (!slot) return false;
+    slot.stock = {};
+    if (idx === S.stockPresets.active) S.stock = {};
+    PKO.save("stockPresets", S.stockPresets);
+    PKO.save("stock", S.stock);
+    PKO.emit("stock");
+    return true;
+  };
 
   // 簡単なイベント(ほかの画面へ変更を知らせる)
   const listeners = {};
@@ -227,11 +281,23 @@
     if (impDlg) {
       impDlg.addEventListener("click", ev => {
         const b = ev.target.closest("[data-sheet-open]");
-        if (b) { impDlg.close(); const d = PKO.$(b.dataset.sheetOpen); if (d && d.showModal) d.showModal(); return; }
+        if (b) {
+          impDlg.close();
+          const d = PKO.$(b.dataset.sheetOpen);
+          if (d) {
+            // 誤マージ防止:取り込み・OCRダイアログを開くたびにチェックをOFFに戻す
+            if (d.id === "importDlg") { const cb = PKO.$("importMerge"); if (cb) cb.checked = false; }
+            if (d.id === "ocrDlg") { const cb = PKO.$("ocrMerge"); if (cb) cb.checked = false; }
+            if (d.showModal) d.showModal();
+          }
+          return;
+        }
         if (ev.target.closest("#btnSheetManualAdd")) { impDlg.close(); if (PKO.openBoxEdit) PKO.openBoxEdit(null); return; }
         if (ev.target.closest("#btnBoxExport")) { impDlg.close(); }
       });
     }
+    const uiInit = PKO.load("ui", {}) || {};
+    S.maskSpecies = !!uiInit.maskSpecies;
     PKO.initMenu();
     document.querySelectorAll(".engineVer").forEach(el => { el.textContent = PKO.ENGINE_VERSION; });
 
@@ -246,7 +312,16 @@
     S.recipeLv = Object.assign({ mode: "uniform", uniform: 30, levels: {}, updatedAt: 0 }, rl && typeof rl === "object" ? rl : {});
     if (!S.recipeLv.levels || typeof S.recipeLv.levels !== "object") S.recipeLv.levels = {};
     const st = PKO.load("stock", {});
-    S.stock = st && typeof st === "object" ? st : {};
+    S.stock = st && typeof st === "object" ? PKO.sanitizeStock(st) : {};
+    const rawPresets = PKO.load("stockPresets", null);
+    S.stockPresets = PKO.normalizeStockPresets(rawPresets, S.stock);
+    if (!rawPresets) {
+      PKO.save("stockPresets", S.stockPresets);
+    } else {
+      const curSlot = S.stockPresets.slots[S.stockPresets.active];
+      S.stock = curSlot ? Object.assign({}, curSlot.stock) : {};
+      PKO.save("stock", S.stock);
+    }
     S.result = PKO.load("result", null);
 
     try {
