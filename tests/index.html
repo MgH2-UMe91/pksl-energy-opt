@@ -31,6 +31,8 @@
 <script src="../js/nito-prep.js"></script>
 <script src="../js/team-rule.js"></script>
 <script src="../js/cc-swap.js"></script>
+<script src="../js/whistle.js"></script>
+<script src="../js/filler.js"></script>
 <script src="../js/runner.js"></script>
 <script src="../js/ui/recipes.js"></script>
 <script src="../js/ui/result.js"></script>
@@ -312,6 +314,253 @@ async function testCcSwapWorker(box, patterns) {
   check(`cap はデデスワップと同じ刻み(${cs.pairs.map(q => `${r.pokes[q.ded].label}→${r.pokes[q.sub].label} 平日 ${q.weekdayCap ?? "なし"}・日曜 ${q.sundayCap ?? "なし"}`).join(" / ")})`,
     cs.pairs.every(q => W.includes(q.weekdayCap) && S2.includes(q.sundayCap) && q.total >= q.neverTotal - 1e-6));
   check("基本の率は条件のまま(平日10%・日曜30%)", cs.base[0] === 10 && cs.base[1] === 30 && cs.stackMax === 70);
+}
+
+// 4c. 笛ならこの5匹(js/whistle.js):3時間期待値・1匹ごとの四捨五入・島ボ・おてぼ逆転・伝説ルール・キャンプ/イベント/EXの時間の効果は除外・EXのきのみ2.4倍
+function testWhistle(box) {
+  section("4c. 笛ならこの5匹(おてつだいホイッスル 3時間期待値・四捨五入・島ボ・おてぼ・ルール・補正除外・EXのきのみ2.4倍)");
+  const mk = (o) => PKO.sanitizeEntry(Object.assign({ lv: 50, sl: 6, pat: "aaa", nu: "other", nd: "other", subs: [] }, o));
+  const set0 = PKO.buildSettings({ mode: "normal", favs: [], field: 0 }, { uniform: 1 }, {}, { TYPE_NAMES, ING_NAMES });
+  const set75 = PKO.buildSettings({ mode: "normal", favs: [], field: 75, genre: "カレー" }, { uniform: 70 }, {}, { TYPE_NAMES, ING_NAMES });
+
+  // ① 3時間(10,800秒)・げんき最大(0.45)・メインスキル発動なし・種類ごとの合算後四捨五入
+  const kame = mk({ id: "k1", label: "カメックスAAA", p: "カメックス", lv: 60, pat: "aaa", subs: ["食材確率M"] });
+  const preppedK = PKO.prepWhistleCandidates([kame], set0)[0];
+  const intervalK = preppedK.base0 * (1 - preppedK.ownSpeed) * 0.45;
+  const helpsK = 10800 / intervalK;
+  const expBerry = Math.round(helpsK * (1 - preppedK.fr) * preppedK.bp);
+  const expMilk = Math.round(helpsK * preppedK.fr * preppedK.ingList.reduce((a, x) => a + x[1], 0));
+  const evK = PKO.evalWhistleCandidate(preppedK, 0, 0);
+  const milkIdx = ING_BY_LANG["モーモーミルク"];
+  check("3時間期待値(カメックス Lv60 AAA):きのみ・食材とも10800秒÷(base0×0.45)の丸め後個数と一致",
+    Math.abs(evK.helps - helpsK) < 1e-12 && evK.berryCount === expBerry && evK.berryE === expBerry * preppedK.perBerry &&
+    evK.ings.length === 1 && evK.ings[0].k === milkIdx && evK.ings[0].count === expMilk && evK.ingE === expMilk * ING_BASE[milkIdx],
+    JSON.stringify({ evK, expBerry, expMilk }));
+
+  // 同じ食材が複数枠にある場合、枠ごとではなく「種類ごと合算してから四捨五入」する
+  const mockSameIng = { base0: 2400, ownSpeed: 0, otebo: 0, fr: 0.28, bp: 1, perBerry: 100, ingList: [[milkIdx, 2 / 3], [milkIdx, 5 / 3], [milkIdx, 7 / 3]] };
+  const evMock = PKO.evalWhistleCandidate(mockSameIng, 0, 0);
+  check("種類ごとの四捨五入:同一食材3枠(2.8×14/3=13.07)は枠ごとの丸め(2+5+7=14)ではなく合算後に丸め(13)",
+    evMock.ings.length === 1 && evMock.ings[0].count === 13 && evMock.ingE === 13 * ING_BASE[milkIdx], JSON.stringify(evMock));
+
+  // 1匹ごとの四捨五入(チーム合算後の四捨五入ではない)
+  const rawBerryOne = (c) => (10800 / (c.base0 * (1 - c.ownSpeed) * 0.45)) * (1 - c.fr) * c.bp;
+  let fracCand = null, fracRaw = 0;
+  for (let lv = 1; lv <= 75 && !fracCand; lv++) {
+    const s = mk({ id: "fr" + lv, label: "丸めテスト", p: "ピカチュウ", lv, pat: "aab" });
+    const c = PKO.prepWhistleCandidates([s], set0)[0];
+    const rb = rawBerryOne(c);
+    const f = rb - Math.floor(rb);
+    if (f >= 0.30 && f <= 0.48) { fracCand = s; fracRaw = rb; }
+  }
+  const twoCopies = fracCand ? [Object.assign({}, fracCand, { id: "fc1", label: "コピー1" }), Object.assign({}, fracCand, { id: "fc2", label: "コピー2" })] : [];
+  const wTwo = fracCand ? PKO.whistleRecommend(twoCopies, set0) : null;
+  check(`1匹ごとの四捨五入:1匹の期待個数 ${fracRaw.toFixed(2)} をそれぞれ丸め(${Math.round(fracRaw)}×2=${2 * Math.round(fracRaw)}個、合算丸め ${Math.round(2 * fracRaw)} ではない)`,
+    !!wTwo && wTwo.berryCount === 2 * Math.round(fracRaw) && Math.round(2 * fracRaw) !== 2 * Math.round(fracRaw),
+    JSON.stringify(wTwo && { berryCount: wTwo.berryCount, fracRaw }));
+
+  // 現在げんきとメインスキルは笛に影響しない
+  const e0Low = mk({ id: "g0", label: "げんき0", p: "エーフィ", lv: 50, sl: 1, genki: 0 });
+  const e150High = mk({ id: "g150", label: "げんき150", p: "エーフィ", lv: 50, sl: 7, genki: 150 });
+  const wG0 = PKO.whistleRecommend([e0Low], set0), wG150 = PKO.whistleRecommend([e150High], set0);
+  check("現在げんき(0 vs 150)とスキルLv(1 vs 7)で笛の結果は変わらない",
+    wG0.total === wG150.total && wG0.berryCount === wG150.berryCount && deepEq(wG0.ings, wG150.ings));
+
+  // ② 食材への島ボ適用(料理倍率・レシピボーナスなし)・好きなきのみ2倍
+  const evK75 = PKO.evalWhistleCandidate(PKO.prepWhistleCandidates([kame], set75)[0], 0, set75.field);
+  check("食材への島ボ適用:フィールドボーナス75%で ING_BASE×1.75(レシピLv70・ジャンル指定でも増えない)",
+    evK75.ings[0].count === evK.ings[0].count && Math.abs(evK75.ingE - evK.ingE * 1.75) < 1e-9,
+    JSON.stringify({ e0: evK.ingE, e75: evK75.ingE }));
+  const pika = mk({ id: "pk1", label: "ピカ", p: "ピカチュウ", lv: 50 });
+  const setFavDenki = PKO.buildSettings({ mode: "normal", favs: ["でんき"], field: 50 }, {}, {}, { TYPE_NAMES, ING_NAMES });
+  const setNoFav = PKO.buildSettings({ mode: "normal", favs: [], field: 50 }, {}, {}, { TYPE_NAMES, ING_NAMES });
+  const wFav = PKO.whistleRecommend([pika], setFavDenki), wNoFav = PKO.whistleRecommend([pika], setNoFav);
+  check("好きなきのみ2倍+島ボ:でんき好物できのみエナジーが2倍になる",
+    wFav.berryCount === wNoFav.berryCount && wFav.berryE === wNoFav.berryE * 2);
+
+  // ③ おてぼ有無の逆転ケース & おてスピ+おてぼ合算上限0.35
+  const setDenki0 = PKO.buildSettings({ mode: "normal", favs: ["でんき"], field: 0 }, {}, {}, { TYPE_NAMES, ING_NAMES });
+  const core4 = [1, 2, 3, 4].map(i => mk({ id: "ra" + i, label: "エース" + i, p: "ライチュウ", lv: 65, pat: "aaa", nu: "speedUp", nd: "foodDown", subs: ["きのみの数S", "おてスピM"] }));
+  const candA = mk({ id: "ca", label: "単体A", p: "ライチュウ", lv: 45, pat: "aaa", subs: ["きのみの数S"] });
+  let candB = null;
+  for (let lv = 25; lv <= 65 && !candB; lv += 5) {
+    const b = mk({ id: "cb" + lv, label: "おてぼB", p: "ピカチュウ", lv, pat: "aaa", subs: ["きのみの数S", "おてぼ"] });
+    const soloA = PKO.evalWhistleCandidate(PKO.prepWhistleCandidates([candA], setDenki0)[0], 0, 0).totalE;
+    const soloB0 = PKO.evalWhistleCandidate(PKO.prepWhistleCandidates([b], setDenki0)[0], 0, 0).totalE;
+    const soloB1 = PKO.evalWhistleCandidate(PKO.prepWhistleCandidates([b], setDenki0)[0], 1, 0).totalE;
+    const wTeam = PKO.whistleRecommend(core4.concat([candA, b]), setDenki0);
+    if (soloB0 < soloA && soloB1 < soloA && wTeam.oteboCount === 1 && wTeam.members.some(m => m.id === b.id)) candB = { b, soloA, soloB1, wTeam };
+  }
+  check("おてぼ有無の逆転ケース:単体スコアは おてぼB < 単体A でも、4匹への+5%効果で おてぼB入り(k=1)が勝つ",
+    !!candB && !candB.wTeam.members.some(m => m.id === candA.id),
+    candB ? `soloA=${candB.soloA}, soloB(k=1)=${candB.soloB1}, total=${candB.wTeam.total}` : "逆転ケース未構成");
+  const weakHb = mk({ id: "whb", label: "弱いおてぼ", p: "コラッタ", lv: 1, pat: "aaa", subs: ["おてぼ"] });
+  const wNoHb = PKO.whistleRecommend(core4.concat([candA, weakHb]), setDenki0);
+  check("おてぼが弱すぎる場合は無理に入れず k=0(非おてぼ5匹)を選ぶ",
+    wNoHb.oteboCount === 0 && !wNoHb.members.some(m => m.id === weakHb.id));
+  const capPoke = PKO.prepWhistleCandidates([mk({ id: "cap", label: "上限", p: "ライチュウ", lv: 50, subs: ["おてスピM", "おてスピS"] })], setDenki0)[0];
+  const h2 = PKO.evalWhistleCandidate(capPoke, 2, 0).helps, h3 = PKO.evalWhistleCandidate(capPoke, 3, 0).helps, h4 = PKO.evalWhistleCandidate(capPoke, 4, 0).helps;
+  check("おてスピ+おてぼ合算上限0.35:0.21+0.10(k=2) < 0.21+0.15(k=3) === 0.21+0.20(k=4)",
+    h2 < h3 && Math.abs(h3 - h4) < 1e-12);
+
+  // ④ 伝説・幻 & ラティアス/ラティオスルール & 5匹未満
+  const leg = (id, p, subs) => mk({ id, label: id, p, lv: 65, pat: "aaa", nu: "speedUp", nd: "foodDown", subs: subs || ["きのみの数S", "おてスピM"] });
+  const raikou = leg("ライコウ", "ライコウ"), entei = leg("エンテイ", "エンテイ"), suicune = leg("スイクン", "スイクン");
+  const latias = leg("ラティアス", "ラティアス"), latios = leg("ラティオス", "ラティオス");
+  const normals4 = [1, 2, 3, 4].map(i => mk({ id: "n" + i, label: "普通" + i, p: "イーブイ", lv: 30 }));
+  const ruleZero = (w, cands) => {
+    const pre = PKO.prepWhistleCandidates(cands, set0);
+    const idxs = w.members.map(m => pre.findIndex(c => c.whistleId === m.id));
+    return idxs.every(i => i >= 0) && PKO.teamRuleExcess(idxs, pre) === 0;
+  };
+  const wLeg1 = PKO.whistleRecommend([raikou, entei, suicune].concat(normals4), set0);
+  check("伝説・幻3匹+普通4匹:伝説は1匹まで(teamRuleExcess===0)、合計5匹",
+    wLeg1.members.length === 5 && ruleZero(wLeg1, [raikou, entei, suicune].concat(normals4)) &&
+    wLeg1.members.filter(m => ["ライコウ", "エンテイ", "スイクン"].includes(m.name)).length === 1);
+  const cLat = [latias, latios, raikou].concat(normals4.slice(0, 3));
+  const wLat = PKO.whistleRecommend(cLat, set0);
+  check("ラティアス+ラティオス+ライコウ+普通3匹:ラティアス+ラティオスの2匹が選ばれライコウは外れる",
+    wLat.members.length === 5 && ruleZero(wLat, cLat) &&
+    wLat.members.some(m => m.name === "ラティアス") && wLat.members.some(m => m.name === "ラティオス") && !wLat.members.some(m => m.name === "ライコウ"));
+  check("候補が5匹未満(3匹):3匹で計算する", PKO.whistleRecommend(normals4.slice(0, 3), set0).members.length === 3);
+  check("候補が3匹(伝説2+普通1):ルールを満たす最大2匹(伝説1+普通1)で計算する",
+    (w => w.members.length === 2 && ruleZero(w, [raikou, entei, normals4[0]]))(PKO.whistleRecommend([raikou, entei, normals4[0]], set0)));
+  check("候補がラティアス+ラティオスのみ:2匹とも選べる", PKO.whistleRecommend([latias, latios], set0).members.length === 2);
+  check("候補が空なら null", PKO.whistleRecommend([], set0) === null);
+
+  // ⑤ キャンプチケット・イベント・EX除外 & campTicket 退避復元
+  const imp = PKO.importText([], JSON.stringify(box), pokemonDB);
+  const plainSet = PKO.buildSettings({ mode: "normal", favs: ["でんき", "ほのお", "みず"], field: 60, camp: false, events: { on: false, list: [] } }, {}, {}, { TYPE_NAMES, ING_NAMES });
+  const exEvSet = PKO.buildSettings({
+    mode: "wakakusa", main: "でんき", sub1: "ほのお", sub2: "みず", exBuff: "berry", field: 60, camp: true,
+    events: { on: true, list: [
+      { kind: "ingPlus", target: "all", value: 2 },
+      { kind: "extraDrop", target: "all", value: 1, ing: "とくせんリンゴ" },
+      { kind: "skillRate", target: "all", value: 2 },
+      { kind: "skillLv", target: "all", value: 3 },
+      { kind: "dishMult", target: "all", value: 2 }
+    ] }
+  }, { uniform: 70 }, {}, { TYPE_NAMES, ING_NAMES });
+  const cyanIngSet = PKO.buildSettings({ mode: "cyan", main: "でんき", sub1: "ほのお", sub2: "みず", exBuff: "ing", field: 60, camp: true }, {}, {}, { TYPE_NAMES, ING_NAMES });
+  campTicket = true;
+  const exOnlySet = PKO.buildSettings({ mode: "wakakusa", main: "でんき", sub1: "ほのお", sub2: "みず", exBuff: "berry", field: 60 }, {}, {}, { TYPE_NAMES, ING_NAMES });
+  let wPlain, wExEv, wExOnly, wCyan, campAfter;
+  try {
+    wPlain = PKO.whistleRecommend(imp.box, plainSet);
+    wExEv = PKO.whistleRecommend(imp.box, exEvSet);
+    wExOnly = PKO.whistleRecommend(imp.box, exOnlySet);
+    wCyan = PKO.whistleRecommend(imp.box, cyanIngSet);
+    campAfter = campTicket;
+  } finally { campTicket = false; }
+  check("キャンプチケット・イベント・EXの時間などの効果を除外し(EXで食材ボーナスのときは通常と同じ)、campTicket を元に戻す",
+    campAfter === true && deepEq(wExOnly, wExEv) && deepEq(wPlain, wCyan),
+    JSON.stringify({ campAfter, p: wPlain && wPlain.total, e: wExEv && wExEv.total, c: wCyan && wCyan.total }));
+
+  // EXで「きのみエナジー」のボーナス:好きなきのみだけ2.4倍。食材・個数・おてつだい回数は変わらない
+  const plainPre = PKO.prepWhistleCandidates(imp.box, plainSet), exPre = PKO.prepWhistleCandidates(imp.box, exOnlySet);
+  const byId = new Map(plainPre.map(c => [c.whistleId, c]));
+  const fbEx = 60, typeEnOf = ja => Object.keys(NITO.ja.types).find(k => NITO.ja.types[k] === ja);
+  const exOk = exPre.every(c => {
+    const p = byId.get(c.whistleId);
+    if (c.base0 !== p.base0 || c.bp !== p.bp || c.fr !== p.fr) return false;
+    return c.perBerry === (c.isFav ? NITO.getBerryStrength(typeEnOf(c.pokemon.type), c.level, fbEx, 2.4) : p.perBerry);
+  });
+  check("EXのきのみエナジー:好きなきのみは2.4倍(2倍より大きい)・好きでないきのみと時間は通常のまま・結果に倍率が残る",
+    exOk && exPre.some(c => c.isFav && c.perBerry > byId.get(c.whistleId).perBerry) && wExOnly.favMult === 2.4 && wPlain.favMult === 2 && wCyan.favMult === 2,
+    JSON.stringify({ ex: wExOnly && wExOnly.favMult, plain: wPlain && wPlain.favMult, cyan: wCyan && wCyan.favMult }));
+
+  // ⑥ 200匹での計算速度(k=0..5 の厳密探索が1ms未満に収まるか)
+  const bigBox = Array.from({ length: 200 }, (_, i) => Object.assign({}, imp.box[i % imp.box.length], { id: "b" + i, label: "候補" + i }));
+  const bigPre = PKO.prepWhistleCandidates(bigBox, plainSet);
+  // JITウォームアップ後に200匹探索のみの時間を測る
+  PKO.whistleSearchPrepped(bigPre, plainSet);
+  const t0 = performance.now();
+  const wBig = PKO.whistleSearchPrepped(bigPre, plainSet);
+  const searchMs = performance.now() - t0;
+  check(`200匹での笛探索(k=0..5)が1ms未満(${bigPre.length}匹、${searchMs.toFixed(3)}ms、5匹=${wBig.members.map(m => m.label).join("・")})`,
+    wBig && wBig.members.length === 5 && searchMs < 1);
+
+  // ⑦ 画面表示(js/ui/result.js):r.whistle の描画と、古い保存結果(!r.whistle)での非表示
+  const div = document.createElement("div");
+  const dummyPokes = imp.box.slice(0, 5).map((x, i) => ({ i, id: x.id, label: x.label, name: x.p, kind: null, skillType: "" }));
+  const baseRes = {
+    engine: PKO.ENGINE_VERSION, at: Date.now(), total: 1000000, baseTotal: 900000, gain: 11.1,
+    breakdown: { berry: 400000, skill: 100000, recipe: 400000, extra: 100000 },
+    sched: Array.from({ length: 21 }, () => [0, 1, 2, 3, 4]), baselineSched: [0, 1, 2, 3, 4],
+    pokes: dummyPokes, meals: Array.from({ length: 21 }, (_, m) => ({ m, recipe: "とくせんリンゴカレー", label: "とくせんリンゴカレー", energy: 10000, p: 0.1, mu: 1.1, cap: 30, need: [], needCount: 7, extra: [], ccAdd: 0, ccStack: 0, ccAfter: 0 })),
+    dayTot: new Array(7).fill(140000), dayE: new Array(7).fill(70000),
+    ing: { cols: [0], rows: [], useStock: false }, warnings: []
+  };
+  const prevState = PKO.state;
+  PKO.state = { box: imp.box, cond: PKO.defaultCond(), recipeLv: { mode: "uniform", uniform: 30, levels: {} }, stock: {} };
+  try {
+    PKO.renderResultView(div, Object.assign({}, baseRes, { whistle: wPlain }), { manual: null, sub: "now", day: null }, () => {});
+    const card = div.querySelector(".whistle-card");
+    check("結果UI:「笛ならこの5匹」カードが表示され、5匹の名前・合計・きのみ・食材・注記が含まれる",
+      !!card && card.textContent.includes("笛ならこの5匹") && wPlain.members.every(m => card.textContent.includes(m.label)) &&
+      card.textContent.includes(Math.round(wPlain.total).toLocaleString("ja-JP")) && card.textContent.includes("げんき最大"));
+    PKO.renderResultView(div, baseRes, { manual: null, sub: "now", day: null }, () => {});
+    check("結果UI:古い保存済み結果(r.whistle なし)でもエラーにならず静かに非表示", !div.querySelector(".whistle-card"));
+  } finally { PKO.state = prevState; }
+}
+
+// 4d. すきま食材の配り直し(js/filler.js、T-032):小さい献立で、配る先と守る決まりを確かめる
+function testFiller() {
+  section("4d. すきま食材の配り直し(倍率の高い食事に高い食材・あとのレシピに要る分は残す)");
+  const KN_ = ING_NAMES.length;
+  const APPLE = ING_BY_LANG["とくせんリンゴ"], AVO = ING_BY_LANG["つやつやアボカド"], CORN = ING_BY_LANG["ワカクサコーン"];
+  const rec = (jp, k, n) => { const need = new Float64Array(KN_); need[k] = n; return { jp, label: jp, genre: "カレー", lv0: 1000, count: n, need }; };
+  const R = [rec("コーン料理", CORN, 5), rec("リンゴ料理", APPLE, 8)];
+  const P = new Array(21).fill(-1); P[0] = 0; P[3] = 1; P[20] = 0;
+  const supBy = new Float64Array(21 * KN_); supBy[CORN] = 30; supBy[APPLE] = 30; supBy[AVO] = 10;   // 月曜の朝までに全部そろう
+  const mu = new Array(21).fill(1); mu[3] = 2; mu[20] = 3;
+  const set = { field: 0, dishMul: 1, stockN: 0, stockVec: new Array(KN_).fill(0), stockMode: "all", recipeLv: 30, recipeLvMap: null, ingBoost: [] };
+  const dish = { P, gs: { mu }, caps: new Array(21).fill(20), recipeVal: 0, stock: set.stockVec };
+  const f = PKO.allocFiller({ supBy }, dish, set, R);
+  const got = f && { m0: f.byMeal[0], m3: f.byMeal[3], m20: f.byMeal[20] };
+  check("倍率の高い日曜の夜にアボカドとコーン、次に高い火曜の朝にコーン(あとの料理でも使うので⚠)",
+    !!f && deepEq(got.m20, [["つやつやアボカド", 10, 0], ["ワカクサコーン", 5, 0]]) && deepEq(got.m3, [["ワカクサコーン", 12, 1]]), JSON.stringify(got));
+  check("月曜の朝は残りのリンゴとコーン。コーンは料理の10個を残した20個まで",
+    !!f && deepEq(got.m0, [["とくせんリンゴ", 12, 1], ["ワカクサコーン", 3, 1]]) && Math.abs(f.dish.extra[CORN] - 20) < 1e-6, JSON.stringify(got));
+  // 端数:リンゴが1食に0.6個ずつ入る。四捨五入(1個×3)ではなく、累計の切り捨て(合計1個)で出す
+  const half = new Float64Array(21 * KN_);
+  half[CORN] = 15;   // supBy は食事ごとに集まる数
+  for (let m = 0; m < 3; m++) half[m * KN_ + APPLE] = 0.6;
+  const muH = new Array(21).fill(1); muH[0] = 3; muH[1] = 2;
+  const PH = new Array(21).fill(-1); PH[0] = PH[1] = PH[2] = 0;
+  const h = PKO.allocFiller({ supBy: half }, Object.assign({}, dish, { P: PH, gs: { mu: muH } }), set, R);
+  const apples = h ? h.byMeal.map(l => l.reduce((a, it) => a + (it[0] === "とくせんリンゴ" ? it[1] : 0), 0)) : [];
+  check("表示の個数は、食材ごとの累計が集まる見込みを超えない(週合計は小数のまま)",
+    !!h && deepEq(apples.slice(0, 3), [0, 1, 0]) && Math.abs(h.dish.extra[APPLE] - 1.8) < 1e-6, JSON.stringify({ apples: apples.slice(0, 3), extra: h && h.dish.extra[APPLE] }));
+  const sum = f ? f.dish.extra.reduce((a, b) => a + b, 0) : 0;
+  const val = f ? [0, 3, 20].reduce((a, m) => a + f.byMeal[m].reduce((x, it) => x + it[1] * ING_BASE[ING_BY_LANG[it[0]]] * mu[m], 0), 0) : -1;
+  check("表示の個数とエナジーが、週合計に数えた分と同じ",
+    !!f && Math.abs(sum - 42) < 1e-6 && Math.abs(f.dish.extraVal - val) < 1e-6 && Math.abs(f.dish.value - f.dish.extraVal) < 1e-9, JSON.stringify({ sum, val, extraVal: f && f.dish.extraVal }));
+}
+
+async function testWhistleWorker(box, patterns) {
+  section("3o. 笛ならこの5匹(Worker 統合)");
+  if (document.getElementById("skipOracle").checked) { log("skip", "飛ばしました"); return; }
+  const imp = PKO.importText([], JSON.stringify(box), pokemonDB);
+  const p = patterns[0];
+  const r1 = await runWorker({ candidates: imp.box, cond: Object.assign({}, p.cond, { effort: "fast" }), recipeLv: p.recipeLv, stock: p.stock });
+  const r2 = await runWorker({ candidates: imp.box.slice().reverse(), cond: Object.assign({}, p.cond, { effort: "fast" }), recipeLv: p.recipeLv, stock: p.stock });
+  const w = r1.whistle;
+  check("Worker結果に whistle が付き、5匹・きのみ+食材=合計・並び順によらず同一結果",
+    !!w && w.members.length === 5 && w.total > 0 && Math.abs(w.berryE + w.ingE - w.total) < 1e-9 &&
+    deepEq(r1.whistle.members.map(m => m.id), r2.whistle.members.map(m => m.id)) && r1.whistle.total === r2.whistle.total,
+    JSON.stringify(w && { total: w.total, names: w.members.map(m => m.label) }));
+
+  // すきま食材アシスト(T-032):表示の中身が週合計に数えた食材と同じ
+  const shown = new Map();
+  r1.meals.forEach(x => (x.extra || []).forEach(it => shown.set(it[0], (shown.get(it[0]) || 0) + it[1])));
+  const counted = new Map(r1.ing.rows.map(x => [x.name, x.usedE]));
+  const diff = [...new Set([...shown.keys(), ...counted.keys()])].filter(n => Math.abs((shown.get(n) || 0) - (counted.get(n) || 0)) > 6);
+  const eMeals = r1.meals.reduce((a, x) => a + x.energy, 0), eSum = r1.breakdown.recipe + r1.breakdown.extra;
+  check("アシスト:食材ごとの個数が数えた分と同じ(丸めの差だけ)・料理ごとのエナジーの合計が内訳と合う・なべの余り枠まで",
+    r1.meals.every(x => Array.isArray(x.extra)) && !diff.length && Math.abs(eMeals - eSum) < 1e-3 &&
+    r1.meals.every(x => !x.recipe || (x.extra || []).reduce((a, it) => a + it[1], 0) <= x.cap - x.needCount + 0.5),
+    JSON.stringify({ diff: diff.map(n => [n, shown.get(n), counted.get(n)]), eMeals, eSum }));
 }
 
 async function testConvert(box) {
@@ -825,7 +1074,8 @@ async function testTlRefine(box, patterns) {
   if (!t) return;
   check(`仕上げで週合計が下がらない(${Math.round(t.before).toLocaleString()} → ${Math.round(t.after).toLocaleString()})`, t.after >= t.before - 1e-6);
   check(`週合計が同じなら、入れ替えは減っている(入れ替え ${t.swapsBefore} → ${t.swapsAfter}、残した替え方 ${t.kept})`, t.after > t.before + 1e-6 || t.swapsAfter < t.swapsBefore || t.kept === 0);
-  check(`画面の週合計は、仕上げのあとの値と同じ(${Math.round(r.total).toLocaleString()})`, Math.abs(r.total - t.after) <= 1e-6 * Math.max(1, r.total));
+  check(`画面の週合計は、仕上げのあとの値にすきま食材の配り直しの分を足したものと同じ(${Math.round(r.total).toLocaleString()})`, Math.abs(r.total - r.fillDelta - t.after) <= 1e-6 * Math.max(1, r.total));
+  check(`すきま食材の配り直しで週合計が下がらない(+${Math.round(r.fillDelta).toLocaleString()})`, r.fillDelta >= -1e-6 * Math.max(1, r.total));
   check(`画面の入れ替えの回数は、仕上げのあとの回数と同じ(${sw})`, sw === t.swapsAfter);
   const r2 = await runWorker({ candidates: imp.box, cond, recipeLv: p.recipeLv, stock: p.stock });
   check("同じ入力なら、仕上げのあとも同じ編成・同じ週合計", r2.total === r.total && deepEq(r2.sched, r.sched) && r2.tlRefine.kept === t.kept);
@@ -981,6 +1231,8 @@ async function main() {
     await testSettings(patterns, expected);
     await testCc();
     await testCcSwap();
+    testWhistle(box);
+    testFiller();
     await testConvert(box);
     testCandidates();
     testRecipeAvg();
@@ -1005,6 +1257,7 @@ async function main() {
     await testEffortModes(box, patterns);
     await testRebuild(box, patterns);
     await testCcSwapWorker(box, patterns);
+    await testWhistleWorker(box, patterns);
   } catch (err) { fail++; log("ng", "テストの途中で止まりました:" + err.message, err.stack); }
   const s = document.getElementById("summary");
   s.textContent = `成功 ${pass} ・ 失敗 ${fail}`;

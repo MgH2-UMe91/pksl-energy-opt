@@ -5,7 +5,7 @@
   const opt = (v, l, sel) => `<option value="${esc(v)}"${String(v) === String(sel) ? " selected" : ""}>${esc(l)}</option>`;
 
   // 数の欄の範囲 [最小, 最大, 整数にする]
-  const NUM_RANGE = { pot: [15, Infinity, true], field: [0, Infinity, false], e0: [0, 150, false], carryBoost: [0, Infinity, false], carryPot: [0, Infinity, true], carryCC: [0, 100, false] };
+  const NUM_RANGE = { pot: [15, Infinity, true], field: [0, Infinity, false], e0: [0, 150, false], carryBoost: [0, Infinity, false], carryPot: [0, Infinity, true], carryCC: [0, 100, false], stock: [0, PKO.STOCK_MAX, true] };
   let activeDay = 0;   // 「曜日ごと」のときに表示中の曜日(月=0〜日=6)
   let copyMsg = "";    // 「この日を全曜日にコピー」を押したあとの一言
   let activeSub = "basic";   // 条件タブ内のサブタブ(basic / stock / time / recipe)
@@ -130,7 +130,7 @@
       ${selField("stockInput", "備蓄の入れ方", [["auto", "自動(総数だけ入れて、組み合わせはツールが提案)"], ["manual", "手動(食材ごとに個数を入れる)"]])}
       <div id="bagSlot"></div>
       <div class="${c.stockInput === "manual" ? "hidden" : ""}">
-        ${numField("stock", "週末備蓄の総数(個)", 'min="0" step="1"')}
+        ${numField("stock", "週末備蓄の総数(個)", `min="0" max="${PKO.STOCK_MAX}" step="1"`)}
         ${selField("stockMode", "備蓄の使い方", [["all", "すべての食材を対象(すきま食材にも使う)"], ["recipe", "作る料理のレシピ食材だけを対象"]])}
       </div>
       <div class="${c.stockInput === "manual" ? "" : "hidden"}">

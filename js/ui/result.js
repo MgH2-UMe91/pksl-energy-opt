@@ -97,10 +97,12 @@
         const hasWarn = exList.some(it => it[2]);
         extraBox = `<div class="extra-assist${isBig ? " is-big" : ""}">
           <div class="extra-assist-head"><b>🥘 すきま食材アシスト</b><span class="note">余り枠 ${remSlots || exSum}個</span></div>
-          <div class="extra-chips">${exList.map(([n, c, w]) => `<span class="extra-chip${w ? " is-warn" : ""}" title="${esc(n)}${w ? "（後の料理でも使用・次の2食分は温存済み）" : ""}">${PKO.ingEmoji(n)}<b>×${fmt(c)}</b>${w ? '<span class="ex-w">⚠</span>' : ""}</span>`).join("")}</div>
-          ${hasWarn ? '<p class="note" style="margin:5px 0 0;">※⚠は後の料理でも使う食材（次の2食分は温存済み）。⚠なしから優先して入れると安全です。</p>' : ""}
+          <div class="extra-chips">${exList.map(([n, c, w]) => `<span class="extra-chip${w ? " is-warn" : ""}" title="${esc(n)}${w ? "（後の料理でも使用・その分は残しています）" : ""}">${PKO.ingEmoji(n)}<b>×${fmt(c)}</b>${w ? '<span class="ex-w">⚠</span>' : ""}</span>`).join("")}</div>
+          ${hasWarn ? '<p class="note" style="margin:5px 0 0;">※⚠は後の料理でも使う食材です(その料理に要る分は残してあります)。</p>' : ""}
         </div>`;
-      } else if (remSlots >= 10 && !Array.isArray(x.extra)) {
+      } else if (remSlots >= 10 && x.extra === null) {
+        extraBox = `<p class="note" style="margin:6px 0 0;">※なべの余り枠(${remSlots}個)の内訳は出せませんでした(週合計には含めています)。</p>`;
+      } else if (remSlots >= 10 && x.extra === undefined) {   // 内訳を持たない古い保存の結果
         extraBox = `<p class="note" style="margin:6px 0 0;">※再計算すると、なべの余り枠(${remSlots}個)に入れるおすすめ食材が表示されます。</p>`;
       }
     }
@@ -198,6 +200,53 @@
       return `<div class="train-day"><div class="train-dayhead"><span class="day-chip d${md}">${dn}</span><b>${title}</b>${sum}</div><p class="note">${sub}</p><ul class="train-list">${items}</ul>${t.ok ? "" : `<p class="note">100に足りない分の合計:${v(t.short)}</p>`}</div>`;
     }).join("");
     return `<div class="panel train-card">${head}<p class="note">育成チームに替えて同期する直前に場にいるチーム(ふつうは夜の編成)5匹の、朝ごはんとためたスキルの後の元気の見込みです。この同期では、夜の編成は回復しません。</p>${rows}</div>`;
+  }
+
+  function whistleCard(r) {
+    const w = r && r.whistle;
+    if (!w || !Array.isArray(w.members) || !w.members.length) return "";
+    const title = w.members.length === 5 ? "笛ならこの5匹" : `笛ならこの${w.members.length}匹`;
+    const fieldPct = Math.round((w.field || 0) * 100);
+    const rows = w.members.map(m => {
+      const ings = Array.isArray(m.ings) ? m.ings : [];
+      const ingHtml = ings.length
+        ? `<span class="whistle-mem-ings"><span class="whistle-ing-lbl">食材 ${fmt(m.ingE)}</span>${ings.map(it => `<span class="whistle-mini-chip" title="${esc(it.name)}" aria-label="${esc(it.name)} ${fmt(it.count)}個">${PKO.ingEmoji(it.name)}<b>×${fmt(it.count)}</b></span>`).join("")}</span>`
+        : `<span class="whistle-ing-none">食材 0</span>`;
+      return `<li class="whistle-mem">
+        <div class="whistle-mem-top">
+          <span class="whistle-mem-name"><b>${esc(m.label)}</b>${m.isFav ? `<span class="whistle-tag is-fav">好物×${w.favMult || 2}</span>` : ""}${m.otebo ? '<span class="whistle-tag is-hb">おてぼ</span>' : ""}</span>
+          <b class="whistle-mem-e">${fmt(m.totalE)}</b>
+        </div>
+        <div class="whistle-mem-sub">
+          <span class="whistle-berry-info">きのみ <b>${fmt(m.berryE)}</b><small>（${fmt(m.berryCount)}個）</small></span>
+          ${ingHtml}
+        </div>
+      </li>`;
+    }).join("");
+    const ingBox = Array.isArray(w.ings) && w.ings.length
+      ? `<div class="whistle-ings-box">
+          <div class="whistle-ings-head"><b>集まる食材（種類ごと）</b><span class="note">島ボ+${fieldPct}%込み · 基礎値</span></div>
+          <div class="extra-chips">${w.ings.map(it => `<span class="extra-chip" title="${esc(it.name)} (${fmt(it.energy)})" aria-label="${esc(it.name)} ${fmt(it.count)}個">${PKO.ingEmoji(it.name)}<b>×${fmt(it.count)}</b></span>`).join("")}</div>
+        </div>`
+      : `<div class="whistle-ings-box"><div class="whistle-ings-head"><b>集まる食材（種類ごと）</b><span class="note">0個（きのみのみ）</span></div></div>`;
+    return `<div class="panel whistle-card">
+      <div class="whistle-head">
+        <h2>${title}</h2>
+        <div class="whistle-total-box">
+          <span class="whistle-total-lbl">合計目安</span>
+          <b class="whistle-total-num">${fmt(w.total)}</b>
+        </div>
+      </div>
+      <p class="note whistle-sub">おてつだいホイッスル（3時間分）の期待値が最大</p>
+      <div class="whistle-summary">
+        <span class="pill whistle-pill-berry">きのみ <b>${fmt(w.berryE)}</b> <small>(${fmt(w.berryCount)}個)</small></span>
+        <span class="pill whistle-pill-ing">食材 <b>${fmt(w.ingE)}</b></span>
+        ${w.oteboCount > 0 ? `<span class="pill pill-accent">おてぼ ×${w.oteboCount}</span>` : ""}
+      </div>
+      <ul class="whistle-list">${rows}</ul>
+      ${ingBox}
+      <p class="note whistle-note">※チェック入り候補(${fmt(w.candCount || w.members.length)}匹)から算出。げんき最大(×0.45)・メインスキル発動なし・いいキャンプチケット/イベントの効果なし・${w.favMult > 2 ? `EXのきのみエナジー(好物×${w.favMult})は反映、おてつだい時間などのEXの効果はなし` : "EXのおてつだい時間などの効果はなし"}・1匹ごとに3時間分の期待個数を四捨五入して計算。</p>
+    </div>`;
   }
 
   function nowCard(r, loc) {
@@ -420,7 +469,7 @@
     let bodyHtml = "";
     if (vs.sub === "now") {
       // 立て直し結果(view あり)では上の「予定と見比べる」カードに合計と内訳バーを統合しているため heroSummary を重複表示しない
-      bodyHtml = `${view ? "" : heroSummary}${nowCard(r, loc)}${trainSwapCard(r)}${warnHtml}`;
+      bodyHtml = `${view ? "" : heroSummary}${nowCard(r, loc)}${trainSwapCard(r)}${whistleCard(r)}${warnHtml}`;
     } else {
       bodyHtml = `${dayBar}<div class="sched-list">${dayBlocks}</div>${ganttHtml(r)}${weeklyRecipesCard(r)}`;
     }

@@ -215,6 +215,16 @@
     const prev = w.days[d - 1] && w.days[d - 1].predEnd;
     return prev != null ? Math.max(0, cur - prev) : null;
   };
+  // グラフの曜日の下の数値。kind: act = その日の獲得分、cum = その日の記録はあるが前の日がなく累計だけ出せる、pred = 予測のその日の分
+  const dayLabel = (w, d) => {
+    const x = w.days[d];
+    if (!x) return null;
+    if (x.daily != null) return { kind: "act", text: fmtK(x.daily) };
+    if (x.cum != null) return { kind: "cum", text: "計" + fmtK(x.cum) };
+    const p = predDailyAt(w, d);
+    return p != null ? { kind: "pred", text: fmtK(p) } : null;
+  };
+  PKO.actualDayLabel = dayLabel;
   const shortNum = v => {
     if (v <= 0) return "0";
     if (v >= 1000000) { const m = v / 1000000; return (Math.abs(m - Math.round(m)) < 0.05 ? Math.round(m) : m.toFixed(1)) + "M"; }
@@ -283,12 +293,9 @@
         <text x="${pl - 6}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="var(--dim)" font-size="12">${shortNum(v)}</text>`;
     }).join("");
     const xLabels = PKO.DAY_NAMES.map((dn, d) => {
-      const xd = w.days[d];
-      const hasAct = xd && xd.daily != null;
-      const pDay = predDailyAt(w, d);
-      const valTxt = hasAct ? fmtK(xd.daily) : (xd && xd.cum == null && pDay != null ? fmtK(pDay) : "");
+      const lb = dayLabel(w, d);
       return `<text x="${xOf(d).toFixed(1)}" y="${H - 22}" text-anchor="middle" fill="${d === 5 ? "#3b82f6" : d === 6 ? "#ef4444" : "var(--dim)"}" font-size="12" font-weight="700">${dn}</text>`
-        + (valTxt ? `<text x="${xOf(d).toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="${hasAct ? "var(--ok)" : "var(--dim)"}" fill-opacity="${hasAct ? "1" : "0.65"}" font-size="10.5" font-weight="${hasAct ? "800" : "600"}">${valTxt}</text>` : "");
+        + (lb ? `<text x="${xOf(d).toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="${lb.kind === "pred" ? "var(--dim)" : "var(--ok)"}" fill-opacity="${lb.kind === "act" ? "1" : "0.65"}" font-size="10.5" font-weight="${lb.kind === "act" ? "800" : "600"}">${lb.text}</text>` : "");
     }).join("");
     const predPts = w.days.filter(x => x.predEnd != null).map(x => `${xOf(x.d).toFixed(1)},${yOf(x.predEnd).toFixed(1)}`);
     const predLine = predPts.length >= 2 ? `<polyline fill="none" stroke="var(--accent)" stroke-opacity="0.55" stroke-width="2" stroke-dasharray="5,4" points="${predPts.join(" ")}"/>` : "";
@@ -597,14 +604,11 @@
       g.fillStyle = d === 5 ? "#60a5fa" : d === 6 ? "#f87171" : "#cbd5e1";
       g.font = `700 17px ${font}`;
       g.fillText(dn, cx(d) - 8, gy + gh + 26);
-      const xd = ctx.w.days[d];
-      const hasAct = xd && xd.daily != null;
-      const pDay = predDailyAt(ctx.w, d);
-      const valTxt = hasAct ? fmtK(xd.daily) : (xd && xd.cum == null && pDay != null ? fmtK(pDay) : "");
-      if (valTxt) {
-        g.fillStyle = hasAct ? "#4ade80" : "rgba(148, 163, 184, 0.72)";
-        g.font = `${hasAct ? "800" : "600"} 13px ${font}`;
-        g.fillText(valTxt, cx(d) - g.measureText(valTxt).width / 2, gy + gh + 46);
+      const lb = dayLabel(ctx.w, d);
+      if (lb) {
+        g.fillStyle = lb.kind === "act" ? "#4ade80" : lb.kind === "cum" ? "rgba(74, 222, 128, 0.65)" : "rgba(148, 163, 184, 0.72)";
+        g.font = `${lb.kind === "act" ? "800" : "600"} 13px ${font}`;
+        g.fillText(lb.text, cx(d) - g.measureText(lb.text).width / 2, gy + gh + 46);
       }
     });
 

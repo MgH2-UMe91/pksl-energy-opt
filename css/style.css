@@ -426,6 +426,11 @@ label.check { display: inline-flex; align-items: center; gap: 6px; margin: 4px 1
   line-height: 1.4;
 }
 .effort-time { font-size: 11px; line-height: 1.35; color: var(--dim); }
+/* ダーク:選んでいないカードは薄く出すので、時間の文字は明るくして読めるようにする(T-031) */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .effort-time { color: #d3cee4; }
+}
+:root[data-theme="dark"] .effort-time { color: #d3cee4; }
 .hero-label-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .effort-pill {
   display: inline-block;
@@ -1918,3 +1923,151 @@ dialog.edit-dlg #editForm { display: flex; flex-direction: column; max-height: c
   background: var(--panel); color: var(--text); border: 1px solid var(--line);
   box-shadow: 0 4px 16px rgba(0, 0, 0, .18); font-size: 14px; white-space: nowrap;
 }
+
+/* Helper Whistle Recommendation Card (笛ならこの5匹) */
+.whistle-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.whistle-head h2 { margin: 0; }
+.whistle-sub { margin: 2px 0 0; }
+.whistle-total-box {
+  margin-left: auto;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.15;
+}
+.whistle-total-lbl {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--dim);
+}
+.whistle-total-num {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.02em;
+}
+.whistle-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 10px 0 8px;
+}
+.whistle-pill-berry {
+  background: color-mix(in srgb, var(--berry) 14%, transparent);
+  border-color: color-mix(in srgb, var(--berry) 32%, transparent);
+  color: var(--text);
+}
+.whistle-pill-berry b { color: var(--ok); }
+.whistle-pill-berry small { font-weight: 600; color: var(--dim); }
+.whistle-pill-ing {
+  background: color-mix(in srgb, var(--recipe) 14%, transparent);
+  border-color: color-mix(in srgb, var(--recipe) 32%, transparent);
+  color: var(--text);
+}
+.whistle-pill-ing b { color: var(--warn); }
+.whistle-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.whistle-mem {
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+}
+.whistle-mem-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.whistle-mem-name {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-size: 13.5px;
+}
+.whistle-mem-name b { overflow-wrap: anywhere; }
+.whistle-mem-e {
+  flex: none;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.whistle-tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.whistle-tag.is-fav { background: var(--in); color: var(--in-ink); }
+.whistle-tag.is-hb { background: var(--accent-soft); color: var(--accent); }
+.whistle-mem-sub {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.whistle-berry-info b { color: var(--ok); }
+.whistle-berry-info small { color: var(--dim); }
+.whistle-mem-ings {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.whistle-ing-lbl { color: var(--dim); font-weight: 600; }
+.whistle-mini-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--text);
+  font-size: 11.5px;
+}
+.whistle-mini-chip b { color: var(--accent); font-weight: 800; }
+.whistle-ing-none { color: var(--dim); }
+.whistle-ings-box {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+}
+.whistle-ings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+}
+.whistle-ings-head .note { margin: 0; }
+.whistle-ings-box:has(.extra-chips) .whistle-ings-head { margin-bottom: 6px; }
+.whistle-ings-box:not(:has(.extra-chips)) .whistle-ings-head { margin-bottom: 0; }
+.whistle-note { margin: 8px 0 0; line-height: 1.5; }

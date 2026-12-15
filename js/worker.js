@@ -12,7 +12,7 @@
 "use strict";
 // 1匹ごとの数値は、にとよんツールの計算(nito/nito-calc.js・nito-db.js・nito-prep.js)に置き換える。
 // 1週間の流れは元ツールの写し(nito-sim.js)で、料理のたびの げんき回復と睡眠中にためるスキルの数え方だけ、にとよんに合わせる。編成の探し方・料理は元ツールのまま
-importScripts("../nito/nito-calc.js", "../engine/calc.js", "../engine/optimizer-core.js", "defs.js", "settings.js", "convert.js", "nito-db.js", "nito-prep.js", "nito-sim.js", "team-rule.js", "train-swap.js", "cc-swap.js");
+importScripts("../nito/nito-calc.js", "../engine/calc.js", "../engine/optimizer-core.js", "defs.js", "settings.js", "convert.js", "nito-db.js", "nito-prep.js", "nito-sim.js", "team-rule.js", "train-swap.js", "cc-swap.js", "whistle.js", "filler.js");
 
 let dataReady = null, origGreatSuccess = null;
 function loadData() {
@@ -201,7 +201,7 @@ async function run(msg) {
         const sc = rbIn.planSched.map(b => (Array.isArray(b) ? b : []).map(id => Cid.indexOf(id)));
         if (sc.every(b => b.length && b.every(i => i >= 0))) {
           const tl = timelinePlan(sc, C, set, R, evaluatePlan(sc, C, set, R), 30000);
-          planTotal = tl.sim.berryE + tl.sim.skillE + tl.dish.value;
+          planTotal = PKO.filledWeekTotal(tl, set, R);
         }
       }
       const rb = set.rebuild;
@@ -394,7 +394,7 @@ function* searchJob(C, set, R, effort, perm, scope) {
   // 5体固定の週合計:結果に出すのと同じ時間を考えた評価(育成の入れ替え朝の減点なし)。bothGenBest の fixedTotal と同じ
   const fixedTotal = sc => {
     PKO.trainSwapOff(true);
-    try { const tl = timelinePlan(sc, C, set, R, evaluatePlan(sc, C, set, R), 8000); return tl.sim.berryE + tl.sim.skillE + tl.dish.value; }
+    try { return PKO.filledWeekTotal(timelinePlan(sc, C, set, R, evaluatePlan(sc, C, set, R), 8000), set, R); }
     finally { PKO.trainSwapOff(false); }
   };
   return { best, baselineSched, coreCount: o.coreCount, v: strictTotal(best, C, set, R), bv: fixedTotal(baselineSched) };
@@ -745,76 +745,26 @@ function buildResult(search, C, Cid, set, R, warnings, cond, msg) {
   const best = search.bestEv, base0 = search.baseline || search.bestEv;
   const tl = timelinePlan(search.best, C, set, R, best, 30000);
   const tlBase = (search.baselineSched && search.baselineSched !== search.best) ? timelinePlan(search.baselineSched, C, set, R, base0, 8000) : tl;
-  const sim = tl.sim, dish = tl.dish;
+  const sim = tl.sim;
+  // すきま食材を配り直す(js/filler.js)。献立と編成は変えない。解けなければ engine の配り方のまま
+  const fill = PKO.allocFiller(sim, tl.dish, set, R);
+  const dish = fill ? fill.dish : tl.dish;
+  const fillBase = tlBase === tl ? fill : PKO.allocFiller(tlBase.sim, tlBase.dish, set, R);
+  const dishBase = fillBase ? fillBase.dish : tlBase.dish;
   // 育成の入れ替え朝の育成チーム(案A)は、計算のときだけ候補の後ろに足している(番号は C.length から)
   const CA = PKO.trainAllC(C, set), CidA = CA === C ? Cid : Cid.concat(set.trainTeamIds || []);
   const bestTotal = sim.berryE + sim.skillE + dish.value;
-  const baseTotal = tlBase.sim.berryE + tlBase.sim.skillE + tlBase.dish.value;
+  const baseTotal = tlBase.sim.berryE + tlBase.sim.skillE + dishBase.value;
   const dayTot = [0, 1, 2, 3, 4, 5, 6].map(d => sim.dayE[d] + dish.mealE[3 * d] + dish.mealE[3 * d + 1] + dish.mealE[3 * d + 2]);
   const cc = PKO.ccExpect(sim.acc, ENERGY.greatSuccess, ENERGY.cookingChance.capPercent);
 
-  // 料理(21食):各食事のレシピ必須食材と、なべ余り枠の「安全すきま食材アシスト」を添える
-  // 今後のレシピで使わない食材を最優先にし、後の料理でも使う食材は「現在の在庫＋ここまでの供給」から次の2食分を温存した範囲だけ提案する
+  // 料理(21食):各食事のレシピ必須食材と、なべ余り枠に入れる食材(上で配り直したもの。週合計に数えた食材と同じ)
   const P = dish.P || new Array(21).fill(-1);
-  const safeExtraByMeal = Array.from({ length: 21 }, () => []);
-  try {
-    const T = buildTimeline(sim, dish.gs, dish.caps, set, R);
-    const autoSt = (!set.stockVec && dish.stock) ? dish.stock : null;
-    const totSup = (m, k) => T.cumSup[m * KN + k] + (autoSt ? autoSt[k] : 0);
-    const needCum = new Float64Array(21 * KN);
-    const needAt = (m, k) => (P[m] >= 0 ? dish.R[P[m]].need[k] : 0);
-    for (let k = 0; k < KN; k++) {
-      let c = 0;
-      for (let m = 0; m < 21; m++) { c += needAt(m, k); needCum[m * KN + k] = c; }
-    }
-    const free = new Float64Array(21 * KN);
-    for (let k = 0; k < KN; k++) {
-      let mn = Infinity;
-      for (let m = 20; m >= 0; m--) {
-        const a = totSup(m, k) - needCum[m * KN + k];
-        if (a < mn) mn = a;
-        free[m * KN + k] = mn;
-      }
-    }
-    const usedEx = new Float64Array(KN);
-    const mStart = set.rebuild ? set.rebuild.startMeal : 0;
-    for (let m = mStart; m < 21; m++) {
-      const j = P[m];
-      if (j < 0) continue;
-      let slots = Math.max(0, Math.floor(dish.caps[m] - dish.R[j].count));
-      if (slots <= 0) continue;
-      const safeItems = [], warnItems = [];
-      // 第1パス:今後のレシピで一切使わない食材を単価の高い順に優先
-      for (const k of T.order) {
-        if (slots <= 0) break;
-        const fut = needCum[20 * KN + k] - needCum[m * KN + k];
-        if (fut > 0.5) continue;
-        const avail = Math.min(free[m * KN + k], totSup(m, k) - needCum[m * KN + k]) - usedEx[k];
-        const take = Math.min(slots, Math.floor(Math.max(0, avail)));
-        if (take >= 1) { safeItems.push([ING_NAMES[k], take, 0]); usedEx[k] += take; slots -= take; }
-      }
-      // 第2パス:まだ枠が残るときだけ、後の料理でも使う食材から「次の2食分を温存した余り」を提案
-      if (slots > 0) {
-        for (const k of T.order) {
-          if (slots <= 0) break;
-          const fut = needCum[20 * KN + k] - needCum[m * KN + k];
-          if (fut <= 0.5) continue;
-          const next2 = (m + 1 < 21 ? needAt(m + 1, k) : 0) + (m + 2 < 21 ? needAt(m + 2, k) : 0);
-          const safeNow = totSup(m, k) - needCum[m * KN + k] - next2;
-          const avail = Math.min(free[m * KN + k], safeNow) - usedEx[k];
-          const take = Math.min(slots, Math.floor(Math.max(0, avail)));
-          if (take >= 1) { warnItems.push([ING_NAMES[k], take, 1]); usedEx[k] += take; slots -= take; }
-        }
-      }
-      safeItems.sort((a, b) => b[1] - a[1]);
-      warnItems.sort((a, b) => b[1] - a[1]);
-      safeExtraByMeal[m] = safeItems.concat(warnItems);
-    }
-  } catch (e) { /* 取得できなければ省略 */ }
   const meals = P.map((j, m) => {
     const need = j >= 0 ? ING_NAMES.map((name, k) => [name, dish.R[j].need[k]]).filter(x => x[1] > 0) : [];
     const needCount = j >= 0 ? dish.R[j].count : 0;
-    const extra = safeExtraByMeal[m];
+    // 配り直せなかったときは null(週合計は engine の配り方のまま。画面は内訳を出せないと書く)
+    const extra = fill ? fill.byMeal[m] : null;
     return {
       m, recipe: j >= 0 ? dish.R[j].jp : null, label: j >= 0 ? dish.R[j].label : null, genre: j >= 0 ? dish.R[j].genre : null,
       energy: dish.mealE ? dish.mealE[m] : 0, baseEnergy: j >= 0 ? dish.Edish[j] : 0,
@@ -869,6 +819,8 @@ function buildResult(search, C, Cid, set, R, warnings, cond, msg) {
   const schedCA = PKO.trainSchedOf(search.best, C, set);
   let ccSwap = null;
   try { ccSwap = ccSwapOf(schedCA, CA, set, pokes, meals); } catch (e) { ccSwap = null; }   // 出せなければ目安を出さない(最適化の結果は変わらない)
+  let whistle = null;
+  try { whistle = PKO.whistleRecommend ? PKO.whistleRecommend((msg && msg.candidates) || [], set) : null; } catch (e) { whistle = null; }
 
   // 育成チームでの同期(T-012):同期ごとの、その直前に場にいるチーム(ふつうは寝ていたチーム)の げんきの見込み
   //  [{ day(タブの曜日), mday(同期する暦の曜日。7は次の週の月曜), no(同期1回目・2回目), role, clock(同期の時刻、分), score, ok, short,
@@ -917,8 +869,12 @@ function buildResult(search, C, Cid, set, R, warnings, cond, msg) {
     fixedTotals: search.fixedTotals || null, baseFrom: search.baseFrom || null,
     // 画面の週合計での仕上げ(T-022):{ before, after(週合計), swapsBefore, swapsAfter(入れ替えの回数), kept(残した替え方), checks, screens, ms }。仕上げをしなければ null
     tlRefine: search.tlRefine || null,
+    // すきま食材の配り直し(js/filler.js)で週合計が変わった分。tlRefine の値(探索の数え方)+ これ = total
+    fillDelta: dish.value - tl.dish.value,
     // 料理チャンスの交代の目安(T-027、ccSwapOf):{ v, base:[平日, 日曜](%), stackMax(%), pairs:[{ ded, sub(r.pokes の番号), weekdayCap, sundayCap(%。null は交代しない), total, neverTotal }], byBlock:[21](pairs の番号か -1) }
     ccSwap,
+    // おてつだいホイッスル(笛)の期待値最大5匹:{ v, hours, field, favs, oteboCount, berryCount, berryE, ingE, total, ings, members, candCount }
+    whistle,
     // 「毎日同じ」の睡眠の同期:{ night, nap } それぞれ { on, at, score(入れた値), eff(計算に使ったスコア) }
     sleepSync: SS,
     // 同期ごとの回復(最良の編成で):[{ d(刻みの日), t(その日の起床からの時間), day(タブの曜日), no(同期1回目・2回目), night(夜の睡眠か), score, team(直前に場にいたチーム), train(育成チームで同期), up:[[番号, 前, 後]](元気が変わった子) }]

@@ -367,6 +367,8 @@
       // 元ツールは読み込み時に clampLv(1〜70に丸める)を通している
       for (const [k, v] of Object.entries(recipeLv.levels || {})) if (v !== "" && v != null && Number.isFinite(Number(v))) recipeLvMap[k] = Math.min(70, Math.max(1, Math.round(Number(v))));
     }
+    // 備蓄「自動」は、ゲームのバッグの上限(800個)までで止める。「手動」は実際に持っている数なので超えてもそのまま
+    const autoStock = Math.min(PKO.STOCK_MAX, Math.max(0, Math.floor(num(cond.stock, 0))));
     return {
       field: Math.max(0, num(cond.field, 0)) / 100,
       pot: Math.max(0, Math.floor(num(cond.pot, 15))),
@@ -377,8 +379,8 @@
       genre: cond.genre || "",
       stockManual: manual,
       stockVec,
-      stockTotal: manual ? stockVec.reduce((a, b) => a + b, 0) : Math.max(0, Math.floor(num(cond.stock, 0))),
-      stockN: manual ? 0 : Math.max(0, Math.floor(num(cond.stock, 0))),
+      stockTotal: manual ? stockVec.reduce((a, b) => a + b, 0) : autoStock,
+      stockN: manual ? 0 : autoStock,
       carryBoostE: Math.max(0, num(cond.carryBoost, 0)),
       carryPot: Math.max(0, Math.floor(num(cond.carryPot, 0))),
       carryCC: Math.min(100, Math.max(0, num(cond.carryCC, 0))) / 100,
