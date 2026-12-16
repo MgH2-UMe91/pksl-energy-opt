@@ -1998,7 +1998,9 @@ details.whistle-card[open] > summary.whistle-head {
   gap: 10px;
 }
 .whistle-body { padding: 12px 15px 15px; }
-.whistle-sub { margin: 0; }
+.whistle-sub { margin: 0 0 6px; }
+.whistle-info-list { margin: 0; padding-left: 18px; }
+.whistle-info-list li { margin: 2px 0; }
 .whistle-total-box {
   flex: none;
   display: flex;

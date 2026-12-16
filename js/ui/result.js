@@ -242,7 +242,8 @@
         </span>
       </summary>
       <div class="whistle-body">
-        <p class="note whistle-sub">おてつだいホイッスル（3時間分）の期待値が最大</p>
+        <p class="note whistle-sub withinfo">おてつだいホイッスル（3時間分）の期待値が最大<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="whistleInfo">i</button></p>
+        <div class="infotip hidden" id="whistleInfo" role="note"><ul class="whistle-info-list"><li>チェック入り候補(${fmt(w.candCount || w.members.length)}匹)から算出</li><li>げんき最大(×0.45)</li><li>メインスキルの発動なし</li><li>いいキャンプチケット・イベントの効果なし</li><li>${w.favMult > 2 ? `EXのきのみエナジー(好物×${w.favMult})は反映。おてつだい時間などのEXの効果はなし` : "EXのおてつだい時間などの効果はなし"}</li><li>1匹ごとに3時間分の期待個数を四捨五入して計算</li></ul></div>
         <div class="whistle-summary">
           <span class="pill whistle-pill-berry">きのみ <b>${fmt(w.berryE)}</b> <small>(${fmt(w.berryCount)}個)</small></span>
           <span class="pill whistle-pill-ing">食材 <b>${fmt(w.ingE)}</b></span>
@@ -250,7 +251,6 @@
         </div>
         <ul class="whistle-list">${rows}</ul>
         ${ingBox}
-        <p class="note whistle-note">※チェック入り候補(${fmt(w.candCount || w.members.length)}匹)から算出。げんき最大(×0.45)・メインスキル発動なし・いいキャンプチケット/イベントの効果なし・${w.favMult > 2 ? `EXのきのみエナジー(好物×${w.favMult})は反映、おてつだい時間などのEXの効果はなし` : "EXのおてつだい時間などの効果はなし"}・1匹ごとに3時間分の期待個数を四捨五入して計算。</p>
       </div>
     </details>`;
   }
