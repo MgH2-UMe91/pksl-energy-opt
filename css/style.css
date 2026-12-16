@@ -2138,6 +2138,157 @@ details.whistle-card[open] > summary.whistle-head {
 .whistle-ings-box:has(.extra-chips) .whistle-ings-head { margin-bottom: 6px; }
 .whistle-ings-box:not(:has(.extra-chips)) .whistle-ings-head { margin-bottom: 0; }
 .whistle-note { margin: 8px 0 0; line-height: 1.5; }
+.whistle-cnt-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+}
+.whistle-cnt-lbl { font-size: 13px; font-weight: 700; }
+.whistle-cnt-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.whistle-step-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.whistle-step-btn.is-edge { opacity: .45; }
+.whistle-cnt-input {
+  width: 64px;
+  min-height: 44px;
+  text-align: center;
+  font-size: 16px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  padding: 6px 8px;
+}
+.whistle-cnt-unit { margin: 0; font-size: 12px; }
+.whistle-sum-box {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.whistle-sum-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.whistle-sum-lbl { font-size: 12.5px; font-weight: 700; color: var(--dim); }
+.whistle-sum-val { font-size: 18px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--accent); }
+.whistle-est-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-size: 12.5px;
+  color: var(--dim);
+  padding-top: 6px;
+  border-top: 1px dashed var(--line);
+  overflow-wrap: anywhere;
+}
+.whistle-est-total { font-size: 14px; font-weight: 800; color: var(--text); font-variant-numeric: tabular-nums; }
+.whistle-est-total small { font-size: 11px; font-weight: 600; color: var(--dim); }
+.whistle-acts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 10px;
+}
+.whistle-act-btn {
+  min-height: 44px;
+  width: 100%;
+  box-sizing: border-box;
+}
+.btnrow .whistle-act-btn {
+  width: auto;
+  flex: 1 1 120px;
+}
+.whistle-feedback {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.whistle-feedback:empty { display: none; }
+.whistle-feedback .msg { margin: 0; flex: 1 1 180px; }
+.whistle-undo-btn { min-height: 44px; padding: 0 14px; }
+.whistle-dlg-ings {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.whistle-rec-preview {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+.whistle-rec-preview .kv { margin: 0; }
+.whistle-rec-preview .kv > :first-child { flex: none; white-space: nowrap; }
+.whistle-incl-note { margin: 4px 0 0; }
+.act-whistle-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 4px 0 8px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--in);
+  color: var(--in-ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.act-whistle-fold { margin: 8px 0; }
+.wlog-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.wlog-row:last-child { border-bottom: 0; }
+.wlog-main { min-width: 0; flex: 1; }
+.wlog-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.wlog-dt { color: var(--dim); font-size: 12px; }
+.wlog-sub { margin: 3px 0 0; overflow-wrap: anywhere; }
+.wlog-del-btn { min-height: 44px; padding: 0 12px; flex-shrink: 0; }
 
 /* 食材BOX(週末備蓄)6パターン切替 */
 .stock-presets {

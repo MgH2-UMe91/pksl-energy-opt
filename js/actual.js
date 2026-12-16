@@ -59,8 +59,9 @@
   };
   PKO.predictedDayEnd = (result, d) => result && result.dayTot ? result.dayTot.slice(0, d + 1).reduce((a, b) => a + b, 0) : null;
 
-  // 週ごとのまとめ。records: [{ id, at, total }]。返り値 { week, days:[{ d, rec, cum, daily, pred, predEnd }] }
-  PKO.actualWeek = function (records, cond, week, result) {
+  // 週ごとのまとめ。records: [{ id, at, total }]、whistleLogs(省略可): [{ id, at, count, berryPer, berryTotal, ... }]。
+  // 返り値 { week, days:[{ d, rec, cum, daily, pred, predEnd }], whistle?: { count, berryTotal, logs } }
+  PKO.actualWeek = function (records, cond, week, result, whistleLogs) {
     const days = Array.from({ length: 7 }, (_, d) => ({ d, rec: null, info: null }));
     for (const r of records) {
       const info = PKO.dayOfRecord(r.at, cond);
@@ -68,18 +69,233 @@
       const cur = days[info.d];
       if (!cur.rec || new Date(r.at) > new Date(cur.rec.at)) { cur.rec = r; cur.info = info; }
     }
+    // 該当週の笛記録(きのみエナジーのみ予測に足す。食材は立て直し在庫側で計算されるため足さない)
+    const weekWhistles = [];
+    if (Array.isArray(whistleLogs) && whistleLogs.length) {
+      for (const raw of whistleLogs) {
+        const w = PKO.sanitizeWhistleLogEntry ? PKO.sanitizeWhistleLogEntry(raw) : raw;
+        if (!w || !w.at) continue;
+        const info = PKO.dayOfRecord(w.at, cond);
+        if (info.week !== week) continue;
+        const ts = new Date(w.at).getTime();
+        if (!Number.isFinite(ts)) continue;
+        weekWhistles.push({ entry: w, d: info.d, ts });
+      }
+      weekWhistles.sort((a, b) => a.ts - b.ts);
+    }
+    const whistleUpToTime = ts => {
+      let s = 0;
+      for (const x of weekWhistles) if (x.ts <= ts) s += x.entry.berryTotal;
+      return s;
+    };
+    const whistleUpToDay = d => {
+      let s = 0;
+      for (const x of weekWhistles) if (x.d <= d) s += x.entry.berryTotal;
+      return s;
+    };
     let prevCum = 0, prevKnown = true;
     for (const x of days) {
       x.cum = x.rec ? x.rec.total : null;
       x.daily = x.rec && prevKnown ? x.cum - prevCum : null;
       if (x.rec) { prevCum = x.cum; prevKnown = true; } else prevKnown = false;
-      x.pred = x.rec && result ? PKO.predictedCumAt(result, x.d, x.info.hours, PKO.timingOf(cond, x.d).mealT) : null;
-      x.predEnd = result ? PKO.predictedDayEnd(result, x.d) : null;
+      const basePred = x.rec && result ? PKO.predictedCumAt(result, x.d, x.info.hours, PKO.timingOf(cond, x.d).mealT) : null;
+      const baseEnd = result ? PKO.predictedDayEnd(result, x.d) : null;
+      if (weekWhistles.length) {
+        const recTs = x.rec ? new Date(x.rec.at).getTime() : NaN;
+        x.pred = basePred != null ? basePred + (Number.isFinite(recTs) ? whistleUpToTime(recTs) : 0) : null;
+        x.predEnd = baseEnd != null ? baseEnd + whistleUpToDay(x.d) : null;
+      } else {
+        x.pred = basePred;
+        x.predEnd = baseEnd;
+      }
     }
-    return { week, days };
+    const out = { week, days };
+    if (weekWhistles.length) {
+      // 最後の実績の時点までに吹いた分(シェアの「〇曜時点」の文に使う。実績がなければ null)
+      let lastTs = NaN;
+      for (const x of days) if (x.rec) { const t = new Date(x.rec.at).getTime(); if (!(lastTs >= t)) lastTs = t; }
+      const upto = Number.isFinite(lastTs) ? weekWhistles.filter(x => x.ts <= lastTs) : null;
+      out.whistleAtLast = upto ? { count: upto.reduce((a, x) => a + x.entry.count, 0), berryTotal: upto.reduce((a, x) => a + x.entry.berryTotal, 0) } : null;
+      out.whistle = {
+        count: weekWhistles.reduce((a, x) => a + x.entry.count, 0),
+        berryTotal: weekWhistles.reduce((a, x) => a + x.entry.berryTotal, 0),
+        logs: weekWhistles.map(x => x.entry)
+      };
+    }
+    return out;
   };
-  PKO.weeksOf = function (records, x) {
-    return [...new Set(records.map(r => PKO.dayOfRecord(r.at, x).week))].sort().reverse();
+  PKO.weeksOf = function (records, x, whistleLogs) {
+    const set = new Set((records || []).map(r => PKO.dayOfRecord(r.at, x).week));
+    if (Array.isArray(whistleLogs)) {
+      for (const raw of whistleLogs) {
+        const w = PKO.sanitizeWhistleLogEntry ? PKO.sanitizeWhistleLogEntry(raw) : raw;
+        if (w && w.at) set.add(PKO.dayOfRecord(w.at, x).week);
+      }
+    }
+    return [...set].sort().reverse();
+  };
+
+  /* ---------- 笛の回数掛け算・在庫加算・吹いた記録(フェーズ2-B / T-037) ---------- */
+  PKO.WHISTLE_COUNT_MIN = 1;
+  PKO.WHISTLE_COUNT_MAX = 20;
+  PKO.WHISTLE_LOG_MAX = 200;
+  const WHISTLE_BERRY_MAX = 1e8;
+
+  PKO.clampWhistleCount = function (n) {
+    const v = Math.round(Number(n));
+    if (!Number.isFinite(v)) return PKO.WHISTLE_COUNT_MIN;
+    return Math.min(PKO.WHISTLE_COUNT_MAX, Math.max(PKO.WHISTLE_COUNT_MIN, v));
+  };
+
+  // 1回分の笛結果(w)に回数(count)を掛ける(元オブジェクトは変更しない)。1回分の丸めた数に回数を掛ける
+  PKO.scaleWhistle = function (w, count) {
+    const n = PKO.clampWhistleCount(count);
+    if (!w || typeof w !== "object") return null;
+    const members = Array.isArray(w.members) ? w.members.map(m => ({
+      id: m.id, label: m.label, name: m.name, level: m.level, type: m.type,
+      isFav: !!m.isFav, otebo: !!m.otebo,
+      berryCount: Math.round(Number(m.berryCount) || 0) * n,
+      berryE: Math.round(Number(m.berryE) || 0) * n,
+      ingE: Math.round(Number(m.ingE) || 0) * n,
+      totalE: Math.round(Number(m.totalE) || 0) * n,
+      ings: Array.isArray(m.ings) ? m.ings.map(it => ({
+        k: it.k, name: it.name,
+        count: Math.round(Number(it.count) || 0) * n,
+        energy: Math.round(Number(it.energy) || 0) * n
+      })) : []
+    })) : [];
+    const ings = Array.isArray(w.ings) ? w.ings.map(it => ({
+      k: it.k, name: it.name,
+      count: Math.round(Number(it.count) || 0) * n,
+      energy: Math.round(Number(it.energy) || 0) * n
+    })) : [];
+    return {
+      count: n,
+      field: w.field || 0,
+      favMult: w.favMult || 2,
+      oteboCount: w.oteboCount || 0,
+      candCount: w.candCount || members.length,
+      berryCount: Math.round(Number(w.berryCount) || 0) * n,
+      berryE: Math.round(Number(w.berryE) || 0) * n,
+      ingE: Math.round(Number(w.ingE) || 0) * n,
+      total: Math.round(Number(w.total) || 0) * n,
+      ings,
+      members
+    };
+  };
+
+  // 立て直し在庫(stock)に、笛1回分の食材(ings)×countを足す純粋関数。返り値 { stock, added, totalAdded }
+  PKO.addWhistleIngredientsToStock = function (stock, ings, count) {
+    const n = PKO.clampWhistleCount(count);
+    const next = Object.assign({}, stock && typeof stock === "object" ? stock : {});
+    const added = {};
+    let totalAdded = 0;
+    for (const it of (Array.isArray(ings) ? ings : [])) {
+      if (!it || !it.name) continue;
+      const add = Math.max(0, Math.round((Number(it.count) || 0) * n));
+      if (add <= 0) continue;
+      const cur = Math.max(0, Math.floor(Number(next[it.name]) || 0));
+      next[it.name] = cur + add;
+      added[it.name] = (added[it.name] || 0) + add;
+      totalAdded += add;
+    }
+    return { stock: next, added, totalAdded };
+  };
+
+  // 足した食材(added)を在庫から元に戻す純粋関数。0になった食材は削除する
+  PKO.revertWhistleIngredientsFromStock = function (stock, added) {
+    const next = Object.assign({}, stock && typeof stock === "object" ? stock : {});
+    if (!added || typeof added !== "object") return next;
+    for (const [name, cnt] of Object.entries(added)) {
+      const sub = Math.max(0, Math.round(Number(cnt) || 0));
+      if (sub <= 0) continue;
+      const cur = Math.max(0, Math.floor(Number(next[name]) || 0));
+      const rem = Math.max(0, cur - sub);
+      if (rem > 0) next[name] = rem;
+      else delete next[name];
+    }
+    return next;
+  };
+
+  // 吹いた記録1件の検証・正規化(壊れた値や大きすぎる数でも止まらない)
+  PKO.sanitizeWhistleLogEntry = function (raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const atStr = String(raw.at ?? "").trim();
+    const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::\d{2})?$/.exec(atStr);
+    if (!m) return null;
+    const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]), hh = Number(m[4]), mm = Number(m[5]);
+    if (mo < 1 || mo > 12 || d < 1 || d > 31 || hh > 23 || mm > 59) return null;
+    const dt = new Date(y, mo - 1, d, hh, mm, 0, 0);
+    if (isNaN(dt.getTime()) || dt.getFullYear() !== y || dt.getMonth() !== mo - 1 || dt.getDate() !== d) return null;
+    const at = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}`;
+    const countRaw = Math.round(Number(raw.count));
+    if (!Number.isFinite(countRaw) || countRaw < 1) return null;
+    const count = Math.min(99, Math.max(1, countRaw));
+    const perRaw = Math.round(Number(raw.berryPer));
+    if (!Number.isFinite(perRaw) || perRaw < 0) return null;
+    const berryPer = Math.min(WHISTLE_BERRY_MAX, Math.max(0, perRaw));
+    const totIn = Number(raw.berryTotal);
+    const berryTotal = Number.isFinite(totIn) && totIn >= 0
+      ? Math.min(WHISTLE_BERRY_MAX * 10, Math.round(totIn))
+      : Math.min(WHISTLE_BERRY_MAX * 10, berryPer * count);
+    let id = (typeof raw.id === "string" && /^[a-z0-9_-]{3,32}$/i.test(raw.id)) ? raw.id : null;
+    if (!id) {   // id のない壊れた記録:中身から決めた id にする(読み込むたびに同じになり、取り消せる)
+      let h = 5381;
+      const src = `${at}|${count}|${berryPer}|${berryTotal}`;
+      for (let i = 0; i < src.length; i++) h = ((h * 33) ^ src.charCodeAt(i)) >>> 0;
+      id = "w" + h.toString(36);
+    }
+    const field = String(raw.field ?? "").trim().slice(0, 40);
+    const members = Array.isArray(raw.members) ? raw.members.slice(0, 5).map(p => {
+      if (typeof p === "string") return { label: p.slice(0, 40), name: p.slice(0, 40), level: null };
+      if (!p || typeof p !== "object") return null;
+      const lv = Math.round(Number(p.level));
+      return {
+        label: String(p.label ?? p.name ?? "").trim().slice(0, 40),
+        name: String(p.name ?? p.label ?? "").trim().slice(0, 40),
+        level: Number.isFinite(lv) && lv >= 1 && lv <= 100 ? lv : null
+      };
+    }).filter(p => p && (p.label || p.name)) : [];
+    return { id, at, count, berryPer, berryTotal, field, members };
+  };
+
+  PKO.loadWhistleLogs = function () {
+    const raw = PKO.load ? PKO.load("whistleLog", []) : [];
+    if (!Array.isArray(raw)) return [];
+    const out = [], seen = new Set();
+    for (const item of raw) {
+      const s = PKO.sanitizeWhistleLogEntry(item);
+      if (s) {
+        // 同じ id が保存されていたら番号を足して別にする(取り消しで消えるのは選んだ1件だけ)
+        if (seen.has(s.id)) { let k = 2; while (seen.has(`${s.id.slice(0, 27)}-${k}`)) k++; s.id = `${s.id.slice(0, 27)}-${k}`; }
+        seen.add(s.id);
+        out.push(s);
+      }
+      if (out.length >= PKO.WHISTLE_LOG_MAX) break;
+    }
+    out.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    return out;
+  };
+  PKO.saveWhistleLogs = function (list) {
+    const clean = (Array.isArray(list) ? list : []).map(PKO.sanitizeWhistleLogEntry).filter(Boolean).slice(-PKO.WHISTLE_LOG_MAX);
+    clean.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+    const ok = PKO.save ? PKO.save("whistleLog", clean) : false;
+    return { ok, list: clean };
+  };
+  PKO.addWhistleLog = function (entry) {
+    const clean = PKO.sanitizeWhistleLogEntry(entry);
+    if (!clean) return { ok: false, entry: null, list: PKO.loadWhistleLogs() };
+    const list = PKO.loadWhistleLogs();
+    // 新しい記録には、1件ごとに別の id を付ける(同じ分に同じ回数で2回記録しても別の記録)
+    const used = new Set(list.map(x => x.id));
+    if (entry.id !== clean.id || used.has(clean.id)) do { clean.id = typeof PKS !== "undefined" && PKS.newSavedId ? PKS.newSavedId() : "w" + Math.random().toString(36).slice(2, 12); } while (used.has(clean.id));
+    list.push(clean);
+    const saved = PKO.saveWhistleLogs(list);
+    return { ok: saved.ok, entry: clean, list: saved.list };
+  };
+  PKO.removeWhistleLog = function (id) {
+    const list = PKO.loadWhistleLogs().filter(x => x.id !== id);
+    return PKO.saveWhistleLogs(list);
   };
 
   // 立て直し後の予測:立て直し開始より前は週はじめの予定(planRes)、開始以降は立て直し結果(rbRes)をつなぐ

@@ -200,6 +200,7 @@
   let justRecorded = false;
   let editRecId = null;
   let weekSel = null;
+  let wlogOpen = false;   // 笛の記録の一覧の開閉(取り消しで描き直しても残す)
   let predSource = "auto";   // "auto"(立て直しがあれば最新・なければ週はじめ) | "rebuild" | "plan"
   let lastShareCtx = null;
   const X_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>';
@@ -341,6 +342,20 @@
     return last.d === 0 ? `${week}` : `${week}〜${em}-${ed}`;
   }
 
+  // シェアに出す笛:「〇曜時点」の文(実績がある)ときは、最後の実績の時点までに吹いた分。実績がなければ週の合計
+  function shareWhistle(ctx, last) {
+    const w = ctx && ctx.w; if (!w || !w.whistle) return null;
+    const x = last ? w.whistleAtLast : w.whistle;
+    return x && x.count > 0 ? x : null;
+  }
+
+  // シェア画像の笛の文。実績があるときは、どの時点までの分かを添える
+  function shareWhistleNote(ctx, last) {
+    const w = shareWhistle(ctx, last);
+    return w ? `笛 +${fmt(w.berryTotal)}(${w.count}回・きのみ分${last ? `・${PKO.DAY_NAMES[last.d]}曜まで` : ""})` : "";
+  }
+  PKO.shareWhistleNote = shareWhistleNote;   // テスト用
+
   function buildShareText(ctx) {
     const c = S().cond || PKO.defaultCond();
     const field = (PKO.MODES.find(m => m[0] === c.mode) || [, "ワカクサ本島"])[1];
@@ -358,9 +373,13 @@
         diffStr = `（予測比 ${d >= 0 ? "+" : ""}${fmt(d)} / ${d >= 0 ? "+" : ""}${pct}%）`;
       }
       lines.push(`📊 ${PKO.DAY_NAMES[last.d]}曜時点 累計 ${fmt(last.cum)}${diffStr}`);
+    } else if (ctx.w && ctx.w.days && ctx.w.days[6] && ctx.w.days[6].predEnd != null) {
+      lines.push(`📈 週間予測 ${fmt(ctx.w.days[6].predEnd)}`);
     } else if (ctx.result && ctx.result.dayTot) {
       lines.push(`📈 週間予測 ${fmt(ctx.result.dayTot.reduce((a, b) => a + b, 0))}`);
     }
+    const wsh = shareWhistle(ctx, last);
+    if (wsh) lines.push(`📯 笛 +${fmt(wsh.berryTotal)}(${wsh.count}回・きのみ分)`);
     if (ctx.topPokes.length) lines.push(`⭐ 主力：${ctx.topPokes.map(p => memberDetail(p).species).join("・")}`);
     lines.push("#ポケモンスリープ #編成ナビ");
     return lines.join("\n");
@@ -448,7 +467,8 @@
     g.fillStyle = "#94a3b8";
     g.font = `600 17px ${font}`;
     const rbt = randomBerryText(c);
-    const subParts = [shareDateRange(ctx.week, last), rbt].filter(Boolean);
+    const wNote = shareWhistleNote(ctx, last);
+    const subParts = [shareDateRange(ctx.week, last), rbt, wNote].filter(Boolean);
     g.fillText(subParts.join("   "), lx + 2, 100);
 
     const gap = 18;
@@ -469,7 +489,8 @@
     g.font = `700 17px ${font}`;
     g.fillText(last ? `実績累計（${PKO.DAY_NAMES[last.d]}曜まで）` : "週間予測エナジー", rx + 20, cardY + 38);
 
-    const mainVal = last ? last.cum : (ctx.result && ctx.result.dayTot ? ctx.result.dayTot.reduce((a, b) => a + b, 0) : 0);
+    const weekPredEnd = ctx.w && ctx.w.days && ctx.w.days[6] && ctx.w.days[6].predEnd != null ? ctx.w.days[6].predEnd : null;
+    const mainVal = last ? last.cum : (weekPredEnd != null ? weekPredEnd : (ctx.result && ctx.result.dayTot ? ctx.result.dayTot.reduce((a, b) => a + b, 0) : 0));
     g.fillStyle = "#ffffff";
     g.font = `800 ${useShot ? 44 : 50}px ${font}`;
     g.fillText(fmt(mainVal), rx + 18, cardY + 90);
@@ -683,23 +704,43 @@
     if (dlg.showModal) dlg.showModal();
   }
 
-  function actualHtml() {
+  // keepInputs:笛の記録の追加・取り消しと「隠す」の切り替えで描き直すときだけ、入力中の日付・時刻・総エナジーを残す
+  function actualHtml(keepInputs) {
     const recs = records(), wake = S().cond;   // 条件(起床・料理の時刻)
-    const weeks = PKO.weeksOf(recs, wake);
+    const wLogs = PKO.loadWhistleLogs ? PKO.loadWhistleLogs() : [];
+    const weeks = PKO.weeksOf(recs, wake, wLogs);
     const curWeek = PKO.weekKey(PKO.weekStartOf(new Date()));
-    if (!weekSel || (!weeks.includes(weekSel) && weekSel !== curWeek)) weekSel = weeks[0] || curWeek;
+    if (!weekSel || (!weeks.includes(weekSel) && weekSel !== curWeek)) weekSel = weeks.find(k => k <= curWeek) || curWeek;   // 最初に開く週は今週まで(未来の日付の記録で、先の週が開かないように)
     const planRes = S().result && S().result.result;
     const rbRes = S().rebuild && S().rebuild.result;
     const hasRb = !!(rbRes && rbRes.rebuild);
     const activeSrc = hasRb ? (predSource === "plan" ? "plan" : "rebuild") : "plan";
     const result = activeSrc === "rebuild" ? PKO.combinedPrediction(planRes, rbRes, wake) : planRes;
-    const w = PKO.actualWeek(recs, wake, weekSel, result);
+    const w = PKO.actualWeek(recs, wake, weekSel, result, wLogs);
     const diff = (a, b) => a == null || b == null ? "" : `<span class="${a >= b ? "pos" : "neg"}">${a >= b ? "+" : ""}${fmt(a - b)}</span>`;
     const rbStartDay = activeSrc === "rebuild" && hasRb ? Math.floor(rbRes.rebuild.startMeal / 3) : null;
     const rbNote = hasRb ? `${PKO.DAY_NAMES[Math.floor(rbRes.rebuild.startMeal / 3)]}曜${PKO.MEAL_NAMES[rbRes.rebuild.startMeal % 3]}ごはんから立て直し` : "";
     const srcRes = (activeSrc === "rebuild" && rbRes) ? rbRes : planRes;
     const topPokes = srcRes && Array.isArray(srcRes.pokes) ? srcRes.pokes.filter(p => p.hours > 0).sort((a, b) => b.hours - a.hours).slice(0, 5) : [];
     lastShareCtx = { week: weekSel, w, result, rbStartDay, topPokes, srcLabel: activeSrc === "rebuild" ? `立て直し反映(${rbNote})` : "週はじめの予定" };
+    const wInfo = w.whistle && w.whistle.count > 0 ? w.whistle : null;
+    const fmtMem = m => esc(PKO.formatPokeName ? PKO.formatPokeName(m) : (m.label || m.name || ""));
+    const whistleBadgeHtml = wInfo
+      ? `<div class="act-whistle-badge" role="note"><span>笛 <b>+${fmt(wInfo.berryTotal)}</b>（${wInfo.count}回・きのみ分）</span></div>`
+      : "";
+    const whistleListHtml = wInfo
+      ? `<details class="fold act-whistle-fold"${wlogOpen ? " open" : ""}><summary>笛の記録(${wInfo.logs.length}件・計${wInfo.count}回)</summary><div class="inner">${wInfo.logs.slice().reverse().map(lg => {
+          const mems = (lg.members || []).map(fmtMem).join("・");
+          const dtStr = String(lg.at || "").replace("T", " ");
+          return `<div class="wlog-row">
+            <div class="wlog-main">
+              <div class="wlog-top"><span class="wlog-dt">${esc(dtStr)}</span><b>+${fmt(lg.berryTotal)}</b><span class="pill pill-accent">${lg.count}回</span></div>
+              <div class="note wlog-sub">${lg.field ? `${esc(lg.field)} · ` : ""}${mems}</div>
+            </div>
+            <button type="button" class="btn danger wlog-del-btn" data-wlogdel="${esc(lg.id)}" aria-label="${esc(dtStr)}の笛${lg.count}回の記録を取り消す">取り消す</button>
+          </div>`;
+        }).join("")}</div></details>`
+      : "";
 
     let h = `<div class="panel">
       <div class="rlvhead">
@@ -731,6 +772,7 @@
         <button type="button" class="act-sw-btn${activeSrc === "plan" ? " active" : ""}" data-predsrc="plan">週はじめの予定</button>
       </div><p class="note" style="margin:6px 0 8px;">${activeSrc === "rebuild" ? `立て直し(${esc(rbNote)})から先を新しい予測で塗り替えています。` : "週はじめに計算した予定と比べています。"}</p>` : ""}
       ${result ? "" : '<p class="note">最適化の結果がないため、予測は出せません。</p>'}
+      ${whistleBadgeHtml}
       ${actualChartSvg(w)}
       <div class="btnrow act-share-row">
         <button type="button" class="btn primary btn-x" id="btnActShareImg">${X_SVG}<span>で共有 / PNG保存</span></button>
@@ -740,6 +782,7 @@
       ${w.days.map(x => `<tr><td class="act-day">${PKO.DAY_NAMES[x.d]}</td><td>${x.cum != null ? fmt(x.cum) : "–"}</td><td>${x.daily != null ? fmt(x.daily) : "–"}</td><td>${x.pred != null ? fmt(x.pred) : "–"}</td><td>${diff(x.cum, x.pred)}</td><td>${x.predEnd != null ? fmt(x.predEnd) : "–"}</td></tr>`).join("")}
       </tbody></table></div>
       <p class="note">予測は最適化の結果から出した目安です(きのみ・スキルはその日の分を24時間に均等に、料理は条件タブの料理の時刻に足しています)。</p>
+      ${whistleListHtml}
       <details class="fold"${editRecId ? " open" : ""}><summary>記録の一覧(${recs.length})</summary><div class="inner">${recs.slice().reverse().map(r => {
         if (editRecId === r.id) {
           const [edDate, edTime] = String(r.at || "").split("T");
@@ -751,7 +794,11 @@
         return `<div class="kv"><span>${esc(String(r.at).replace("T", " "))}</span><b>${fmt(r.total)} <button type="button" class="btn small" data-recedit="${esc(r.id)}">編集</button> <button type="button" class="btn small danger" data-recdel="${esc(r.id)}">削除</button></b></div>`;
       }).join("") || '<p class="note">まだ記録がありません。</p>'}</div></details>
     </div>`;
+    // 描き直しで、入力中の日付・時刻・総エナジーを消さない
+    const keep = {};
+    if (keepInputs === true) ["manDate", "manTime", "manTotal"].forEach(id => { const el = $(id); if (el) keep[id] = el.value; });
     $("actualHost").innerHTML = h;
+    Object.keys(keep).forEach(id => { const el = $(id); if (el && keep[id] !== "") el.value = keep[id]; });
   }
   function addRecord(date, time, total) {
     if (!date || !time || !Number.isFinite(total) || total < 0) return "日付・時刻・総エナジーを入れてください";
@@ -855,12 +902,21 @@
         if (!confirm("この記録を削除します。よろしいですか?")) return;
         if (editRecId === t.dataset.recdel) editRecId = null;
         saveRecords(records().filter(r => r.id !== t.dataset.recdel)); actualHtml();
+      } else if (t.dataset.wlogdel) {
+        if (!confirm("この笛の記録を取り消します。よろしいですか?")) return;
+        const rm = PKO.removeWhistleLog(t.dataset.wlogdel);
+        PKO.emit("whistleLog");   // 下の PKO.on("whistleLog") が、入力中の値を残して描き直す
+        const m = $("actShareMsg"); if (m) say(m, rm && rm.ok ? "笛の記録を取り消しました" : "笛の記録を取り消せませんでした(保存できませんでした)", !!(rm && rm.ok));
       }
     });
     PKO.on("result", actualHtml);
     PKO.on("rebuild", actualHtml);
     PKO.on("cond", actualHtml);
+    host.addEventListener("toggle", ev => { if (ev.target && ev.target.classList && ev.target.classList.contains("act-whistle-fold")) wlogOpen = ev.target.open; }, true);
+    PKO.on("whistleLog", () => actualHtml(true));
+    PKO.on("maskSpecies", () => actualHtml(true));
   }
 
+  PKO.initActual = initActual;   // テスト用
   PKO.initScan = function () { initBag(); initRec(); initActual(); };
 })();

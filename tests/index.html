@@ -38,6 +38,7 @@
 <script src="../js/runner.js"></script>
 <script src="../js/ui/recipes.js"></script>
 <script src="../js/ui/result.js"></script>
+<script src="../js/ui/rebuild.js"></script>
 <script src="../tools/extract-core.js"></script>
 <script src="../ocr/data/pokemon.js"></script>
 <script src="../ocr/data/dict.js"></script>
@@ -51,6 +52,7 @@
 <script src="../ocr/ocr-entry.js"></script>
 <script src="../ocr/screens.js"></script>
 <script src="../js/actual.js"></script>
+<script src="../js/ui/scan.js"></script>
 <script src="ocr-eval.js"></script>
 <script src="screens-eval.js"></script>
 <script src="stage3.js"></script>
@@ -1722,6 +1724,361 @@ function testOtebuNoBonus() {
   check("ふだんのおてつだい:スキルで増える分のない編成は、ボーナスのある週も前と同じ", [sets.event, sets.ex, evExtra].every(set => { const a = run(set, noSkill), b = run(set, noSkill, oldWay); return deepEq(Array.from(a.sim.supBy), Array.from(b.sim.supBy)); }));
 }
 
+function testWhistlePhase2B() {
+  section("17. 笛の回数掛け算・在庫加算・吹いた記録・実績予測(T-037 / フェーズ2-B)");
+  // 1. N倍の数(クランプ1〜20、元オブジェクト不変)
+  check("回数クランプ(1〜20・不正値は1)", PKO.clampWhistleCount(0) === 1 && PKO.clampWhistleCount(-5) === 1 && PKO.clampWhistleCount(1) === 1 && PKO.clampWhistleCount(5) === 5 && PKO.clampWhistleCount(20) === 20 && PKO.clampWhistleCount(99) === 20 && PKO.clampWhistleCount("abc") === 1);
+  const w1 = {
+    field: 0.6, favMult: 2, oteboCount: 2, candCount: 10,
+    berryCount: 40, berryE: 12000, ingE: 3500, total: 15500,
+    ings: [{ k: 0, name: "とくせんリンゴ", count: 7, energy: 1400 }, { k: 1, name: "モーモーミルク", count: 5, energy: 2100 }],
+    members: [
+      { id: "m1", label: "ライちゃん", name: "ライチュウ", level: 60, isFav: true, otebo: true, berryCount: 25, berryE: 8000, ingE: 1400, totalE: 9400, ings: [{ k: 0, name: "とくせんリンゴ", count: 7, energy: 1400 }] },
+      { id: "m2", label: "カメさん", name: "カメックス", level: 55, isFav: false, otebo: true, berryCount: 15, berryE: 4000, ingE: 2100, totalE: 6100, ings: [{ k: 1, name: "モーモーミルク", count: 5, energy: 2100 }] }
+    ]
+  };
+  const sc3 = PKO.scaleWhistle(w1, 3);
+  check("N倍の数:合計・きのみ・食材・個体別・食材チップが3倍になり元データは不変",
+    sc3.count === 3 && sc3.total === 46500 && sc3.berryE === 36000 && sc3.ingE === 10500 && sc3.berryCount === 120 &&
+    sc3.members[0].totalE === 28200 && sc3.members[0].berryCount === 75 && sc3.members[0].ings[0].count === 21 &&
+    sc3.ings[0].count === 21 && sc3.ings[1].count === 15 && w1.total === 15500 && w1.ings[0].count === 7);
+
+  // 2. 在庫に足して元に戻す(2回足し・元オブジェクト不変)
+  const baseStock = { "とくせんリンゴ": 10 };
+  const add1 = PKO.addWhistleIngredientsToStock(baseStock, w1.ings, 2);
+  check("在庫に足す(1回目):既存10+14=24、新規0+10=10、元オブジェクト不変",
+    add1.stock["とくせんリンゴ"] === 24 && add1.stock["モーモーミルク"] === 10 && add1.totalAdded === 24 && baseStock["とくせんリンゴ"] === 10 && baseStock["モーモーミルク"] === undefined);
+  const add2 = PKO.addWhistleIngredientsToStock(add1.stock, w1.ings, 1);
+  check("在庫に足す(2回目):さらに1回分が加算される",
+    add2.stock["とくせんリンゴ"] === 31 && add2.stock["モーモーミルク"] === 15);
+  const rev2 = PKO.revertWhistleIngredientsFromStock(add2.stock, add2.added);
+  const rev1 = PKO.revertWhistleIngredientsFromStock(rev2, add1.added);
+  check("在庫を元に戻す:2回分を順に戻すと元の在庫に戻る(0個はキー削除)",
+    rev2["とくせんリンゴ"] === 24 && rev2["モーモーミルク"] === 10 &&
+    rev1["とくせんリンゴ"] === 10 && rev1["モーモーミルク"] === undefined);
+
+  // 3. 記録の保存と取り消し・壊れた値の耐性
+  const prevRaw = localStorage.getItem(PKO.KEYS.whistleLog);
+  try {
+    localStorage.setItem(PKO.KEYS.whistleLog, JSON.stringify([
+      null, "broken", { at: "bad-date", count: 1, berryPer: 1000 }, { at: "2026-12-15T12:00", count: -1, berryPer: 1000 },
+      { id: "ok1", at: "2026-12-15T12:00", count: 999, berryPer: 9999999999, field: "ワカクサ本島", members: [{ label: "ライちゃん", name: "ライチュウ", level: 60 }] }
+    ]));
+    const loadedBad = PKO.loadWhistleLogs();
+    check("壊れた値や大きすぎる数が入っていても止まらず正規化される",
+      loadedBad.length === 1 && loadedBad[0].id === "ok1" && loadedBad[0].count === 99 && loadedBad[0].berryPer === 1e8);
+    localStorage.removeItem(PKO.KEYS.whistleLog);
+    const a1 = PKO.addWhistleLog({ id: "wl01", at: "2026-12-15T10:00", count: 2, berryPer: 12000, berryTotal: 24000, field: "ワカクサ本島", members: [{ label: "ライちゃん", name: "ライチュウ", level: 60 }] });
+    const a2 = PKO.addWhistleLog({ id: "wl02", at: "2026-12-16T15:00", count: 1, berryPer: 10000, berryTotal: 10000, field: "ワカクサ本島", members: [] });
+    const listAfterAdd = PKO.loadWhistleLogs();
+    check("記録の保存:2件保存され日時順に読める", a1.ok && a2.ok && listAfterAdd.length === 2 && listAfterAdd[0].id === "wl01" && listAfterAdd[1].id === "wl02");
+    PKO.removeWhistleLog("wl01");
+    const listAfterDel = PKO.loadWhistleLogs();
+    check("記録の取り消し:指定した1件だけ消える", listAfterDel.length === 1 && listAfterDel[0].id === "wl02");
+  } finally {
+    if (prevRaw == null) localStorage.removeItem(PKO.KEYS.whistleLog);
+    else localStorage.setItem(PKO.KEYS.whistleLog, prevRaw);
+  }
+
+  // 4. 実績タブの予測加算(きのみ分だけ、吹く前の日には足さない、週の区切り、記録なしは前と同じ)
+  const cond = PKO.defaultCond(); // 起床7:00、朝ごはん8:00
+  const dummyRes = {
+    dayTot: [100000, 100000, 100000, 100000, 100000, 100000, 100000],
+    dayE:   [ 40000,  40000,  40000,  40000,  40000,  40000,  40000],
+    meals: Array.from({ length: 21 }, () => ({ energy: 20000 }))
+  };
+  // 2026-12-14(月)〜2026-12-20(日)の週
+  const recs = [
+    { id: "r1", at: "2026-12-15T07:30", total: 105000 }, // 火曜朝ごはん前 → 月曜分(d=0)
+    { id: "r2", at: "2026-12-16T07:30", total: 230000 }, // 水曜朝ごはん前 → 火曜分(d=1)
+    { id: "r3", at: "2026-12-17T07:30", total: 340000 }  // 木曜朝ごはん前 → 水曜分(d=2)
+  ];
+  const wNoArg = PKO.actualWeek(recs, cond, "2026-12-14", dummyRes);
+  const wEmpty = PKO.actualWeek(recs, cond, "2026-12-14", dummyRes, []);
+  const wOtherWeekOnly = PKO.actualWeek(recs, cond, "2026-12-14", dummyRes, [
+    { id: "prev", at: "2026-12-13T20:00", count: 3, berryPer: 10000, berryTotal: 30000 }, // 前週日曜
+    { id: "next", at: "2026-12-21T04:00", count: 2, berryPer: 10000, berryTotal: 20000 }  // 翌週月曜4:00
+  ]);
+  check("記録がないとき・別週のみのときは前とまったく同じ", deepEq(wNoArg, wEmpty) && deepEq(wNoArg, wOtherWeekOnly));
+
+  // 火曜12:00に2回(きのみ+24000、食材エナジーは記録されていても無視される前提)、日曜深夜(翌月曜02:00=今週日曜扱い)に1回(+10000)、別週に1回(+50000)
+  const logs = [
+    { id: "otherW", at: "2026-12-14T03:59", count: 5, berryPer: 10000, berryTotal: 50000 }, // 月曜3:59=前週日曜
+    { id: "tue",    at: "2026-12-15T12:00", count: 2, berryPer: 12000, berryTotal: 24000, ingTotal: 99999 }, // 火曜12:00(d=1)
+    { id: "sunLate",at: "2026-12-21T02:00", count: 1, berryPer: 10000, berryTotal: 10000 }, // 翌月曜2:00=今週日曜(d=6)
+    { id: "nextW",  at: "2026-12-21T04:00", count: 3, berryPer: 10000, berryTotal: 30000 }  // 翌月曜4:00=翌週
+  ];
+  const wWith = PKO.actualWeek(recs, cond, "2026-12-14", dummyRes, logs);
+  check("吹く前の日(月曜)には足さない",
+    wWith.days[0].pred === wNoArg.days[0].pred && wWith.days[0].predEnd === wNoArg.days[0].predEnd);
+  check("吹いた日(火曜)と翌日(水曜)にきのみ分(+24000)だけ足す(食材分は足さない)",
+    wWith.days[1].pred === wNoArg.days[1].pred + 24000 &&
+    wWith.days[1].predEnd === wNoArg.days[1].predEnd + 24000 &&
+    wWith.days[2].pred === wNoArg.days[2].pred + 24000 &&
+    wWith.days[2].predEnd === wNoArg.days[2].predEnd + 24000);
+  check("週の区切り:翌月曜2:00は今週日曜(d=6)に足され、前週3:59と翌週4:00は足されない",
+    wWith.days[5].predEnd === wNoArg.days[5].predEnd + 24000 &&
+    wWith.days[6].predEnd === wNoArg.days[6].predEnd + 34000 &&
+    wWith.whistle.count === 3 && wWith.whistle.berryTotal === 34000 && wWith.whistle.logs.length === 2);
+}
+
+// フェーズ2-B の監査の直し(T-037):立て直しの在庫に足した履歴・合算で二重に数えない・記録まわり
+function testWhistleFixes() {
+  section("17b. 笛の在庫の履歴(保存・元に戻す)・合算の二重取り・記録まわり(T-037 監査の直し)");
+  const keyR = PKO.KEYS.rebuild, keyL = PKO.KEYS.whistleLog;
+  const savedR = localStorage.getItem(keyR), savedL = localStorage.getItem(keyL), prevState = PKO.state;
+  try {
+    PKO.state = PKO.state || {};
+    const fresh = stock => { PKO.state.rebuild = { stock: Object.assign({}, stock), whistleAdd: null, result: null }; };
+    const A = "とくせんリンゴ", M = "モーモーミルク", N = "マメミート";
+    const ings = [{ name: A, count: 7 }, { name: M, count: 5 }];
+    const cur = () => PKO.state.rebuild.stock;
+    // 足す → 保存される → 元に戻す(足す前の在庫)
+    fresh({ [A]: 10 });
+    const r1 = PKO.addWhistleIngredientsToStock(cur(), ings, 2);
+    PKO.commitWhistleStock(r1, 2);
+    const h1 = PKO.getWhistleAdd();
+    const stored = JSON.parse(localStorage.getItem(keyR) || "null");
+    check("中2 履歴は S().rebuild に保存される(足した回数・食材・足す前と足した直後の在庫)",
+      h1 && h1.count === 2 && h1.added[A] === 14 && h1.added[M] === 10 && h1.before[A] === 10 && h1.after[A] === 24 && h1.canUndo &&
+      stored && stored.whistleAdd && stored.whistleAdd.count === 2 && deepEq(stored.whistleAdd.before, { [A]: 10 }));
+    check("中2 画面を開き直しても(保存した値だけから)履歴が残る", (() => { const keep = PKO.state.rebuild; PKO.state.rebuild = JSON.parse(localStorage.getItem(keyR)); const h = PKO.getWhistleAdd(); PKO.state.rebuild = keep; return h && h.count === 2 && h.canUndo; })());
+    // 2回足す → 1回の「元に戻す」で最初の前に戻る
+    const r2 = PKO.addWhistleIngredientsToStock(cur(), ings, 1);
+    PKO.commitWhistleStock(r2, 1);
+    check("中1 2回足したあとの履歴は合計3回分・足す前は最初の在庫のまま", PKO.getWhistleAdd().count === 3 && PKO.getWhistleAdd().before[A] === 10 && PKO.getWhistleAdd().canUndo);
+    const u = PKO.undoWhistleStock();
+    check("中1 元に戻す:足す前の在庫に戻り、履歴は消える", u && deepEq(cur(), { [A]: 10 }) && PKO.getWhistleAdd() === null);
+    // 在庫が変わったら元に戻せない(手で一部変えた)・警告用の回数は残る
+    fresh({ [A]: 10 });
+    PKO.commitWhistleStock(PKO.addWhistleIngredientsToStock(cur(), ings, 2), 2);
+    PKO.state.rebuild.stock[A] = 2;   // 手で直した
+    const hm = PKO.getWhistleAdd();
+    check("中1 手で一部を変えたら「元に戻す」は出ない・押しても在庫は変わらない・「すでに足しています」の回数は残る",
+      hm && hm.count === 2 && !hm.canUndo && PKO.undoWhistleStock() === null && cur()[A] === 2);
+    // 在庫をまるごと入れ替えたら履歴も消す
+    fresh({ [A]: 10 });
+    PKO.commitWhistleStock(PKO.addWhistleIngredientsToStock(cur(), ings, 2), 2);
+    PKO.setRebuildStock({ [N]: 50 });
+    check("中1 在庫をまるごと入れ替える(読み直し・全部0・備蓄を写す)と履歴も警告も消え、在庫は新しい数のまま", PKO.getWhistleAdd() === null && deepEq(cur(), { [N]: 50 }) && PKO.undoWhistleStock() === null);
+    // 週が変わったら消す・壊れた値・古い保存データで止まらない
+    fresh({ [A]: 10 });
+    PKO.commitWhistleStock(PKO.addWhistleIngredientsToStock(cur(), ings, 2), 2);
+    PKO.state.rebuild.whistleAdd.week = "2020-01-06";
+    check("中1 週が変わったら履歴を使わない", PKO.getWhistleAdd() === null);
+    const wk = PKO.weekKey(PKO.weekStartOf(new Date()));
+    const bads = [undefined, null, "x", 5, [], { count: "a" }, { count: 2 }, { count: -1, week: wk }, { count: 2, week: wk, before: 5, after: "z", added: [1] }, { count: 1e9, week: wk }];
+    let ok = true;
+    for (const b of bads) { PKO.state.rebuild.whistleAdd = b; try { const g = PKO.getWhistleAdd(); if (g && !(g.count >= 1)) ok = false; PKO.undoWhistleStock(); } catch (e) { ok = false; } }
+    delete PKO.state.rebuild.whistleAdd;
+    check("古い保存データ・壊れた値(10通り)でも止まらない", ok && PKO.getWhistleAdd() === null);
+
+    // 低1 合算:足した在庫で立て直した結果は、足し済みの回数の分だけきのみ分だけを足す
+    const w = { field: 0.6, favMult: 2, oteboCount: 0, candCount: 5, berryCount: 40, berryE: 12000, ingE: 3500, total: 15500, ings: [{ k: 0, name: A, count: 7, energy: 1400 }],
+      members: [{ id: "m1", label: "ライちゃん", name: "ライチュウ", level: 60, berryCount: 40, berryE: 12000, ingE: 3500, totalE: 15500, ings: [{ k: 0, name: A, count: 7, energy: 1400 }] }] };
+    const sums = (r, n) => { const html = PKO.whistleDynHtml(r, { whistleCount: n }); const m = /＝ ([\d,]+)/.exec(html); return { html, sum: m ? Number(m[1].replace(/,/g, "")) : null }; };
+    fresh({});
+    const plan = sums({ whistle: w, total: 100000 }, 5);
+    check("低1 今週の予想には、今までどおりきのみ+食材の両方を足す(100,000+15,500×5)", plan.sum === 100000 + 15500 * 5 && !plan.html.includes("予想に入っています"));
+    const rb3 = sums({ whistle: w, total: 100000, rebuild: { startMeal: 3 }, whistleStockCount: 3 }, 5);
+    check("低1 3回分を足して立て直したあと、回数5は、きのみ5回分+食材2回分(100,000+12,000×5+3,500×2)＋説明が出る", rb3.sum === 100000 + 12000 * 5 + 3500 * 2 && rb3.html.includes("3回分の食材は、立て直しの予想に入っています"));
+    const rb0 = sums({ whistle: w, total: 100000, rebuild: { startMeal: 3 }, whistleStockCount: 0 }, 5);
+    const rbNo = sums({ whistle: w, total: 100000, rebuild: { startMeal: 3 } }, 5);
+    check("低1 足す前の在庫で立て直した結果(回数0・古い保存データ)は、きのみ+食材の両方を足す", rb0.sum === 100000 + 15500 * 5 && rbNo.sum === 100000 + 15500 * 5);
+    const rb9 = sums({ whistle: w, total: 100000, rebuild: { startMeal: 3 }, whistleStockCount: 9 }, 2);
+    check("低1 足し済みの回数が笛の回数より多いときは、回数の分だけ(全部きのみだけ)", rb9.sum === 100000 + 12000 * 2);
+
+    // 低7 1回分を丸めてから回数を掛ける
+    const sr = PKO.scaleWhistle({ berryE: 15549.4, ingE: 100.4, total: 15649.8, berryCount: 3.4, ings: [{ name: A, count: 2.4, energy: 100.4 }], members: [{ berryE: 15549.4, ingE: 100.4, totalE: 15649.8, berryCount: 3.4, ings: [{ name: A, count: 2.4, energy: 100.4 }] }] }, 20);
+    check("低7 1回分を丸めてから20倍(15,549.4→15,549×20=310,980)", sr.berryE === 310980 && sr.ingE === 2000 && sr.total === 15650 * 20 && sr.members[0].berryE === 310980 && sr.ings[0].count === 40);
+
+    // 低6 id のない記録も、読み込むたびに同じ id で、取り消せる
+    localStorage.setItem(keyL, JSON.stringify([{ at: "2026-12-15T10:00", count: 2, berryPer: 1000 }, { id: "keep1", at: "2026-12-15T11:00", count: 1, berryPer: 500 }]));
+    const l1 = PKO.loadWhistleLogs(), l2 = PKO.loadWhistleLogs();
+    PKO.removeWhistleLog(l1[0].id);
+    const l3 = PKO.loadWhistleLogs();
+    check("低6 id のない壊れた記録は、読み込むたびに同じ id になり、取り消せる", l1[0].id === l2[0].id && l3.length === 1 && l3[0].id === "keep1");
+
+    // 低9 見逃していた変異を捕まえる:時刻でなく日で足す/1日の区切り/負の数/200件の上限
+    const cond = PKO.defaultCond();
+    const res = { dayTot: Array(7).fill(100000), dayE: Array(7).fill(40000), meals: Array.from({ length: 21 }, () => ({ energy: 20000 })) };
+    const recs = [{ id: "r1", at: "2026-12-15T07:30", total: 105000 }];
+    const base = PKO.actualWeek(recs, cond, "2026-12-14", res, []);
+    const wAfter = PKO.actualWeek(recs, cond, "2026-12-14", res, [{ id: "late", at: "2026-12-15T07:45", count: 1, berryPer: 7000, berryTotal: 7000 }]);
+    check("低9 同じ日でも、実績の時刻より後に吹いた分は、その実績の予測には足さない(日の終わりの予測には足す)", wAfter.days[0].pred === base.days[0].pred && wAfter.days[0].predEnd === base.days[0].predEnd + 7000);
+    const wNight = PKO.actualWeek(recs, cond, "2026-12-14", res, [{ id: "night", at: "2026-12-15T03:00", count: 1, berryPer: 5000, berryTotal: 5000 }]);
+    check("低9 1日の区切りは起床・朝ごはんの時刻(火曜3:00は月曜の分)", wNight.days[0].predEnd === base.days[0].predEnd + 5000 && wNight.days[0].pred === base.days[0].pred + 5000);
+    check("低9 戻すときに負の数にならない(足りない分は0で消える)", (() => { const o = PKO.revertWhistleIngredientsFromStock({ [A]: 3 }, { [A]: 5, [M]: 2 }); return o[A] === undefined && o[M] === undefined && Object.values(o).every(v => v >= 0); })());
+    localStorage.removeItem(keyL);
+    let lastRes;
+    for (let i = 0; i < 205; i++) lastRes = PKO.addWhistleLog({ at: `2026-11-${String(1 + (i % 28)).padStart(2, "0")}T10:${String(i % 60).padStart(2, "0")}`, count: 1, berryPer: i + 1, berryTotal: i + 1 });
+    const all = PKO.loadWhistleLogs();
+    const newest = PKO.addWhistleLog({ id: "newest", at: "2026-12-30T10:00", count: 1, berryPer: 9, berryTotal: 9 });
+    check("低9 記録は200件まで。超えたら古いほうを捨て、新しい記録は残る", all.length === 200 && PKO.loadWhistleLogs().some(x => x.id === "newest") && PKO.loadWhistleLogs().length === 200);
+
+    // 低8 「〇曜時点」の笛は、最後の実績の時点までの分
+    const wL = PKO.actualWeek(recs, cond, "2026-12-14", res, [{ id: "a", at: "2026-12-15T07:00", count: 1, berryPer: 100, berryTotal: 100 }, { id: "b", at: "2026-12-17T12:00", count: 2, berryPer: 100, berryTotal: 200 }]);
+    check("低8 最後の実績(火曜7:30)までに吹いた分と、週全体の分が別に出る", wL.whistle.count === 3 && wL.whistleAtLast.count === 1 && wL.whistleAtLast.berryTotal === 100);
+  } finally {
+    if (savedR == null) localStorage.removeItem(keyR); else localStorage.setItem(keyR, savedR);
+    if (savedL == null) localStorage.removeItem(keyL); else localStorage.setItem(keyL, savedL);
+    PKO.state = prevState;
+  }
+}
+
+// フェーズ2-B の2回目の監査の直し(T-037):id・入力欄・手で変えた在庫・立て直しの結果の回数(画面の部品を実際に動かして確かめる)
+function testWhistleFixes2() {
+  section("17c. 笛の2回目の監査の直し(id・実績の入力欄・手で変えた在庫・立て直しに付く回数)");
+  const keys = ["rebuild", "whistleLog", "actual"].map(k => PKO.KEYS[k]);
+  const saved = keys.map(k => localStorage.getItem(k));
+  const names = ["state", "on", "emit", "selectCandidates", "optimizerBusy", "runOptimizer", "renderResultView", "save"];
+  const prev = names.map(n => [n, PKO[n]]);
+  const prevInterval = window.setInterval;
+  const box = document.createElement("div");
+  box.style.cssText = "position:absolute;left:-9999px;top:0;width:390px";
+  box.innerHTML = '<div id="tab_rebuild"><div id="rebuildHost"></div><div id="rebuildResultHost"></div></div><div id="actualHost"></div>';
+  document.body.appendChild(box);
+  try {
+    keys.forEach(k => localStorage.removeItem(k));
+    const listeners = {};
+    PKO.on = (n, f) => { (listeners[n] = listeners[n] || []).push(f); };
+    PKO.emit = n => { for (const f of listeners[n] || []) f(); };
+    PKO.state = { box: [], cond: PKO.defaultCond(), recipeLv: {}, stock: {}, result: null, maskSpecies: false, db: [] };
+    const $t = id => document.getElementById(id);
+    const A = "とくせんリンゴ", M = "モーモーミルク";
+    const ings = [{ name: A, count: 7 }];
+
+    // 中1 id
+    const e = { at: "2026-12-15T10:00", count: 2, berryPer: 1000, berryTotal: 2000, field: "x", members: [] };
+    PKO.addWhistleLog(e); PKO.addWhistleLog(e);
+    const two = PKO.loadWhistleLogs();
+    PKO.removeWhistleLog(two[0].id);
+    check("中1 同じ分に同じ回数で2回記録しても id は別で、取り消しで消えるのは1件だけ", two.length === 2 && two[0].id !== two[1].id && PKO.loadWhistleLogs().length === 1 && PKO.loadWhistleLogs()[0].id === two[1].id);
+    localStorage.setItem(PKO.KEYS.whistleLog, JSON.stringify([Object.assign({ id: "same1" }, e), Object.assign({ id: "same1" }, e)]));
+    const dup = PKO.loadWhistleLogs();
+    PKO.removeWhistleLog(dup[1].id);
+    check("中1 同じ id で保存されていた記録も、1件だけ消える", dup.length === 2 && dup[0].id !== dup[1].id && PKO.loadWhistleLogs().length === 1);
+
+    // 低5 小数の回数・笛だけの週
+    check("低5 小数の回数は四捨五入(2.6→3、2.4→2)", PKO.clampWhistleCount(2.6) === 3 && PKO.clampWhistleCount(2.4) === 2);
+    check("低5 実績の記録がなく笛の記録だけの週も、週の選択肢に入る", deepEq(PKO.weeksOf([], PKO.defaultCond(), [{ id: "w01", at: "2026-12-02T12:00", count: 1, berryPer: 1, berryTotal: 1 }]), ["2026-11-30"]));
+
+    // 立て直しの画面を動かす(計算は代わりの処理)
+    window.setInterval = () => 0;
+    PKO.selectCandidates = () => [{}];
+    PKO.optimizerBusy = () => false;
+    PKO.renderResultView = () => {};
+    PKO.runOptimizer = (input, h) => h.onDone({ total: 100000, at: Date.now(), breakdown: { berry: 1, skill: 1, recipe: 1, extra: 1 }, rebuild: { startMeal: 0 }, pokes: [], sched: [] });
+    localStorage.setItem(PKO.KEYS.rebuild, JSON.stringify({ auto: false, d: 0, k: 0, stock: { [A]: 10 } }));
+    PKO.initRebuild();
+    const x = PKO.state.rebuild;
+    const type = (name, v) => { const i = box.querySelector(`[data-rbstock="${name}"]`); i.value = String(v); i.dispatchEvent(new Event("change", { bubbles: true })); };
+    const add = n => PKO.commitWhistleStock(PKO.addWhistleIngredientsToStock(x.stock, ings, n), n);
+    const rebuild = () => { $t("rbRun").click(); return x.result && x.result.whistleStockCount; };
+    const w = { berryCount: 4, berryE: 1000, ingE: 100, total: 1100, ings: [{ name: A, count: 7, energy: 100 }], members: [{ id: "m", label: "a", name: "ライチュウ", berryCount: 4, berryE: 1000, ingE: 100, totalE: 1100, ings: [] }] };
+    const vs = { whistleCount: 1 };
+    const html = () => PKO.whistleDynHtml({ whistle: w, total: 0 }, vs);
+    add(2); vs.whistleMsg = "足しました"; vs.whistleMsgSeq = PKO.whistleStockSeq;
+    const before = html();
+    check("低2 「元に戻す」は、まとめて戻る回数を出す(2回足したあと「2回分を元に戻す」)", before.includes("2回分を元に戻す") && before.includes("足しました"));
+    add(2);
+    check("低2 続けて足すと「4回分を元に戻す」", html().includes("4回分を元に戻す"));
+    check("低5 立て直しの結果に、足した回数が付く(4回)", rebuild() === 4);
+    vs.whistleMsg = "足しました"; vs.whistleMsgSeq = PKO.whistleStockSeq;
+    type(A, 3);   // 料理に使った分を手で直す
+    const after = html();
+    check("低1 手で在庫を変えると、その場で「元に戻す」と「足しました」の文が消える", !after.includes("を元に戻す") && !after.includes("足しました"));
+    check("中3 手で在庫を変えて立て直しても、足した回数は変えない(二重に数えない)", rebuild() === 4);
+    type(A, 10);   // 足す前と同じ在庫に手で戻す
+    check("中3 手で足す前と同じ在庫に戻したら履歴を消し、立て直しの回数は0", PKO.getWhistleAdd() === null && rebuild() === 0);
+    add(1); vs.whistleMsg = "足しました"; vs.whistleMsgSeq = PKO.whistleStockSeq;
+    PKO.setRebuildStock({ [M]: 5 });
+    check("低1 在庫をまるごと入れ替えたら「足しました」の文も消える", !html().includes("足しました") && !html().includes("を元に戻す"));
+    // 低3 保存の失敗
+    const okSave = PKO.save;
+    PKO.save = () => false;
+    const stockBefore = JSON.stringify(x.stock);
+    const failed = add(2);
+    check("低3 在庫を保存できないときは、足さずに失敗を返す", failed === null && JSON.stringify(x.stock) === stockBefore && PKO.getWhistleAdd() === null);
+    PKO.save = okSave; add(2); PKO.save = () => false;
+    const stockAdded = JSON.stringify(x.stock);
+    check("低3 「元に戻す」で保存できないときは、在庫も履歴も変えない", PKO.undoWhistleStock() === false && JSON.stringify(x.stock) === stockAdded && PKO.getWhistleAdd().canUndo);
+    PKO.save = okSave;
+    // 低4 壊れた履歴
+    x.whistleAdd.before = "壊れた値";
+    check("低4 足す前+足した分≠足した直後 の履歴は戻せない(在庫は変えない)", !PKO.getWhistleAdd().canUndo && PKO.undoWhistleStock() === null && JSON.stringify(x.stock) === stockAdded && !html().includes("を元に戻す"));
+
+    // 3回目の監査の中1:数字を打ってすぐ笛カードのボタンを押しても1回目が効く
+    {
+      x.whistleAdd = null; x.stock = { [A]: 10 };
+      const r3 = { whistle: w, total: 0 }, vs3 = { whistleCount: 1, whistleOpen: true };
+      const host = document.createElement("div");
+      host.innerHTML = PKO.whistleCard(r3, vs3) + `<input type="number" data-rbstock="${A}" value="10">`
+        + '<dialog id="whistleStockDlg"><div id="whistleStockDlgBody"></div></dialog>';
+      box.appendChild(host);
+      PKO.bindWhistleCard(host, r3, vs3);
+      const card = host.querySelector("[data-whistle-card]");
+      const q = sel => card.querySelector(sel);
+      const addBtn = () => q('[data-w-act="addStock"]'), recBtn = () => q('[data-w-act="record"]'), undoBtn = () => q('[data-w-act="undoStock"]');
+      const cnt = q("[data-w-input]"), stk = host.querySelector("[data-rbstock]");
+      // 本物の操作と同じく、欄を離れたら change が起きるようにする(テストのタブが裏にあると blur の出来事は起きないので、blur() に足す)
+      for (const i of [cnt, stk]) i.blur = () => { HTMLElement.prototype.blur.call(i); i.dispatchEvent(new Event("change", { bubbles: true })); };
+      stk.addEventListener("change", () => { PKO.setRebuildStock({ [A]: Number(stk.value) }); q("[data-whistle-dyn]")._wr(); });
+      const press = btn => { const md = new MouseEvent("mousedown", { bubbles: true, cancelable: true }); btn.dispatchEvent(md); return md.defaultPrevented; };
+
+      cnt.value = "5"; cnt.dispatchEvent(new Event("input", { bubbles: true }));
+      let a0 = addBtn(), r0 = recBtn();
+      cnt.dispatchEvent(new Event("change", { bubbles: true }));
+      check("中1(3回目) 回数の欄の確定で、足す・記録のボタンは同じ要素のまま", addBtn() === a0 && recBtn() === r0);
+      cnt.focus();
+      const kept = press(addBtn()) && document.activeElement === cnt;
+      addBtn().click();
+      const dlg = $t("whistleStockDlg");
+      check("中1(3回目) 回数を打ってすぐ「在庫に足す」:押している間は欄を離れず、打った回数で1回目に開く", kept && dlg.open && $t("whistleStockDlgBody").textContent.includes("5回分") && document.activeElement !== cnt);
+      if (dlg.open) dlg.close();
+
+      add(2); q("[data-whistle-dyn]")._wr();
+      a0 = addBtn(); r0 = recBtn();
+      stk.value = "99"; stk.dispatchEvent(new Event("change", { bubbles: true }));
+      check("中1(3回目) 足した履歴があるときに在庫を手で変えても、足す・記録のボタンは同じ要素のまま(「元に戻す」は消える)", addBtn() === a0 && recBtn() === r0 && !undoBtn() && q(".whistle-feedback").textContent.trim() === "");
+
+      x.whistleAdd = null; x.stock = { [A]: 10 }; add(2); vs3.whistleMsg = ""; q("[data-whistle-dyn]")._wr();
+      stk.value = "99";   // 打っただけで、まだ確定していない
+      stk.focus();
+      const u = undoBtn();
+      const kept2 = !!u && press(u) && document.activeElement === stk;
+      if (u) u.click();
+      check("中1(3回目) 在庫を打ってすぐ「元に戻す」:打った数は残して戻さず、戻せないと知らせる", kept2 && x.stock[A] === 99 && stk.value === "99" && q(".whistle-feedback").textContent.includes("元に戻せません"));
+      host.remove();
+    }
+
+    // 中2 実績の入力欄
+    PKO.initActual();
+    const val = id => $t(id).value;
+    const fill = () => { $t("manDate").value = "2026-12-01"; $t("manTime").value = "01:02"; $t("manTotal").value = "12,345"; };
+    fill(); $t("manAdd").click();
+    const todayStr = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; })();
+    check("中2 実績を記録したあとは、総エナジーが空・日付と時刻は今", val("manTotal") === "" && val("manDate") === todayStr && val("manTime") !== "01:02");
+    for (const ev of ["whistleLog", "maskSpecies"]) {
+      fill(); PKO.emit(ev);
+      check("中2 " + (ev === "whistleLog" ? "笛の記録の追加・取り消し" : "「隠す」の切り替え") + "の描き直しでは、入力中の値を残す", val("manTotal") === "12,345" && val("manDate") === "2026-12-01" && val("manTime") === "01:02");
+    }
+    for (const ev of ["result", "rebuild", "cond"]) {
+      fill(); PKO.emit(ev);
+      check("中2 " + ev + " の描き直しでは、7c82071 と同じく入力欄は初期の値", val("manTotal") === "" && val("manDate") === todayStr);
+    }
+
+    // 低6 シェア画像の笛の文
+    const ctx = { w: { whistle: { count: 3, berryTotal: 300 }, whistleAtLast: { count: 1, berryTotal: 100 } } };
+    check("低6 シェア画像の笛は、どの時点までかを添える(火曜まで)", PKO.shareWhistleNote(ctx, { d: 1 }) === "笛 +100(1回・きのみ分・火曜まで)" && PKO.shareWhistleNote(ctx, undefined) === "笛 +300(3回・きのみ分)" && PKO.shareWhistleNote({ w: {} }, { d: 1 }) === "");
+  } finally {
+    box.remove();
+    window.setInterval = prevInterval;
+    prev.forEach(([n, v]) => { if (v === undefined) delete PKO[n]; else PKO[n] = v; });
+    keys.forEach((k, i) => { if (saved[i] == null) localStorage.removeItem(k); else localStorage.setItem(k, saved[i]); });
+  }
+}
+
 async function main() {
   out.innerHTML = ""; pass = 0; fail = 0;
   document.getElementById("summary").textContent = "実行中…";
@@ -1749,6 +2106,9 @@ async function main() {
     await testPhase1Features(box);
     await testOtebuCounter(box, patterns);
     testOtebuNoBonus();
+    testWhistlePhase2B();
+    testWhistleFixes();
+    testWhistleFixes2();
     await Stage3.run({ check, section, log, deepEq, getText, getJson });
     await testOcrRead(samples);
     testNitoMatch();

@@ -203,12 +203,19 @@
     return `<div class="panel train-card">${head}<p class="note">育成チームに替えて同期する直前に場にいるチーム(ふつうは夜の編成)5匹の、朝ごはんとためたスキルの後の元気の見込みです。この同期では、夜の編成は回復しません。</p>${rows}</div>`;
   }
 
-  function whistleCard(r) {
+  function whistleFieldName(r) {
+    const mode = (r && r.condSnapshot && r.condSnapshot.mode) || (S().cond && S().cond.mode) || "normal";
+    const found = (PKO.MODES || []).find(m => m[0] === mode);
+    return found ? found[1] : "フィールド";
+  }
+
+  function whistleDynHtml(r, vs) {
     const w = r && r.whistle;
     if (!w || !Array.isArray(w.members) || !w.members.length) return "";
-    const title = w.members.length === 5 ? "笛ならこの5匹" : `笛ならこの${w.members.length}匹`;
+    const n = PKO.clampWhistleCount ? PKO.clampWhistleCount(vs && vs.whistleCount) : 1;
+    const sc = PKO.scaleWhistle ? PKO.scaleWhistle(w, n) : Object.assign({}, w, { count: n });
     const fieldPct = Math.round((w.field || 0) * 100);
-    const rows = w.members.map(m => {
+    const rows = sc.members.map(m => {
       const ings = Array.isArray(m.ings) ? m.ings : [];
       const ingHtml = ings.length
         ? `<span class="whistle-mem-ings"><span class="whistle-ing-lbl">食材 ${fmt(m.ingE)}</span>${ings.map(it => `<span class="whistle-mini-chip" title="${esc(it.name)}" aria-label="${esc(it.name)} ${fmt(it.count)}個">${PKO.ingEmoji(it.name)}<b>×${fmt(it.count)}</b></span>`).join("")}</span>`
@@ -224,13 +231,68 @@
         </div>
       </li>`;
     }).join("");
-    const ingBox = Array.isArray(w.ings) && w.ings.length
+    const ingBox = Array.isArray(sc.ings) && sc.ings.length
       ? `<div class="whistle-ings-box">
-          <div class="whistle-ings-head"><b>集まる食材（種類ごと）</b><span class="note">島ボ+${fieldPct}%込み · 基礎値</span></div>
-          <div class="extra-chips">${w.ings.map(it => `<span class="extra-chip" title="${esc(it.name)} (${fmt(it.energy)})" aria-label="${esc(it.name)} ${fmt(it.count)}個">${PKO.ingEmoji(it.name)}<b>×${fmt(it.count)}</b></span>`).join("")}</div>
+          <div class="whistle-ings-head"><b>集まる食材（${n}回分・種類ごと）</b><span class="note">島ボ+${fieldPct}%込み · 基礎値</span></div>
+          <div class="extra-chips">${sc.ings.map(it => `<span class="extra-chip" title="${esc(it.name)} (${fmt(it.energy)})" aria-label="${esc(it.name)} ${fmt(it.count)}個">${PKO.ingEmoji(it.name)}<b>×${fmt(it.count)}</b></span>`).join("")}</div>
         </div>`
-      : `<div class="whistle-ings-box"><div class="whistle-ings-head"><b>集まる食材（種類ごと）</b><span class="note">0個（きのみのみ）</span></div></div>`;
-    return `<details class="panel whistle-card">
+      : `<div class="whistle-ings-box"><div class="whistle-ings-head"><b>集まる食材（${n}回分・種類ごと）</b><span class="note">0個（きのみのみ）</span></div></div>`;
+    const isRb = !!(r && r.rebuild);
+    const baseLabel = isRb ? "立て直しの予想" : "今週の予想";
+    const baseTotal = Number(r && r.total) || 0;
+    // 立て直しの予想が「笛の食材を足した在庫」で計算されたものなら、その回数の分は食材が予想に入っている(二重に数えない):きのみ分だけを足す
+    const incl = isRb ? Math.min(n, Math.max(0, Math.floor(Number(r && r.whistleStockCount)) || 0)) : 0;
+    const bPer = Math.round(Number(w.berryE) || 0), iPer = Math.round(Number(w.ingE) || 0);
+    const addTotal = incl > 0 ? bPer * n + iPer * (n - incl) : sc.total;
+    const sumTotal = baseTotal + addTotal;
+    const totalIngCount = (sc.ings || []).reduce((a, it) => a + (Number(it.count) || 0), 0);
+    const hs = PKO.getWhistleAdd ? PKO.getWhistleAdd() : null;
+    // 在庫を足したときの文は、その後に在庫が変わったら出さない
+    const stale = vs && vs.whistleMsgSeq != null && vs.whistleMsgSeq !== PKO.whistleStockSeq;
+    const statusText = (vs && !stale && vs.whistleMsg) || "";
+    const statusOk = !(vs && vs.whistleMsgNg);
+    return `
+      <div class="whistle-sum-box" aria-live="polite">
+        <div class="whistle-sum-row">
+          <span class="whistle-sum-lbl">${n}回分の合計目安</span>
+          <b class="whistle-sum-val">${fmt(sc.total)}</b>
+        </div>
+        <div class="whistle-est-row">
+          <span>${baseLabel} ${fmt(baseTotal)} ＋ 笛${n}回 ${fmt(addTotal)}</span>
+          <b class="whistle-est-total">＝ ${fmt(sumTotal)}<small>（目安）</small></b>
+        </div>
+        ${incl > 0 ? `<p class="note whistle-incl-note">${incl}回分の食材は、立て直しの予想に入っています（その分はきのみだけを足しています）</p>` : ""}
+      </div>
+      <div class="whistle-summary">
+        <span class="pill pill-accent">${n}回分</span>
+        <span class="pill whistle-pill-berry">きのみ <b>${fmt(sc.berryE)}</b> <small>(${fmt(sc.berryCount)}個)</small></span>
+        <span class="pill whistle-pill-ing">食材 <b>${fmt(sc.ingE)}</b></span>
+        ${w.oteboCount > 0 ? `<span class="pill pill-accent">おてぼ ×${w.oteboCount}</span>` : ""}
+      </div>
+      <ul class="whistle-list">${rows}</ul>
+      ${ingBox}
+      <div class="whistle-acts">
+        <button type="button" class="btn whistle-act-btn" data-w-act="addStock" aria-label="${n}回分の食材を立て直しの在庫に足す"${totalIngCount <= 0 ? " disabled" : ""}>${n}回分の食材を立て直しの在庫に足す</button>
+        <button type="button" class="btn primary whistle-act-btn" data-w-act="record" aria-label="笛を${n}回吹いたことを実績に記録する">吹いたことを記録</button>
+      </div>
+      <div class="whistle-feedback" role="status" aria-live="polite">
+        ${statusText ? `<span class="msg ${statusOk ? "ok" : "ng"}">${esc(statusText)}</span>` : ""}
+        ${hs && hs.canUndo ? `<button type="button" class="btn small whistle-undo-btn" data-w-act="undoStock" aria-label="立て直しの在庫に足した笛の食材（${hs.chainCount}回分）を元に戻す">${hs.chainCount}回分を元に戻す</button>` : ""}
+      </div>`;
+  }
+
+  PKO.whistleDynHtml = whistleDynHtml;   // テスト用
+  PKO.whistleCard = whistleCard;         // テスト用
+  PKO.bindWhistleCard = (host, r, vs) => bindWhistleCard(host, r, vs);   // テスト用
+
+  function whistleCard(r, vs) {
+    const w = r && r.whistle;
+    if (!w || !Array.isArray(w.members) || !w.members.length) return "";
+    const title = w.members.length === 5 ? "笛ならこの5匹" : `笛ならこの${w.members.length}匹`;
+    const n = PKO.clampWhistleCount ? PKO.clampWhistleCount(vs && vs.whistleCount) : 1;
+    const isOpen = !!(vs && vs.whistleOpen);
+    const infoId = view ? "whistleInfoRb" : "whistleInfo";
+    return `<details class="panel whistle-card" data-whistle-card${isOpen ? " open" : ""}>
       <summary class="whistle-head">
         <span class="whistle-title">${title}</span>
         <span class="whistle-head-r">
@@ -242,17 +304,206 @@
         </span>
       </summary>
       <div class="whistle-body">
-        <p class="note whistle-sub withinfo">おてつだいホイッスル（3時間分）の期待値が最大<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="whistleInfo">i</button></p>
-        <div class="infotip hidden" id="whistleInfo" role="note"><ul class="whistle-info-list"><li>チェック入り候補(${fmt(w.candCount || w.members.length)}匹)から算出</li><li>げんき最大(×0.45)</li><li>メインスキルの発動なし</li><li>いいキャンプチケット・イベントの効果なし</li><li>${w.favMult > 2 ? `EXのきのみエナジー(好物×${w.favMult})は反映。おてつだい時間などのEXの効果はなし` : "EXのおてつだい時間などの効果はなし"}</li><li>1匹ごとに3時間分の期待個数を四捨五入して計算</li></ul></div>
-        <div class="whistle-summary">
-          <span class="pill whistle-pill-berry">きのみ <b>${fmt(w.berryE)}</b> <small>(${fmt(w.berryCount)}個)</small></span>
-          <span class="pill whistle-pill-ing">食材 <b>${fmt(w.ingE)}</b></span>
-          ${w.oteboCount > 0 ? `<span class="pill pill-accent">おてぼ ×${w.oteboCount}</span>` : ""}
+        <p class="note whistle-sub withinfo">おてつだいホイッスル（3時間分）の期待値が最大<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="${infoId}">i</button></p>
+        <div class="infotip hidden" id="${infoId}" role="note"><ul class="whistle-info-list"><li>チェック入り候補(${fmt(w.candCount || w.members.length)}匹)から算出</li><li>げんき最大(×0.45)</li><li>メインスキルの発動なし</li><li>いいキャンプチケット・イベントの効果なし</li><li>${w.favMult > 2 ? `EXのきのみエナジー(好物×${w.favMult})は反映。おてつだい時間などのEXの効果はなし` : "EXのおてつだい時間などの効果はなし"}</li><li>1匹ごとに3時間分の期待個数を四捨五入して計算</li></ul></div>
+        <div class="whistle-cnt-bar" role="group" aria-label="笛を吹く回数の設定">
+          <span class="whistle-cnt-lbl">吹く回数</span>
+          <div class="whistle-cnt-ctrl">
+            <button type="button" class="btn whistle-step-btn${n <= PKO.WHISTLE_COUNT_MIN ? " is-edge" : ""}" data-w-step="-1" aria-label="笛の回数を1回減らす" aria-disabled="${n <= PKO.WHISTLE_COUNT_MIN ? "true" : "false"}">−</button>
+            <input type="number" class="whistle-cnt-input" data-w-input min="${PKO.WHISTLE_COUNT_MIN}" max="${PKO.WHISTLE_COUNT_MAX}" step="1" inputmode="numeric" value="${n}" aria-label="笛を吹く回数（1から20回）">
+            <button type="button" class="btn whistle-step-btn${n >= PKO.WHISTLE_COUNT_MAX ? " is-edge" : ""}" data-w-step="1" aria-label="笛の回数を1回増やす" aria-disabled="${n >= PKO.WHISTLE_COUNT_MAX ? "true" : "false"}">＋</button>
+          </div>
+          <span class="note whistle-cnt-unit">回（1〜20）</span>
         </div>
-        <ul class="whistle-list">${rows}</ul>
-        ${ingBox}
+        <div class="whistle-dyn" data-whistle-dyn>${whistleDynHtml(r, vs)}</div>
       </div>
     </details>`;
+  }
+
+  function openWhistleStockDialog(r, vs, cardEl) {
+    const w = r && r.whistle;
+    const dlg = $("whistleStockDlg"), body = $("whistleStockDlgBody");
+    if (!w || !dlg || !body) return;
+    const n = PKO.clampWhistleCount ? PKO.clampWhistleCount(vs.whistleCount) : 1;
+    const sc = PKO.scaleWhistle ? PKO.scaleWhistle(w, n) : w;
+    const ings = (sc.ings || []).filter(it => it && it.count > 0);
+    if (!ings.length) return;
+    const tot = ings.reduce((a, it) => a + it.count, 0);
+    const prevH = PKO.getWhistleAdd ? PKO.getWhistleAdd() : null;
+    const prevCount = prevH ? prevH.count : 0;
+    const warnHtml = prevCount > 0
+      ? `<p class="msg ng" style="margin:0 0 8px;">⚠ すでに笛の食材（計${prevCount}回分）を足しています。このまま続けると、さらに${n}回分が追加されます。</p>`
+      : "";
+    body.innerHTML = `
+      ${warnHtml}
+      <p style="margin:0 0 8px;"><b>${n}回分（計${fmt(tot)}個）</b>の食材を、立て直しタブの「今の在庫」に足します。</p>
+      <div class="whistle-dlg-ings">${ings.map(it => `<span class="extra-chip" title="${esc(it.name)}">${PKO.ingEmoji(it.name)} ${esc(it.name)} <b>+${fmt(it.count)}</b></span>`).join("")}</div>
+      <p class="note" style="margin:8px 0 12px;">※条件の備蓄パターンや「2食目以降の追加食材」は変わりません。立て直しの計算も自動では始まりません。</p>
+      <div class="btnrow">
+        <button type="button" class="btn primary whistle-act-btn" id="wsConfirmAdd" aria-label="${n}回分の食材を立て直しの在庫に足すことを確定">在庫に足す</button>
+        <button type="button" class="btn whistle-act-btn" id="wsCancelAdd" aria-label="在庫に足すのをやめる">やめる</button>
+      </div>`;
+    $("wsCancelAdd").addEventListener("click", () => dlg.close());
+    $("wsConfirmAdd").addEventListener("click", () => {
+      if (!S().rebuild || typeof S().rebuild !== "object") S().rebuild = { stock: {} };
+      const res = PKO.addWhistleIngredientsToStock(S().rebuild.stock, w.ings, n);
+      const saved = PKO.commitWhistleStock(res, n);   // 在庫と履歴(S().rebuild.whistleAdd)を一緒に保存。ほかのカードも描き直される
+      vs.whistleMsg = saved ? `${n}回分の食材（計${fmt(res.totalAdded)}個）を立て直しの在庫に足しました` : "在庫を保存できませんでした（足していません）";
+      vs.whistleMsgNg = !saved;
+      vs.whistleMsgSeq = saved ? PKO.whistleStockSeq : null;
+      dlg.close();
+      refreshWhistleDyn(cardEl, "addStock");
+    });
+    if (dlg.showModal) dlg.showModal();
+  }
+
+  // カードの中身を描き直し、押したボタン(なければ次に使うボタン)にフォーカスを戻す
+  function refreshWhistleDyn(cardEl, focusAct) {
+    const dyn = cardEl && cardEl.querySelector("[data-whistle-dyn]");
+    if (!dyn) return;
+    if (dyn._wr) dyn._wr();
+    const b = dyn.querySelector(`[data-w-act="${focusAct}"]`) || dyn.querySelector('[data-w-act="addStock"]') || dyn.querySelector("[data-w-act]");
+    if (b && b.focus) b.focus({ preventScroll: true });
+  }
+
+  function openWhistleRecordDialog(r, vs, cardEl) {
+    const w = r && r.whistle;
+    const dlg = $("whistleRecDlg"), body = $("whistleRecDlgBody");
+    if (!w || !dlg || !body) return;
+    const now = new Date();
+    const pad = v => String(v).padStart(2, "0");
+    const defDate = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+    const defTime = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    const initN = PKO.clampWhistleCount ? PKO.clampWhistleCount(vs.whistleCount) : 1;
+    const berryPer = Math.round(Number(w.berryE) || 0);
+    const fieldName = whistleFieldName(r);
+    const memText = w.members.map(m => pokeName(m)).join("・");
+    body.innerHTML = `
+      <div class="grid2" style="margin-bottom:8px;">
+        <label class="field"><span>日付</span><input type="date" id="wrDate" value="${esc(defDate)}" aria-label="笛を吹いた日付"></label>
+        <label class="field"><span>時刻</span><input type="time" id="wrTime" value="${esc(defTime)}" aria-label="笛を吹いた時刻"></label>
+      </div>
+      <label class="field" style="margin-bottom:10px;"><span>回数（1〜20）</span><input type="number" id="wrCount" min="1" max="20" step="1" inputmode="numeric" value="${initN}" aria-label="笛を吹いた回数"></label>
+      <div class="whistle-rec-preview">
+        <div class="kv"><span>きのみエナジー（予測に足す分）</span><b id="wrBerryPrev">+${fmt(berryPer * initN)}</b></div>
+        <div class="kv"><span>1回あたり（きのみ分）</span><span>${fmt(berryPer)}</span></div>
+        <div class="kv"><span>フィールド</span><span>${esc(fieldName)}</span></div>
+        <div class="kv"><span>5匹</span><span>${memText}</span></div>
+      </div>
+      <p class="note" style="margin:8px 0 12px;">※実績タブの予測累計には、きのみエナジー分だけを足します（食材は立て直しの在庫で数えるため二重にしません）。あとで再計算しても記録した数字は変わりません。</p>
+      <div class="msg" id="wrMsg" role="status" aria-live="polite"></div>
+      <div class="btnrow">
+        <button type="button" class="btn primary whistle-act-btn" id="wrSave" aria-label="笛を吹いた記録を保存する">記録する</button>
+        <button type="button" class="btn whistle-act-btn" id="wrCancel" aria-label="記録をやめる">やめる</button>
+      </div>`;
+    const cntInp = $("wrCount"), prevEl = $("wrBerryPrev"), msgEl = $("wrMsg");
+    cntInp.addEventListener("input", () => {
+      const c = PKO.clampWhistleCount ? PKO.clampWhistleCount(cntInp.value) : 1;
+      prevEl.textContent = `+${fmt(berryPer * c)}`;
+    });
+    cntInp.addEventListener("change", () => { const c = PKO.clampWhistleCount(cntInp.value); cntInp.value = String(c); prevEl.textContent = `+${fmt(berryPer * c)}`; });   // 範囲の外・小数は、確定したときに欄も直す
+    $("wrCancel").addEventListener("click", () => dlg.close());
+    $("wrSave").addEventListener("click", () => {
+      const d = $("wrDate").value, tm = $("wrTime").value;
+      const c = PKO.clampWhistleCount ? PKO.clampWhistleCount(cntInp.value) : 1;
+      if (!d || !tm) { msgEl.textContent = "日付と時刻を入れてください"; msgEl.className = "msg ng"; return; }
+      cntInp.value = String(c); prevEl.textContent = `+${fmt(berryPer * c)}`;
+      const when = new Date(`${d}T${tm}`);
+      if (Number.isFinite(when.getTime()) && when.getTime() > Date.now() + 60 * 1000 && !confirm(`${d} ${tm} は未来の日時です。このまま記録しますか？`)) return;
+      const entry = {
+        at: `${d}T${tm}`,
+        count: c,
+        berryPer,
+        berryTotal: berryPer * c,
+        field: fieldName,
+        members: w.members.map(m => ({ label: m.label, name: m.name, level: m.level }))
+      };
+      const saved = PKO.addWhistleLog(entry);
+      if (!saved.ok) { msgEl.textContent = "記録を保存できませんでした"; msgEl.className = "msg ng"; return; }
+      PKO.emit("whistleLog");
+      vs.whistleMsg = `笛${c}回（きのみ +${fmt(berryPer * c)}）を実績に記録しました`;
+      vs.whistleMsgSeq = null;
+      vs.whistleMsgNg = false;
+      dlg.close();
+      refreshWhistleDyn(cardEl, "record");
+    });
+    if (dlg.showModal) dlg.showModal();
+  }
+
+  // 回数の欄か、立て直しの在庫の欄に入力中か
+  const isWhistleNumberInput = el => !!(el && el.matches && el.matches("[data-w-input], [data-rbstock]"));
+
+  // カードの中身を描き直す。前と同じなら何もしない。知らせと「元に戻す」の欄(.whistle-feedback)だけが違うなら、そこだけを書き換える(ボタンは同じ要素のまま)
+  function paintWhistleDyn(dyn, r, vs) {
+    const next = document.createElement("div");
+    next.innerHTML = whistleDynHtml(r, vs);
+    const fbNext = next.querySelector(".whistle-feedback"), fbNow = dyn.querySelector(".whistle-feedback");
+    if (fbNext && fbNow) {
+      const rest = el => { const c = el.cloneNode(true); c.querySelector(".whistle-feedback").textContent = ""; return c.innerHTML.replace(/\s+/g, " ").trim(); };
+      if (rest(next) === rest(dyn)) { if (fbNext.innerHTML !== fbNow.innerHTML) fbNow.innerHTML = fbNext.innerHTML; return; }
+    }
+    dyn.innerHTML = next.innerHTML;
+  }
+
+  function bindWhistleCard(host, r, vs) {
+    const card = host.querySelector("[data-whistle-card]");
+    if (!card || !r || !r.whistle) return;
+    const dyn = card.querySelector("[data-whistle-dyn]");
+    if (dyn) dyn._wr = () => paintWhistleDyn(dyn, r, vs);   // 在庫の履歴が変わったとき(別のカードからの操作も)に描き直す
+    const inp = card.querySelector("[data-w-input]");
+    const btnDec = card.querySelector('[data-w-step="-1"]');
+    const btnInc = card.querySelector('[data-w-step="1"]');
+
+    const syncEdge = n => {
+      if (btnDec) { const ed = n <= PKO.WHISTLE_COUNT_MIN; btnDec.setAttribute("aria-disabled", ed ? "true" : "false"); btnDec.classList.toggle("is-edge", ed); }
+      if (btnInc) { const ed = n >= PKO.WHISTLE_COUNT_MAX; btnInc.setAttribute("aria-disabled", ed ? "true" : "false"); btnInc.classList.toggle("is-edge", ed); }
+    };
+    const applyCount = nextVal => {
+      const n = PKO.clampWhistleCount ? PKO.clampWhistleCount(nextVal) : 1;
+      vs.whistleCount = n; vs.whistleMsg = "";   // 回数を変えたら、前の操作の「足しました」の文は消す
+      if (inp && String(inp.value) !== String(n)) inp.value = String(n);
+      syncEdge(n);
+      if (dyn) paintWhistleDyn(dyn, r, vs);
+    };
+
+    card.addEventListener("toggle", () => { vs.whistleOpen = card.open; });
+    if (btnDec) btnDec.addEventListener("click", () => applyCount((vs.whistleCount || 1) - 1));
+    if (btnInc) btnInc.addEventListener("click", () => applyCount((vs.whistleCount || 1) + 1));
+    if (inp) {
+      inp.addEventListener("input", () => {
+        if (inp.value === "") return;
+        const raw = Number(inp.value);
+        if (!Number.isFinite(raw)) return;
+        const n = PKO.clampWhistleCount ? PKO.clampWhistleCount(raw) : 1;
+        vs.whistleCount = n; vs.whistleMsg = "";
+        syncEdge(n);
+        if (dyn) paintWhistleDyn(dyn, r, vs);
+      });
+      inp.addEventListener("change", () => applyCount(inp.value));
+    }
+    // 数字を打ってすぐボタンを押したとき:押している間は入力欄のフォーカスを外さない(外すと確定の処理で中身が変わり、1回目の押下が効かなくなる)
+    card.addEventListener("mousedown", ev => {
+      if (ev.target.closest("[data-w-act]") && isWhistleNumberInput(document.activeElement)) ev.preventDefault();
+    });
+    card.addEventListener("click", ev => {
+      const btn = ev.target.closest("[data-w-act]");
+      if (!btn) return;
+      const act = btn.dataset.wAct;
+      // 押し終えてから入力を確定する(打ったばかりの回数・在庫の値で動く)
+      if (isWhistleNumberInput(document.activeElement)) { document.activeElement.blur(); if (btn.focus) btn.focus({ preventScroll: true }); }
+      if (act === "addStock") {
+        openWhistleStockDialog(r, vs, card);
+      } else if (act === "undoStock") {
+        const done = PKO.undoWhistleStock();   // 今の在庫が足した直後と同じときだけ戻す(足す前の在庫に)
+        if (!done) { vs.whistleMsg = done === false ? "在庫を保存できませんでした（元に戻していません）" : "在庫が変わっているので、元に戻せません"; vs.whistleMsgNg = true; vs.whistleMsgSeq = null; refreshWhistleDyn(card, "addStock"); return; }
+        vs.whistleMsg = `足した${done.chainCount}回分（計${fmt(done.totalAdded)}個）の食材を元に戻しました`;
+        vs.whistleMsgNg = false;
+        vs.whistleMsgSeq = PKO.whistleStockSeq;
+        refreshWhistleDyn(card, "addStock");
+      } else if (act === "record") {
+        openWhistleRecordDialog(r, vs, card);
+      }
+    });
   }
 
   function nowCard(r, loc) {
@@ -477,7 +728,7 @@
     let bodyHtml = "";
     if (vs.sub === "now") {
       // 立て直し結果(view あり)では上の「予定と見比べる」カードに合計と内訳バーを統合しているため heroSummary を重複表示しない
-      bodyHtml = `${view ? "" : heroSummary}${nowCard(r, loc)}${trainSwapCard(r)}${whistleCard(r)}${warnHtml}`;
+      bodyHtml = `${view ? "" : heroSummary}${nowCard(r, loc)}${trainSwapCard(r)}${whistleCard(r, vs)}${warnHtml}`;
     } else {
       bodyHtml = `${dayBar}<div class="sched-list">${dayBlocks}</div>${ganttHtml(r)}${weeklyRecipesCard(r)}`;
     }
@@ -494,6 +745,7 @@
         openWorkDialog(r, Number(el.dataset.openWork));
       });
     });
+    bindWhistleCard(host, r, vs);
   }
 
   function isResultStale() {
@@ -570,6 +822,8 @@
     PKO.on("box", () => { updateInfo(); if ($("tab_result").classList.contains("hidden")) render(); });   // 候補を変えたら、結果の「古い結果です」の注意も合わせる
     PKO.on("cond", () => { updateInfo(); if ($("tab_result").classList.contains("hidden")) render(); });   // 時刻を変えたら表示も合わせる
     PKO.on("maskSpecies", render);
+    // 立て直しの在庫に笛の食材を足した・戻した・入れ替えたとき:どのカードの笛の欄も、履歴(S().rebuild.whistleAdd)に合わせて描き直す
+    PKO.on("whistleStock", () => document.querySelectorAll("[data-whistle-dyn]").forEach(d => { if (d._wr) d._wr(); }));
     updateInfo(); render();
     // 時間帯が変わったときだけ描き直す(開いている折りたたみを勝手に閉じないため)
     let lastBlock = PKO.locateNow(new Date(), S().cond).block;

@@ -7,11 +7,13 @@
   const PKO = window.PKO, S = () => PKO.state, $ = id => document.getElementById(id), esc = s => PKS.esc(s);
   const fmt = v => Math.round(v).toLocaleString("ja-JP");
   const view = { manual: null, sub: "now", day: null };   // 結果の「時間帯を手で選ぶ」
+  const emitWs = () => { if (PKO.emit) PKO.emit("whistleStock"); };
+  let running = false;   // 立て直しの計算中(入力の欄を描き直さない)
   let stockOpen = null;   // 今の在庫の折りたたみ状態(null=結果があれば閉じる・なければ開く)
 
-  function defaults() { return { auto: true, d: 0, k: 0, cooked: false, cc: 0, pot: 0, e0: 100, useBoxGenki: true, stock: {}, result: null, savedAt: 0 }; }
+  function defaults() { return { auto: true, d: 0, k: 0, cooked: false, cc: 0, pot: 0, e0: 100, useBoxGenki: true, stock: {}, result: null, savedAt: 0, whistleAdd: null }; }
   function R() { return S().rebuild; }
-  function save() { PKO.save("rebuild", R()); }
+  function save() { return PKO.save("rebuild", R()); }
 
   // 始まり:{ d, k, m(まだ作っていない最初のごはん), done(今週のごはんが残っていない) }
   function startOf() {
@@ -34,6 +36,7 @@
   }
 
   function renderForm() {
+    if (!$("rebuildHost")) return;
     const x = R(), st = startOf(), hasRes = !!x.result;
     const isStockOpen = stockOpen === null ? !hasRes : stockOpen;
     const ss = stockSummaryHtml();
@@ -160,16 +163,19 @@
     const x = R();
     const stock = {};
     for (const n of ING_NAMES) { const v = Math.max(0, Math.floor(Number(x.stock[n]) || 0)); if (v) stock[n] = v; }
+    const whistleIn = PKO.whistleCountInStock();   // この在庫に入っている笛の回数(合算で二重に数えない)
+    running = true;
     $("rbRun").disabled = true; $("rbCancel").classList.remove("hidden");
     $("rbBar").classList.remove("hidden"); $("rbBar").firstElementChild.style.width = "0%";
     setMsg("準備しています…");
     const t0 = Date.now();
-    const finish = () => { $("rbRun").disabled = false; $("rbCancel").classList.add("hidden"); $("rbBar").classList.add("hidden"); };
+    const finish = () => { running = false; $("rbRun").disabled = false; $("rbCancel").classList.add("hidden"); $("rbBar").classList.add("hidden"); };
     PKO.runOptimizer({ candidates: cands, cond: S().cond, recipeLv: S().recipeLv, stock: S().stock,
       rebuild: { meal: st.m, cooked: !!x.cooked, cc: Number(x.cc) || 0, pot: Number(x.pot) || 0, e0: Number.isFinite(Number(x.e0)) ? Number(x.e0) : 100, useBoxGenki: x.useBoxGenki !== false, stock, planSched } }, {
       onProgress: (p, m) => { $("rbBar").firstElementChild.style.width = Math.round(p * 100) + "%"; setMsg(`${m}(${Math.round(p * 100)}%)`); },
       onDone: result => {
         finish();
+        result.whistleStockCount = whistleIn;
         x.result = result; x.savedAt = Date.now();
         save();
         stockOpen = false;
@@ -181,9 +187,80 @@
     });
   }
 
-  // 食材の画面の読み取り(js/ui/scan.js)で、今の在庫に反映したとき
+  // 在庫の欄・合計・一覧だけを今の在庫に合わせる(描き直さないので、計算中の「中止」と進みのバーも消えない)
+  function refreshStockUi() {
+    const host = $("rebuildHost"); if (!host) return;
+    host.querySelectorAll("[data-rbstock]").forEach(i => { const v = R().stock[i.dataset.rbstock]; i.value = v == null ? "" : String(v); });
+    const ss = stockSummaryHtml();
+    const tot = $("rbStockTotal"); if (tot) tot.textContent = `合計 ${fmt(ss.tot)}個・${ss.kinds}種`;
+    const pv = $("rbStockPreview"); if (pv) pv.innerHTML = ss.chips;
+  }
+  const stockNorm = s => { const o = {}; for (const n of ING_NAMES) { const v = Math.max(0, Math.floor(Number(s && s[n]) || 0)); if (v) o[n] = v; } return o; };
+  const stockSame = (a, b) => { const x = stockNorm(a), y = stockNorm(b), k = Object.keys(x); return k.length === Object.keys(y).length && k.every(n => x[n] === y[n]); };
+  PKO.stockSame = stockSame;
+  PKO.whistleStockSeq = 0;   // 在庫が変わるたびに増やす(古い「足しました」の文を出さないため)
+  const stockChanged = () => { PKO.whistleStockSeq++; emitWs(); };
+
+  // 食材の画面の読み取り(js/ui/scan.js)・「全部0にする」・「条件の備蓄を写す」:在庫をまるごと入れ替えるので、笛の食材を足した履歴も消す
   PKO.setRebuildStock = function (stock) {
-    R().stock = Object.assign({}, stock); save(); renderForm();
+    R().stock = Object.assign({}, stock); R().whistleAdd = null; save();
+    if (running) refreshStockUi(); else renderForm();
+    stockChanged();
+  };
+
+  // 笛の食材を足した履歴(1つだけ。S().rebuild.whistleAdd に保存する)。壊れた値・古いデータ・別の週のものは null
+  // { week, count(今の在庫に入っている笛の回数), chainCount・added・totalAdded(「元に戻す」で戻る分), before(足す前の在庫), after(足した直後の在庫) }
+  const cleanCounts = o => { const r = {}; if (o && typeof o === "object") for (const n of ING_NAMES) { const v = Math.floor(Number(o[n])); if (Number.isFinite(v) && v > 0) r[n] = v; } return r; };
+  PKO.getWhistleAdd = function () {
+    const x = R(), h = x && x.whistleAdd;
+    if (!h || typeof h !== "object") return null;
+    const count = Math.floor(Number(h.count));
+    if (!Number.isFinite(count) || count < 1 || count > 1000) return null;
+    if (typeof h.week !== "string" || h.week !== PKO.weekKey(PKO.weekStartOf(new Date()))) return null;
+    const before = cleanCounts(h.before), after = cleanCounts(h.after), added = cleanCounts(h.added);
+    const chain = Math.min(count, Math.max(0, Math.floor(Number(h.chainCount)) || 0));
+    const totalAdded = Object.values(added).reduce((a, b) => a + b, 0);
+    // 足す前 + 足した分 = 足した直後 でない(保存データが壊れた)ときは、戻さない
+    const sum = Object.assign({}, before); for (const [k, v] of Object.entries(added)) sum[k] = (sum[k] || 0) + v;
+    return { week: h.week, count, chainCount: chain, added, totalAdded, before, after, canUndo: chain > 0 && !stockSame(before, after) && stockSame(sum, after) && stockSame(x.stock, after) };
+  };
+  // 手で在庫を直して足す前と同じに戻ったら、その分の履歴は消す(食材が抜けないように)
+  function dropRestoredWhistle() {
+    const h = PKO.getWhistleAdd();
+    if (!h || !h.chainCount || stockSame(h.before, h.after) || !stockSame(R().stock, h.before)) return;
+    const rest = h.count - h.chainCount, cur = stockNorm(R().stock);
+    R().whistleAdd = rest > 0 ? { week: h.week, count: rest, chainCount: 0, added: {}, totalAdded: 0, before: cur, after: cur } : null;
+  }
+  // 立て直しに使う在庫に入っている笛の回数(手で在庫を変えても、足した回数はそのまま)
+  PKO.whistleCountInStock = () => { const h = PKO.getWhistleAdd(); return h ? h.count : 0; };
+
+  // 笛の食材を足す(res は PKO.addWhistleIngredientsToStock の返り値)。足した回数 n と履歴を一緒に保存する。保存できないときは何も変えず null
+  PKO.commitWhistleStock = function (res, n) {
+    const x = R(), prev = PKO.getWhistleAdd();
+    const old = { stock: x.stock, whistleAdd: x.whistleAdd };
+    const chain = prev && prev.canUndo;   // 足した直後のままなら、前の分と一緒に元に戻せる
+    const before = chain ? prev.before : stockNorm(x.stock);
+    const added = Object.assign({}, chain ? prev.added : {});
+    for (const [k, v] of Object.entries(res.added || {})) added[k] = (added[k] || 0) + v;
+    x.stock = Object.assign({}, res.stock);
+    x.whistleAdd = { week: PKO.weekKey(PKO.weekStartOf(new Date())), count: (prev ? prev.count : 0) + n, chainCount: (chain ? prev.chainCount : 0) + n, added, totalAdded: Object.values(added).reduce((a, b) => a + b, 0), before, after: stockNorm(res.stock) };
+    if (!save()) { Object.assign(x, old); return null; }
+    refreshStockUi(); stockChanged();
+    return PKO.getWhistleAdd();
+  };
+  // 「元に戻す」:今の在庫が足した直後と同じときだけ、足す前の在庫に戻す。戻せないときは null
+  PKO.undoWhistleStock = function () {
+    const h = PKO.getWhistleAdd();
+    if (!h || !h.canUndo) return null;
+    const x = R();
+    const old = { stock: x.stock, whistleAdd: x.whistleAdd };
+    x.stock = Object.assign({}, h.before);
+    const rest = h.count - h.chainCount;
+    const cur = stockNorm(x.stock);
+    x.whistleAdd = rest > 0 ? { week: h.week, count: rest, chainCount: 0, added: {}, totalAdded: 0, before: cur, after: cur } : null;
+    if (!save()) { Object.assign(x, old); return false; }
+    refreshStockUi(); stockChanged();
+    return h;
   };
 
   PKO.initRebuild = function () {
@@ -201,7 +278,9 @@
       }
       if (t.dataset.rbstock) {
         x.stock[t.dataset.rbstock] = t.value === "" ? "" : Math.max(0, Math.floor(Number(t.value) || 0));
+        dropRestoredWhistle();
         save();
+        stockChanged();   // 笛のカードの「元に戻す」と「足しました」の文を、その場で合わせる(入力中の欄は描き直さない)
         const ss = stockSummaryHtml();
         $("rbStockTotal").textContent = `合計 ${fmt(ss.tot)}個・${ss.kinds}種`;
         const pv = $("rbStockPreview"); if (pv) pv.innerHTML = ss.chips;
@@ -224,11 +303,12 @@
       const id = ev.target.id;
       if (id === "rbRun") run();
       else if (id === "rbJumpResult") { const el = $("rebuildResultHost"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }
-      else if (id === "rbCancel") { if (PKO.cancelOptimizer()) setMsg("中止しました"); $("rbRun").disabled = false; $("rbCancel").classList.add("hidden"); $("rbBar").classList.add("hidden"); }
+      else if (id === "rbCancel") { if (PKO.cancelOptimizer()) { running = false; setMsg("中止しました"); } $("rbRun").disabled = false; $("rbCancel").classList.add("hidden"); $("rbBar").classList.add("hidden"); }
       else if (id === "rbCopyStock") { const s = {}; for (const n of ING_NAMES) { const v = Math.max(0, Math.floor(Number(S().stock[n]) || 0)); if (v) s[n] = v; } PKO.setRebuildStock(s); }
       else if (id === "rbClearStock") PKO.setRebuildStock({});
     });
     renderForm(); renderResult();
+    emitWs();   // 結果のタブの笛のカードが先に描かれていたときも、保存した履歴(元に戻す・警告)に合わせる
     // 時刻で始まりを決めるときは、時間帯が変わったら入力の欄も合わせる(結果のタブと同じ1分ごとの見回り)
     let last = startOf().m;
     setInterval(() => { if (!R().auto) return; const m = startOf().m; if (m !== last) { last = m; if (!$("rbRun") || !$("rbRun").disabled) renderForm(); } }, 60 * 1000);
