@@ -174,6 +174,8 @@
       $("editDlg").close();
     });
     if (!isNew) $("editDel").addEventListener("click", () => {
+      // おてブカウンターに登録している子(場・控え)は、BOX から削除できない
+      if (PKO.otebuLocked && PKO.otebuLocked([entry]).length) { $("editMsg").textContent = OTEBU_LOCK_MSG; $("editMsg").className = "msg ng"; $("editMsg").scrollIntoView({ block: "nearest" }); return; }
       if (!confirm(`「${PKO.formatPokeName(entry)}」を削除します。よろしいですか?`)) return;
       S().box.splice(S().box.indexOf(entry), 1);
       PKO.saveBox();
@@ -181,6 +183,8 @@
     });
     $("editDlg").showModal();
   }
+
+  const OTEBU_LOCK_MSG = "おてブチームに選ばれているので削除できません";
 
   // ---- マージ確認ダイアログ(CSV/JSON・OCR 共通) ----
   function confirmMerge(plan) {
@@ -316,8 +320,17 @@
     // 誤マージ防止:取り込みダイアログを閉じるときも毎回チェックをOFFに戻す
     const impDlg = $("importDlg");
     if (impDlg) impDlg.addEventListener("close", () => { const cb = $("importMerge"); if (cb) cb.checked = false; });
+    $("clearDlg").addEventListener("close", () => { const m = $("clearMsg"); if (m) { m.textContent = ""; m.className = "msg"; } });
     $("btnClearBox").addEventListener("click", () => {
       if (!S().box.length) { $("clearDlg").close(); return; }
+      // おてブチームに選ばれている子がいるときは、全部消す操作そのものを止める。理由の子の名前を出す
+      const locked = PKO.otebuLocked ? PKO.otebuLocked(S().box) : [];
+      if (locked.length) {
+        const names = locked.slice(0, 5).map(e => `「${PKO.formatPokeName(e)}」`).join("");
+        const m = $("clearMsg");
+        if (m) { m.textContent = `${OTEBU_LOCK_MSG}(${locked.length}匹:${names}${locked.length > 5 ? "ほか" : ""})。おてブカウンターから外してから、もう一度消してください`; m.className = "msg ng"; }
+        return;
+      }
       if (!confirm(`BOXの${S().box.length}匹を全部消します。元に戻せません。よろしいですか?`)) return;
       S().box = []; PKO.saveBox();
       $("clearDlg").close();

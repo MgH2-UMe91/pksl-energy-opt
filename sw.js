@@ -5,14 +5,14 @@
  *  ・それ以外(tests/ など)は保存しない
  * 版を上げるときは VERSION を変える(古い保存は消える。読み取りの部品は OCR_VERSION を変えたときだけ消す) */
 "use strict";
-const VERSION = "pkopt-shell-2026-12-15h";
+const VERSION = "pkopt-shell-2026-12-16a";
 const OCR_VERSION = "pkopt-ocr-2026-12-09a";
 // テストが JSON として読むので、配列の中にコメントを書かない
 const SHELL = [
   "./", "index.html", "manifest.webmanifest", "css/style.css",
-  "nito/nito-calc.js", "nito/LICENSE-pokesleep-tool.txt", "js/nito-db.js", "js/nito-prep.js", "js/nito-sim.js", "js/team-rule.js", "js/train-swap.js", "js/cc-swap.js", "js/whistle.js", "js/filler.js",
+  "nito/nito-calc.js", "nito/LICENSE-pokesleep-tool.txt", "js/nito-db.js", "js/nito-prep.js", "js/nito-sim.js", "js/team-rule.js", "js/train-swap.js", "js/cc-swap.js", "js/whistle.js", "js/otebu.js", "js/filler.js",
   "js/defs.js", "js/settings.js", "js/store.js", "js/candidates.js", "js/convert.js", "js/runner.js", "js/actual.js", "js/worker.js", "js/app.js",
-  "js/ui/box.js", "js/ui/box-v2.js", "js/ui/menu.js", "js/ui/ocr.js", "js/ui/conditions.js", "js/ui/recipes.js", "js/ui/result.js", "js/ui/rebuild.js", "js/ui/scan.js",
+  "js/ui/box.js", "js/ui/box-v2.js", "js/ui/menu.js", "js/ui/ocr.js", "js/ui/conditions.js", "js/ui/recipes.js", "js/ui/result.js", "js/ui/rebuild.js", "js/ui/scan.js", "js/ui/otebu.js",
   "engine/calc.js", "engine/optimizer-core.js", "engine/pokemon_data.json", "engine/energy_data.json",
   "icons/icon.svg", "icons/icon-32.png", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-maskable-512.png", "icons/apple-touch-icon.png", "icons/cc-pot.png", "icons/pot-fire.png"
 ];

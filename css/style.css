@@ -2289,3 +2289,309 @@ details.whistle-card[open] > summary.whistle-head {
   gap: 6px;
 }
 .merge-acts .btn { width: 100%; text-align: center; }
+
+/* おてブカウンター(フェーズ2-A) & 2食目以降のおてブ回収食材 */
+.otebu-open-btn {
+  flex: none;
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--line));
+  color: var(--accent);
+  font-weight: 700;
+}
+.carry-ings-box {
+  margin-top: 8px;
+  padding: 9px 10px;
+  border-radius: 11px;
+  background: var(--panel2);
+  border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
+}
+.carry-ings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+}
+.carry-ings-lbl { min-width: 0; }
+.carry-ings-lbl b { color: var(--accent); font-variant-numeric: tabular-nums; }
+.carry-ings-acts { display: inline-flex; gap: 6px; flex: none; }
+.carry-ings-chips { margin-top: 8px; }
+
+dialog.otebu-dlg {
+  width: min(560px, calc(100vw - 20px));
+  max-height: min(90dvh, 840px);
+  padding: 0 14px 14px;
+}
+.otebu-summary {
+  padding: 11px 12px;
+  border-radius: 12px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  margin-bottom: 12px;
+}
+.otebu-ctx {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--dim);
+  margin-bottom: 6px;
+}
+.otebu-kpis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.otebu-kpi {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.otebu-kpi-lbl { font-size: 11px; font-weight: 700; color: var(--dim); }
+.otebu-kpi-num {
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.otebu-kpi-num small { font-size: 12px; font-weight: 700; margin-left: 2px; color: var(--dim); }
+.otebu-kpi .note { margin: 0; font-size: 11px; }
+.otebu-ing-chips { margin: 6px 0 0; }
+.otebu-link-acts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+.otebu-link-acts .btn { width: 100%; text-align: center; }
+.otebu-link-acts .btn.is-on {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.otebu-merge-sub {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.otebu-triggers {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+  margin-bottom: 10px;
+}
+.otebu-sec { margin-top: 12px; }
+.otebu-sec-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+}
+.otebu-sec-head h3 {
+  margin: 0;
+  font-size: 13.5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.otebu-hist-acts { display: inline-flex; gap: 6px; flex: none; }
+.otebu-fire-list { display: flex; flex-direction: column; gap: 6px; }
+.otebu-fire-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 9px 12px;
+  font-size: 13px;
+  text-align: left;
+}
+.otebu-fire-btn b { font-size: 13.5px; white-space: nowrap; }
+.otebu-sup-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.otebu-sup-sel { flex: 1; min-width: 0; font-size: 12.5px; padding: 6px 8px; }
+.otebu-sup-btn { flex: none; white-space: nowrap; }
+
+.otebu-opt-box {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+}
+
+.otebu-list { display: flex; flex-direction: column; gap: 8px; }
+.otebu-mem {
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--panel2);
+  border: 1px solid var(--line);
+}
+.otebu-mem.is-bench { opacity: .82; border-style: dashed; }
+.otebu-mem.is-full { border-color: color-mix(in srgb, var(--ok) 55%, var(--line)); }
+.otebu-mem-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.otebu-mem-info {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.otebu-mem-name { font-size: 13.5px; overflow-wrap: anywhere; }
+.otebu-mem-btns { display: inline-flex; gap: 4px; flex: none; }
+.otebu-del-btn { padding: 5px 8px; }
+.otebu-tag {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.otebu-tag.is-boost { background: var(--accent-soft); color: var(--accent); }
+.otebu-tag.is-sup { background: color-mix(in srgb, var(--skill) 18%, transparent); color: var(--skill); }
+.otebu-tag.is-fav { background: var(--in); color: var(--in-ink); }
+
+.otebu-ctrl-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+}
+.otebu-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.otebu-step {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  font-weight: 800;
+}
+.otebu-helps-inp {
+  width: 68px !important;
+  padding: 5px 6px !important;
+  text-align: right;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.otebu-unit { font-size: 12px; color: var(--dim); font-weight: 600; }
+.otebu-mem-e {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.otebu-mem-e .note { margin: 0; }
+.otebu-mem-e b { font-size: 15px; font-weight: 800; color: var(--ok); }
+
+.otebu-prog-wrap { margin-top: 8px; }
+.otebu-prog-track {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+.otebu-prog-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent), var(--accent2));
+  transition: width .15s;
+}
+.otebu-prog-fill.is-full { background: var(--ok); }
+.otebu-prog-meta {
+  min-height: 2.9em;   /* 進み具合の文と「通常枠」の表示が折り返しても、高さが変わらないように2行分 */
+  align-content: flex-start;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--dim);
+  font-variant-numeric: tabular-nums;
+}
+.otebu-full-lbl { color: var(--ok); }
+.otebu-norm-pill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+.otebu-mem-ings {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 4px;
+  margin-top: 6px;
+  height: 46px;   /* 0回でも同じ高さ。種類が多いときは横スクロール(棒がチップに重ならない分の余白つき) */
+  overflow-x: auto;
+  overflow-y: hidden;
+  align-items: flex-start;
+  scrollbar-width: thin;
+}
+.otebu-mem-ings > * { flex: none; }
+
+.otebu-add-box h3 { margin: 0 0 6px; font-size: 13.5px; }
+.otebu-add-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.otebu-add-row select { flex: 1; min-width: 0; font-size: 13px; }
+.otebu-add-row button { flex: none; white-space: nowrap; }
+
+/* おてブカウンター:指で押しやすい高さ(40px以上)・結果メッセージの場所を空けておく(出し入れで下の画面が動かない) */
+#otebuDlgBody .btn, .otebu-choice-dlg .btn { min-height: 40px; }
+#otebuDlgBody .otebu-step { width: 40px; height: 40px; min-height: 40px; }
+#otebuDlgBody .otebu-del-btn { min-width: 40px; }
+#otebuDlgBody .otebu-helps-inp { min-height: 40px; }
+#otebuDlgBody select { min-height: 40px; }
+/* 結果のメッセージ:高さを3行分に固定して、出し入れ・長さで下のボタンが動かないようにする(.msg:empty の非表示も打ち消す) */
+.msg.otebu-msgbox, .msg.otebu-msgbox:empty { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; line-height: 1.45; height: 4.35em; min-height: 4.35em; margin: 8px 0 0; }
+/* 押せないボタンは、見た目でも分かるように(ライト・ダークとも) */
+#otebuDlgBody .btn:disabled, .otebu-choice-dlg .btn:disabled { opacity: .5; border-style: dashed; filter: grayscale(.7); cursor: not-allowed; box-shadow: none; }
+.otebu-choice-text { margin: 0 0 12px; padding-top: 4px; white-space: pre-line; line-height: 1.6; }
+dialog.otebu-choice-dlg.card-dlg { padding: 18px 16px 16px; }
+.otebu-choice-btns { display: flex; flex-direction: column; gap: 8px; }
+.otebu-choice-btns .btn { width: 100%; text-align: center; white-space: normal; }
+.otebu-choice-dlg { max-width: min(92vw, 420px); }
+.otebu-ing-slot { height: 48px; margin-top: 6px; overflow-x: auto; overflow-y: hidden; display: flex; align-items: flex-start; scrollbar-width: thin; }
+.otebu-ing-slot .otebu-ing-chips { margin: 0; flex-wrap: nowrap; }
+.otebu-ing-slot .extra-chip { flex: none; }
+.otebu-ing-empty { margin: 0; white-space: nowrap; }

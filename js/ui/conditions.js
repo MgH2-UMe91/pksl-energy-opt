@@ -11,6 +11,7 @@
   let activeSub = "basic";   // 条件タブ内のサブタブ(basic / stock / time / recipe)
   let presetMode = null;     // 備蓄パターンの操作欄(null | "rename" | "copy")
   let presetMsg = "";        // 備蓄パターン操作後のメッセージ
+  let carryIngsOpen = false; // 2食目以降のおてブ回収食材の内訳表示フラグ
 
   function applySubTab() {
     document.querySelectorAll("#condSubTabs .csub-btn").forEach(b => {
@@ -138,12 +139,16 @@
     </div>
 
     <div class="panel" data-csec="stock">
-      <h2>持ち越し</h2>
+      <div class="rlvhead">
+        <h2>持ち越し</h2>
+        <button type="button" class="btn small otebu-open-btn" id="btnOpenOtebu">⚡ おてブカウンター</button>
+      </div>
       <div class="grid2">
         ${numField("carryBoost", "持ち越しエナジー", 'min="0" step="1"')}
         ${numField("carryPot", "持ち越し:なべ拡張(個)", 'min="0" step="1"')}
         ${numField("carryCC", "持ち越し:大成功率アップ(%)", 'min="0" max="100" step="1"')}
       </div>
+      ${carryIngsBannerHtml(c)}
     </div>
 
     <div class="panel" data-csec="stock">
@@ -305,6 +310,23 @@
     const K = PKO.EV_KINDS[kind];
     const ingDef = kind === "ingBoost" ? "ひとくちナッツ" : "とくせんリンゴ";
     return { kind, target: K.tdef || "all", value: K.def, ing: K.ing ? (ING_NAMES.includes(ingDef) ? ingDef : ING_NAMES[0]) : "" };
+  }
+
+  function carryIngsBannerHtml(c) {
+    const ci = c && c.carryIngs ? c.carryIngs : {};
+    const total = PKO.carryIngsTotal ? PKO.carryIngsTotal(ci) : 0;
+    if (!(total > 0)) return "";
+    const list = Object.entries(ci).filter(([, v]) => Number(v) > 0).sort((a, b) => b[1] - a[1]);
+    return `<div class="carry-ings-box">
+      <div class="carry-ings-head">
+        <span class="carry-ings-lbl">🥘 2食目以降のおてブ回収食材：<b>合計 ${total}個</b></span>
+        <span class="carry-ings-acts">
+          <button type="button" class="btn small" id="btnCarryIngsToggle" aria-expanded="${carryIngsOpen ? "true" : "false"}">${carryIngsOpen ? "閉じる" : "確認"}</button>
+          <button type="button" class="btn small danger" id="btnCarryIngsClear">解除</button>
+        </span>
+      </div>
+      ${carryIngsOpen ? `<div class="extra-chips carry-ings-chips">${list.map(([n, v]) => `<span class="extra-chip" title="${esc(n)}">${PKO.ingEmoji(n)} ${esc(n)} <b>×${v}</b></span>`).join("")}</div><p class="note" style="margin:6px 0 0;">月曜朝(1食目)はバッグ在庫のみで作り、月曜昼(2食目)以降からこの食材が使われます（立て直しには適用されません）。</p>` : ""}
+    </div>`;
   }
 
   function stockPresetsHtml() {
@@ -476,6 +498,22 @@
   }
   function onClick(ev) {
     const c = S().cond;
+    if (ev.target.closest("#btnOpenOtebu")) {
+      if (PKO.openOtebuDialog) PKO.openOtebuDialog();
+      return;
+    }
+    if (ev.target.id === "btnCarryIngsToggle") {
+      carryIngsOpen = !carryIngsOpen;
+      render();
+      return;
+    }
+    if (ev.target.id === "btnCarryIngsClear") {
+      c.carryIngs = {};
+      carryIngsOpen = false;
+      PKO.saveCond();
+      render();
+      return;
+    }
     const spBtn = ev.target.closest("[data-stock-preset]");
     if (spBtn) {
       const idx = Number(spBtn.dataset.stockPreset);
@@ -515,6 +553,7 @@
       const dstCnt = dst ? PKO.stockTotalCount(dst.stock) : 0;
       if (dstCnt > 0 && !confirm(`「${dst.name}」(合計${dstCnt}個)を上書きコピーします。よろしいですか?`)) return;
       PKO.copyStockPreset(from, to);
+      if (PKO.otebuPatternCopied) PKO.otebuPatternCopied(from, to);   // おてブの分を合算保存した記録も写す
       presetMode = null;
       presetMsg = `「${dst.name}」へコピーしました`;
       render();

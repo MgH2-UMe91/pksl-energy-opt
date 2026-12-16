@@ -29,9 +29,11 @@
 <script src="../js/convert.js"></script>
 <script src="../js/nito-db.js"></script>
 <script src="../js/nito-prep.js"></script>
+<script src="../js/nito-sim.js"></script>
 <script src="../js/team-rule.js"></script>
 <script src="../js/cc-swap.js"></script>
 <script src="../js/whistle.js"></script>
+<script src="../js/otebu.js"></script>
 <script src="../js/filler.js"></script>
 <script src="../js/runner.js"></script>
 <script src="../js/ui/recipes.js"></script>
@@ -1405,6 +1407,242 @@ async function testPhase1Features(box) {
     /<input[^>]*id="ocrMerge"[^>]*>/.test(html) && !/<input[^>]*id="ocrMerge"[^>]*checked/.test(html));
 }
 
+// 18. フェーズ2-A おてブカウンター(おてブ/おてサポ/おてカバ・途中入替・999上限・2食目以降食材・備蓄合算・バックアップ互換)
+async function testOtebuCounter(box, patterns) {
+  section("18. フェーズ2-A おてブカウンター(回数計算 / 途中入替 / 999上限 / 2食目以降食材 / 備蓄合算 / 互換)");
+  const mk = (id, p, lv, sl, extra) => PKO.sanitizeEntry(Object.assign({
+    id, p, label: p + "_" + id, lv, sl, pat: "aab", nu: "other", nd: "other", subs: ["その他", "その他", "その他", "その他", "その他"]
+  }, extra || {}));
+
+  const raikou = mk("rk01", "ライコウ", 60, 6);
+  const raichu1 = mk("rc01", "ライチュウ", 60, 3, { subs: ["きのみの数S", "おてスピM", "その他", "その他", "その他"] });
+  const raichu2 = mk("rc02", "ライチュウ", 55, 2);   // 同種族2匹目は種類数に重複カウントされない
+  const dedenne = mk("dd01", "デデンネ", 55, 5);
+  const arcanine = mk("ar01", "ウインディ", 50, 5);
+  const hisuiArc = mk("ha01", "ウインディ (ヒスイ)", 50, 5);
+  const gardevoir = mk("gd01", "サーナイト", 60, 6);
+  const testBox = [raikou, raichu1, raichu2, dedenne, arcanine, hisuiArc, gardevoir];
+  const cond = Object.assign(PKO.defaultCond(), { mode: "f_gold", field: 50 });
+
+  // ① おてブの種類数自動判定(同種族重複は1種)・おてサポ・おてカバの回数計算
+  const st = PKO.defaultOtebu();
+  PKO.otebuAddMember(st, "rk01");
+  let c1 = PKO.otebuCalc(st, testBox, cond, {});
+  check("おてブ(1種):ライコウLv6のboostRow[0]と一致",
+    c1.boosts.length === 1 && c1.boosts[0].speciesCount === 1 && c1.boosts[0].helps === NITO.getSkillValue("Helper Boost", 6, 1));
+
+  PKO.otebuAddMember(st, "rc01");
+  PKO.otebuAddMember(st, "rc02");   // ライチュウ2匹目(でんき種は2種のまま)
+  PKO.otebuAddMember(st, "dd01");   // デデンネ(でんき3種)
+  PKO.otebuAddMember(st, "ar01");   // ウインディ(ほのお・おてサポLv5)
+  PKO.otebuAddMember(st, "gd01");   // 6体目は自動で控えへ
+  let c2 = PKO.otebuCalc(st, testBox, cond, {});
+  check("おてブ(3種・同種族重複除外)・おてサポLv5・6体目は自動で控え",
+    c2.active.length === 5 && c2.bench.length === 1 && c2.bench[0].id === "gd01" &&
+    c2.boosts.length === 1 && c2.boosts[0].speciesCount === 3 &&
+    c2.boosts[0].helps === NITO.getSkillValue("Helper Boost", 6, 3) &&
+    c2.supports.length === 1 && c2.supports[0].helps === NITO.getSkillValue("Extra Helpful S", 5));
+
+  // おてつだいカバーS(ヒスイウインディ Lv5)もサポート発動者として検出される
+  PKO.otebuAddMember(st, "ha01");
+  PKO.otebuSetActive(st, "ar01", false);
+  PKO.otebuSetActive(st, "ha01", true);
+  let c3 = PKO.otebuCalc(st, testBox, cond, {});
+  check("おてつだいカバーS(ヒスイウインディ Lv5):valと一致",
+    c3.supports.length === 1 && c3.supports[0].id === "ha01" && c3.supports[0].helps === NITO.getSkillValue("Skillful Help S", 5));
+
+  // ② おてブ一括加算・途中入替(場↔控え)でのカウント保持・5体上限・Undo・リセット
+  const boostH = c3.boosts[0].helps;
+  PKO.otebuApplyDeltas(st, c3.active.map(a => ({ id: a.id, delta: boostH })), "おてブ");
+  const rc1HelpsBefore = st.members.find(m => m.id === "rc01").helps;
+  const fullRefuse = PKO.otebuSetActive(st, "gd01", true);
+  PKO.otebuSetActive(st, "rc01", false);   // 一時退避(控えへ)
+  PKO.otebuSetActive(st, "gd01", true);    // ヒーラーを場へ
+  const cSwapped = PKO.otebuCalc(st, testBox, cond, {});
+  const rc1Bench = cSwapped.bench.find(x => x.id === "rc01");
+  PKO.otebuSetActive(st, "gd01", false);
+  PKO.otebuSetActive(st, "rc01", true);    // 場へ復帰
+  const cBack = PKO.otebuCalc(st, testBox, cond, {});
+  check("途中入替:場5体上限拒否・控えへ退避しても回数保持(合計からは除外)・復帰で再合算",
+    !fullRefuse.ok && fullRefuse.reason === "full" &&
+    rc1Bench && rc1Bench.helps === rc1HelpsBefore && rc1Bench.helps === boostH &&
+    cSwapped.totalBerryEnergy < cBack.totalBerryEnergy && cBack.active.find(x => x.id === "rc01").helps === boostH);
+
+  // Undo & リセット
+  PKO.otebuApplyDeltas(st, [{ id: "rc01", delta: 5 }], "おてカバ");
+  const afterSup = st.members.find(m => m.id === "rc01").helps;
+  const u1 = PKO.otebuUndo(st);
+  const afterUndo = st.members.find(m => m.id === "rc01").helps;
+  PKO.otebuReset(st);
+  check("Undoで直前加算を厳密に取り消し、リセットでメンバー維持のまま全員0回",
+    afterSup === boostH + 5 && u1.ok && afterUndo === boostH &&
+    st.members.length === 7 && st.members.every(m => m.helps === 0) && st.history.length === 0);
+
+  // ③ 999個上限の進捗・切り捨て & 通常所持枠ON/OFF
+  PKO.otebuSetHelps(st, "rc01", 10);
+  const cSmall = PKO.otebuCalc(st, testBox, cond, {});
+  const rSmall = cSmall.active.find(x => x.id === "rc01");
+  PKO.otebuSetHelps(st, "rc01", 600);   // 600回×~3個 = 1800個 > 999上限
+  const cOver1 = PKO.otebuCalc(st, testBox, cond, {});
+  const rOver1 = cOver1.active.find(x => x.id === "rc01");
+  PKO.otebuSetHelps(st, "rc01", 900);   // さらに増やしても999上限で頭打ち
+  const cOver2 = PKO.otebuCalc(st, testBox, cond, {});
+  const rOver2 = cOver2.active.find(x => x.id === "rc01");
+  st.includeNormalInv = true;
+  const cNorm = PKO.otebuCalc(st, testBox, cond, {});
+  const rNorm = cNorm.active.find(x => x.id === "rc01");
+  const rZero = cNorm.active.find(x => x.id === "rk01");
+  check("999個上限:途中進捗/残り回数計算・999超過で頭打ち・通常所持枠ONは貯蓄ありのみ上乗せ",
+    !rSmall.isFull && rSmall.remHelps > 0 && rSmall.remBoosts > 0 &&
+    rOver1.isFull && rOver1.cappedItems === 999 && rOver1.remHelps === 0 &&
+    rOver1.berryEnergy === rOver2.berryEnergy &&
+    rNorm.normalItems === rNorm.maxInv && rNorm.berryEnergy > rOver2.berryEnergy && rZero.normalItems === 0 && rZero.berryEnergy === 0);
+
+  // ④ 2食目(月曜昼)以降食材の nito-sim.js 反映:1食目(m=0)には使われず2食目(m=1)以降に足される & 立て直しでは適用されない
+  const COFFEE = ING_BY_LANG["めざましコーヒー"];
+  const simBox = [raichu1, raikou, dedenne, arcanine, gardevoir];
+  const baseCond = Object.assign(PKO.defaultCond(), { stockInput: "manual" });
+  const set0 = PKO.buildSettings(baseCond, { mode: "uniform", uniform: 30, levels: {} }, {}, { TYPE_NAMES, ING_NAMES });
+  const set1 = PKO.buildSettings(Object.assign({}, baseCond, { carryIngs: { "めざましコーヒー": 50 } }), { mode: "uniform", uniform: 30, levels: {} }, {}, { TYPE_NAMES, ING_NAMES });
+  const C0 = simBox.map(s => prepCandidate(s, set0));
+  const schedFixed = Array.from({ length: 21 }, () => [0, 1, 2, 3, 4]);
+  const prevSteps = STEP_LIST;
+  STEP_LIST = PKO.weekStepsOf(set0.plan);
+  let sim0, sim1, simRb, tl0, tl1;
+  try {
+    sim0 = PKO.nitoSimulate(schedFixed, C0, set0, true);
+    sim1 = PKO.nitoSimulate(schedFixed, C0, set1, true);
+    const setRb = Object.assign({}, set1, { rebuild: PKO.rebuildStartOf(STEP_LIST, 3, false) });
+    simRb = PKO.nitoSimulate(schedFixed, C0, setRb, true);
+    const gs = { mu: new Float64Array(21).fill(1), p: new Float64Array(21).fill(0.1) };
+    const caps = new Float64Array(21).fill(60);
+    tl0 = buildTimeline(sim0, gs, caps, set0, RECIPES);
+    tl1 = buildTimeline(sim1, gs, caps, set1, RECIPES);
+  } finally { STEP_LIST = prevSteps; }
+  check("2食目以降食材(nito-sim):1食目(m=0)には一切足されず、2食目(m=1)以降に+50反映・立て直し時は未適用",
+    set0.carryIngsVec === null && set1.carryIngsVec[COFFEE] === 50 &&
+    Math.abs(sim1.supBy[0 * KN + COFFEE] - sim0.supBy[0 * KN + COFFEE]) < 1e-9 &&
+    Math.abs(sim1.supBy[1 * KN + COFFEE] - (sim0.supBy[1 * KN + COFFEE] + 50)) < 1e-9 &&
+    Math.abs(sim1.supply[COFFEE] - (sim0.supply[COFFEE] + 50)) < 1e-9 &&
+    Math.abs(tl1.cumSup[0 * KN + COFFEE] - tl0.cumSup[0 * KN + COFFEE]) < 1e-9 &&
+    Math.abs(tl1.cumSup[1 * KN + COFFEE] - (tl0.cumSup[1 * KN + COFFEE] + 50)) < 1e-9 &&
+    Math.abs(simRb.supBy[1 * KN + COFFEE] - sim0.supBy[1 * KN + COFFEE]) < 1e-9);
+
+  // ⑤ 備蓄パターン合算保存(元の備蓄は変更しない)
+  const origStock = { "とくせんリンゴ": 20, "ワカクサコーン": 10 };
+  const addIngs = { "ワカクサコーン": 15, "めざましコーヒー": 25 };
+  const mergedStock = PKO.mergeStockWithOtebu(origStock, addIngs);
+  check("備蓄パターン合算保存:元の備蓄を壊さずに合算した新オブジェクトを返す",
+    origStock["ワカクサコーン"] === 10 && !("めざましコーヒー" in origStock) &&
+    mergedStock["とくせんリンゴ"] === 20 && mergedStock["ワカクサコーン"] === 25 && mergedStock["めざましコーヒー"] === 25);
+
+  // ⑥ 設定バックアップ互換 & isResultStale
+  const condWithCi = Object.assign(PKO.defaultCond(), { carryBoost: 123456, carryIngs: { "めざましコーヒー": 30, "とくせんリンゴ": 12 } });
+  const bakCi = PKO.parseSettingsBackup(PKO.settingsBackupJson({ cond: condWithCi, recipeLv: { mode: "uniform", uniform: 30, levels: {} }, stock: {} }, "light"));
+  const bakLegacy = PKO.parseSettingsBackup(JSON.stringify({ app: PKO.SETTINGS_APP, kind: "settings", version: 1, cond: { mode: "normal", field: 20 }, recipeLv: { mode: "uniform", uniform: 30, levels: {} }, stock: {}, theme: "system" }));
+  check("設定バックアップ互換:carryIngsを保存・復元でき、旧バックアップは空オブジェクトに正規化",
+    bakCi.ok && bakCi.data.cond.carryBoost === 123456 && deepEq(bakCi.data.cond.carryIngs, { "とくせんリンゴ": 12, "めざましコーヒー": 30 }) &&
+    bakLegacy.ok && deepEq(bakLegacy.data.cond.carryIngs, {}));
+
+  // ⑦ T-034 の直し:登録中の子は BOX から消せない(判定)・BOX にいない子は場の枠に数えない・EX の食材ボーナスはためた分に付けない
+  const stLock = PKO.defaultOtebu();
+  PKO.otebuAddMember(stLock, "rk01", testBox);
+  PKO.otebuAddMember(stLock, "dd01", testBox);
+  PKO.otebuSetActive(stLock, "dd01", false, testBox);   // 控えに移しても登録は残る
+  const lockedNames = PKO.otebuLockedEntries(stLock, testBox).map(e => e.id).sort().join(",");
+  PKO.otebuRemoveMember(stLock, "dd01");
+  const lockedAfter = PKO.otebuLockedEntries(stLock, testBox).map(e => e.id).sort().join(",");
+  PKO.otebuRemoveMember(stLock, "rk01");
+  check("おてブ登録中の子の削除止め:場と控えの両方が対象(未登録の子は対象外)、外すと対象から消える",
+    lockedNames === "dd01,rk01" && lockedAfter === "rk01" && PKO.otebuLockedEntries(stLock, testBox).length === 0 &&
+    PKO.otebuLockedEntries(null, testBox).length === 0 && PKO.otebuLockedEntries(stLock, null).length === 0,
+    lockedNames + "|" + lockedAfter);
+
+  const ghost = ["g1", "g2", "g3", "g4", "g5"].map(id => ({ id, active: true, helps: 3 }));
+  const stGhost = PKO.normalizeOtebu({ v: 1, members: ghost.concat([{ id: "rc01", active: true, helps: 0 }, { id: "rk01", active: true, helps: 0 }]) }, testBox);
+  const stGhost2 = PKO.normalizeOtebu({ v: 1, members: ghost }, testBox);
+  const gAdd2 = PKO.otebuAddMember(stGhost2, "ar01", testBox);
+  const gRefuse = PKO.otebuSetActive(stGhost2, "ar01", false, testBox).ok && PKO.otebuSetActive(stGhost2, "ar01", true, testBox).ok;
+  check("BOXにいない子の記録は場の5枠に数えない:読み込み・追加・場へ戻す、どれも見えている子だけを数える(記録の回数は残る)",
+    stGhost.members.find(m => m.id === "rc01").active && stGhost.members.find(m => m.id === "rk01").active &&
+    gAdd2.ok && gAdd2.active === true && gRefuse && stGhost2.members.find(m => m.id === "g1").helps === 3);
+  const stFull = PKO.defaultOtebu();
+  ["rk01", "rc01", "rc02", "dd01", "ar01"].forEach(id => PKO.otebuAddMember(stFull, id, testBox));
+  check("場が見えている子で5体なら、6体目は控えに入る(今までどおり)", PKO.otebuAddMember(stFull, "gd01", testBox).active === false);
+
+  // EX(シアン・メインでんき・食材ボーナス)でためた分:食材はボーナスなしの数(EXきのみの場合と同じ)。通常所持枠の分はボーナス込みのまま
+  const exCond = buff => Object.assign(PKO.defaultCond(), { mode: "cyan", main: "でんき", sub1: "ほのお", sub2: "みず", exBuff: buff, field: 50 });
+  const stEx = PKO.defaultOtebu();
+  PKO.otebuAddMember(stEx, "rc01", testBox);
+  PKO.otebuSetHelps(stEx, "rc01", 100, "");
+  const exIngStored = PKO.otebuCalc(stEx, testBox, exCond("ing"), {});
+  const exBerryStored = PKO.otebuCalc(stEx, testBox, exCond("berry"), {});
+  stEx.includeNormalInv = true;
+  const exIngNormal = PKO.otebuCalc(stEx, testBox, exCond("ing"), {});
+  const exBerryNormal = PKO.otebuCalc(stEx, testBox, exCond("berry"), {});
+  check("EXの食材ボーナス:ためた分の食材はボーナスなしの数・通常所持枠の分はボーナス込みで増える",
+    exIngStored.totalIngRaw > 0 && Math.abs(exIngStored.totalIngRaw - exBerryStored.totalIngRaw) < 1e-9 &&
+    Math.abs(exIngStored.totalOverstackItems - exBerryStored.totalOverstackItems) < 1e-9 &&
+    exIngNormal.totalIngRaw > exBerryNormal.totalIngRaw + 1e-6,
+    JSON.stringify({ s: [exIngStored.totalIngRaw, exBerryStored.totalIngRaw], n: [exIngNormal.totalIngRaw, exBerryNormal.totalIngRaw] }));
+
+  // ⑧ T-034 低2・低4:履歴の説明は id から作る(隠す設定 ON でニックネームを出さない)・古い履歴も名前を出さない・合算保存の記録
+  const nameOf = id => { const e = testBox.find(x => x.id === id); return e ? e.p : ""; };
+  const stH = PKO.defaultOtebu();
+  PKO.otebuAddMember(stH, "rc01", testBox);
+  PKO.otebuAddMember(stH, "dd01", testBox);
+  PKO.otebuApplyDeltas(stH, [{ id: "rc01", delta: 3 }], "+3回", { t: "step", a: "rc01", n: 3 });
+  PKO.otebuApplyDeltas(stH, [{ id: "dd01", delta: 2 }], "おてサポ(+2回)", { t: "sup", a: "rc01", b: "dd01", n: 2 });
+  const stH2 = PKO.normalizeOtebu(JSON.parse(JSON.stringify(stH)), testBox);   // 保存→読み込みで説明が残る
+  const lastH = stH2.history[stH2.history.length - 1];
+  const oldH = { label: "ライチュウ_rc01 おてブ(+3回)", deltas: [{ id: "rc01", delta: 3 }] };   // 古い履歴:名前が文字で入っている
+  const stOld = PKO.normalizeOtebu({ v: 1, members: [{ id: "rc01", active: true, helps: 3 }], history: [oldH] }, testBox);
+  const undoOld = PKO.otebuUndo(stOld);
+  const undoNew = PKO.otebuUndo(stH2);
+  check("履歴の説明:新しい履歴は id から名前を作る(文字の名前は残さない)・古い履歴は隠す設定ONで名前を出さない(OFFは今までどおり)・取り消しの動きは同じ",
+    lastH.desc && lastH.desc.t === "sup" && !/ライチュウ|デデンネ|_/.test(lastH.label) &&
+    PKO.otebuHistText(lastH, nameOf, true) === "ライチュウ → デデンネ (+2回)" &&
+    PKO.otebuHistText(stOld.history[0] || oldH, nameOf, true) === "直前の操作" &&
+    PKO.otebuHistText(oldH, nameOf, false) === oldH.label &&
+    undoOld.ok === true && stOld.members[0].helps === 0 && undoNew.ok && stH2.members.find(m => m.id === "dd01").helps === 0 && undoNew.desc.t === "sup");
+  const stMg = PKO.normalizeOtebu({ v: 1, members: [], merged: [{ slot: 2, ings: { "めざましコーヒー": 25, "ひみつ": -1 } }, { slot: 2, ings: { "とくせんリンゴ": 5 } }, { slot: 9, ings: { "とくせんリンゴ": 5 } }, { slot: 1, ings: {} }] }, testBox);
+  check("合算保存の記録:パターン番号ごとに1件・正の食材だけ・範囲外と空は捨てる・古い記録(なし)は空の配列",
+    stMg.merged.length === 1 && stMg.merged[0].slot === 2 && deepEq(stMg.merged[0].ings, { "めざましコーヒー": 25 }) &&
+    deepEq(PKO.normalizeOtebu({ v: 1, members: [] }, testBox).merged, []));
+
+  // ⑨ T-034 再監査の低2:otebuCalc の中でも、BOX にいない子を場の5体に数えない(いない子が5件あっても、見えている子は場に残る)
+  const stGhostCalc = { v: 1, includeNormalInv: false, history: [], members: ["g1", "g2", "g3", "g4", "g5"].map(id => ({ id, active: true, helps: 3 })).concat([{ id: "rc01", active: true, helps: 4 }, { id: "rk01", active: true, helps: 2 }]) };
+  const cGhost = PKO.otebuCalc(stGhostCalc, testBox, cond, {});
+  check("otebuCalc:BOXにいない子が5件あっても、見えている子は場に残る(計算でも枠に数えない)",
+    cGhost.active.length === 2 && cGhost.bench.length === 0 && cGhost.active.some(r => r.id === "rc01") && cGhost.active.some(r => r.id === "rk01"));
+
+  const prevState = PKO.state;
+  try {
+    const oldSnap = Object.assign({}, PKO.defaultCond());
+    delete oldSnap.carryIngs;
+    PKO.state = {
+      box: testBox, cond: PKO.defaultCond(), recipeLv: { mode: "uniform", uniform: 30, levels: {} }, stock: {},
+      result: { result: { pokes: testBox.map((x, i) => ({ i, id: x.id })), condSnapshot: oldSnap, recipeLvSnapshot: { mode: "uniform", uniform: 30, levels: {} }, stockSnapshot: {} } }
+    };
+    const staleBefore = PKO.isResultStale();
+    PKO.state.cond.carryIngs = { "めざましコーヒー": 20 };
+    const staleAfter = PKO.isResultStale();
+    check("isResultStale:carryIngs未設定の旧結果はfalse、carryIngs設定後はtrueになる", !staleBefore && staleAfter);
+  } finally { PKO.state = prevState; }
+
+  // ⑦ Worker統合:carryIngs未設定時は従来と完全一致、設定時はr.ing.useCarryIngs付きで2食目以降に反映
+  if (!document.getElementById("skipOracle").checked && box && patterns && patterns[0]) {
+    const imp = PKO.importText([], JSON.stringify(box), pokemonDB);
+    const p = patterns[0];
+    const cBase = Object.assign({}, p.cond, { effort: "quick", stockInput: "manual" });
+    const rPlain = await runWorker({ candidates: imp.box, cond: cBase, recipeLv: p.recipeLv, stock: {} });
+    const rCarry = await runWorker({ candidates: imp.box, cond: Object.assign({}, cBase, { carryIngs: { "めざましコーヒー": 40, "ワカクサコーン": 40 } }), recipeLv: p.recipeLv, stock: {} });
+    const coffeeRow = rCarry.ing.rows.find(x => x.name === "めざましコーヒー");
+    check("Worker統合:carryIngs未設定はuseCarryIngsなし、設定時はr.ingに「おてブ」列データ(carryIng=40)が付き総エナジーが下がらない",
+      !rPlain.ing.useCarryIngs && rCarry.ing.useCarryIngs === true && coffeeRow && coffeeRow.carryIng === 40 && rCarry.total >= rPlain.total - 1e-3);
+  }
+}
+
 async function main() {
   out.innerHTML = ""; pass = 0; fail = 0;
   document.getElementById("summary").textContent = "実行中…";
@@ -1430,6 +1668,7 @@ async function main() {
     await testOcrLocate(samples);
     testOcrDraft();
     await testPhase1Features(box);
+    await testOtebuCounter(box, patterns);
     await Stage3.run({ check, section, log, deepEq, getText, getJson });
     await testOcrRead(samples);
     testNitoMatch();

@@ -18,7 +18,7 @@
       mode: "normal", favs: [], main: "", sub1: "", sub2: "", exBuff: "berry",
       field: 0, pot: 15, e0: 100, genre: "",
       stockInput: "auto", stock: 0, stockMode: "all",
-      carryBoost: 0, carryPot: 0, carryCC: 0,
+      carryBoost: 0, carryPot: 0, carryCC: 0, carryIngs: {},
       camp: false, sleepTap: false,
       events: { on: false, list: [] },
       effort: "fast", scope: "both", candLimit: 200,
@@ -68,10 +68,31 @@
     const n = Math.round(Number(v));
     return Number.isFinite(n) ? Math.min(PKO.CC_TARGET_MAX, Math.max(0, n)) : "";
   };
+  // 2食目(月曜昼)以降のおてブ回収追加食材:{ 食材名: 正の整数 }。キー順をそろえて比較(isResultStale)がぶれないようにする
+  PKO.sanitizeCarryIngs = function (raw) {
+    const out = {};
+    if (!isObj(raw)) return out;
+    const keys = Object.keys(raw).sort();
+    for (const k of keys) {
+      const n = Math.floor(Number(raw[k]));
+      if (Number.isFinite(n) && n > 0) out[k] = n;
+    }
+    return out;
+  };
+  PKO.carryIngsTotal = function (raw) {
+    if (!isObj(raw)) return 0;
+    let sum = 0;
+    for (const v of Object.values(raw)) {
+      const n = Math.floor(Number(v));
+      if (Number.isFinite(n) && n > 0) sum += n;
+    }
+    return sum;
+  };
   PKO.normalizeCond = function (o) {
     const d0 = PKO.defaultCond();
     if (!o || typeof o !== "object") return d0;
     const out = Object.assign(PKO.defaultCond(), o);
+    out.carryIngs = PKO.sanitizeCarryIngs(o.carryIngs);
     out.events = Object.assign({ on: false, list: [] }, o.events || {});
     if (!Array.isArray(out.events.list)) out.events.list = [];
     out.wake = Object.assign(PKO.defaultCond().wake, o.wake || {});
@@ -369,6 +390,10 @@
     }
     // 備蓄「自動」は、ゲームのバッグの上限(800個)までで止める。「手動」は実際に持っている数なので超えてもそのまま
     const autoStock = Math.min(PKO.STOCK_MAX, Math.max(0, Math.floor(num(cond.stock, 0))));
+    // 2食目(月曜昼)以降のおてブ回収食材。1つでも正の個数があるときだけ配列にし、なければ null(計算に影響させない)
+    const ci = cond.carryIngs && Object.keys(cond.carryIngs).length ? cond.carryIngs : null;
+    let carryIngsVec = ci ? INGS.map(n => Math.max(0, Math.floor(num(ci[n], 0)))) : null;
+    if (carryIngsVec && !carryIngsVec.some(v => v > 0)) carryIngsVec = null;
     return {
       field: Math.max(0, num(cond.field, 0)) / 100,
       pot: Math.max(0, Math.floor(num(cond.pot, 15))),
@@ -384,6 +409,7 @@
       carryBoostE: Math.max(0, num(cond.carryBoost, 0)),
       carryPot: Math.max(0, Math.floor(num(cond.carryPot, 0))),
       carryCC: Math.min(100, Math.max(0, num(cond.carryCC, 0))) / 100,
+      carryIngsVec,
       stockMode: cond.stockMode || "all",
       recipeLvMap,
       teamSize: 5,

@@ -307,6 +307,14 @@
       else { const o = st.meal * KN; for (let k = 0; k < KN; k++) supBy[o + k] += supply[k] - stepSnap[k]; }
     }
     dayE[lastD] += berryE + X.berryE + X.skillE - lastE;
+    // 2食目(月曜昼、m=1)以降から使えるおてブ回収追加食材。月曜朝(m=0)には使えず、2食目以降でレシピ・すきま食材に使える(立て直しでは適用しない)
+    if (!rb && Array.isArray(set.carryIngsVec)) {
+      const o1 = 1 * KN;
+      for (let k = 0; k < KN; k++) {
+        const v = set.carryIngsVec[k];
+        if (v > 0) { supBy[o1 + k] += v; supply[k] += v; }
+      }
+    }
     // ★D 日曜の夜の睡眠を育成チームで同期する(同期は次の週の月曜):日曜の夜の睡眠チームで、週の終わりの げんきから判定だけする(この週の計算には入れない)
     if (plan.weekEnd) {
       const sy = plan.weekEnd, prev = sched[20], d0 = plan.days[0];

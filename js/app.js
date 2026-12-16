@@ -340,7 +340,7 @@
       return;
     }
 
-    PKO.initBox(); PKO.initBoxV2(); PKO.initOcr(); PKO.initConditions(); PKO.initRecipes(); PKO.initResult(); PKO.initRebuild(); PKO.initScan();
+    PKO.initBox(); PKO.initBoxV2(); PKO.initOcr(); PKO.initConditions(); PKO.initRecipes(); PKO.initResult(); PKO.initRebuild(); PKO.initScan(); if (PKO.initOtebu) PKO.initOtebu();
     PKO.on("cond", () => { updateHeaderSummary(); updateRunTopButton(); });
     PKO.on("box", () => { updateHeaderSummary(); updateRunTopButton(); });
     PKO.on("recipeLv", updateRunTopButton);

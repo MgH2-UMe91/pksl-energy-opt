@@ -105,6 +105,7 @@
       const b = ev.target.closest("button");
       if (!b) return;
       if (b.id === "menuMaskSpecies") PKO.setMaskSpecies(!PKO.isMaskSpecies());   // 押した瞬間に切り替えて再描画
+      else if (b.id === "menuOtebu") { open(false); if (PKO.openOtebuDialog) PKO.openOtebuDialog(); }
       else if (b.id === "menuSettings") { open(false); $("settingsMsg").textContent = ""; $("settingsMsg").className = "msg"; $("settingsDlg").showModal(); }
       else if (b.dataset.themeSet) PKO.setTheme(b.dataset.themeSet);   // 押した瞬間に切り替わる。メニューは閉じない
       else if (b.id === "menuAbout") { open(false); $("aboutDlg").showModal(); }

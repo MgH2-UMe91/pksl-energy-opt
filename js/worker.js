@@ -87,7 +87,7 @@ function prepare(msg) {
   // 今の在庫は手入力の備蓄として、そのごはんから使う。前の週からの持ち越しは使わず、積み立てた料理チャンスとなべの増加を最初のごはんに足す。元気は rebuild.e0(既定100)。useBoxGenki なら BOX の現在げんきを使い、未設定の子は e0
   const rbIn = msg.rebuild && typeof msg.rebuild === "object" ? msg.rebuild : null;
   const rbE0 = rbIn && Number.isFinite(Number(rbIn.e0)) ? Math.min(150, Math.max(0, Number(rbIn.e0))) : 100;
-  const condCalc = rbIn ? Object.assign({}, cond, { stockInput: "manual", carryBoost: 0, carryPot: 0, carryCC: 0, e0: rbE0 }) : cond;
+  const condCalc = rbIn ? Object.assign({}, cond, { stockInput: "manual", carryBoost: 0, carryPot: 0, carryCC: 0, carryIngs: {}, e0: rbE0 }) : cond;
   const set = PKO.buildSettings(condCalc, msg.recipeLv, rbIn ? rbIn.stock : msg.stock, { TYPE_NAMES, ING_NAMES });
   campTicket = !!cond.camp;
   sleepTap = !!cond.sleepTap;
@@ -784,14 +784,18 @@ function buildResult(search, C, Cid, set, R, warnings, cond, msg) {
   const usedR = new Array(KN).fill(0);
   for (const [j, n] of cnt) for (let k = 0; k < KN; k++) usedR[k] += n * dish.R[j].need[k];
   const useStock = set.stockTotal > 0 && dish.stock;
+  const useCarryIngs = !set.rebuild && Array.isArray(set.carryIngsVec) && set.carryIngsVec.some(v => v > 0);
   const cols = CA.map((_, i) => i).filter(i => sim.onHours[i] > 0);
   const ingRows = [];
   for (let k = 0; k < KN; k++) {
     const per = cols.map(i => sim.by[i][k]);
     const st = useStock ? dish.stock[k] : 0;
-    const total = per.reduce((a, b) => a + b, 0) + st;
+    const ci = useCarryIngs ? set.carryIngsVec[k] : 0;
+    const total = per.reduce((a, b) => a + b, 0) + st + ci;
     if (total < 0.5 && usedR[k] + dish.extra[k] < 0.5) continue;
-    ingRows.push({ k, name: ING_NAMES[k], per, stock: st, total, usedR: usedR[k], usedE: dish.extra[k], short: usedR[k] - total });
+    const row = { k, name: ING_NAMES[k], per, stock: st, total, usedR: usedR[k], usedE: dish.extra[k], short: usedR[k] - total };
+    if (useCarryIngs) row.carryIng = ci;
+    ingRows.push(row);
   }
   ingRows.sort((a, b) => b.total - a.total);
 
@@ -859,7 +863,7 @@ function buildResult(search, C, Cid, set, R, warnings, cond, msg) {
     breakdown: { berry: sim.berryE, skill: sim.skillE, recipe: dish.recipeVal || 0, extra: dish.extraVal || 0 },
     sched: schedCA.map(b => b.slice()), baselineSched: search.baselineSched ? search.baselineSched[0].slice() : null,
     pokes, meals, dayTot, dayE: Array.from(sim.dayE),
-    ing: { cols, rows: ingRows, useStock: !!useStock },
+    ing: useCarryIngs ? { cols, rows: ingRows, useStock: !!useStock, useCarryIngs: true } : { cols, rows: ingRows, useStock: !!useStock },
     extraList: dish.extra.map((v, k) => [ING_NAMES[k], v]).filter(x => x[1] >= 0.5),
     stockPlan: (set.stockTotal > 0 && !set.stockManual && dish.stock) ? dish.stock.map((v, k) => [ING_NAMES[k], v]).filter(x => x[1] >= 0.5) : null,
     stockN: set.stockN,

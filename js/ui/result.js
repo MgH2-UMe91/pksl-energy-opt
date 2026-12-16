@@ -388,10 +388,11 @@
   function ingTable(r) {
     const cols = r.ing.cols;
     const f = v => v < 0.5 ? "–" : fmt(v);
-    return `<div class="tablewrap"><table class="ing"><thead><tr><th>食材</th>${cols.map(i => `<th>${nameOf(r, i)}</th>`).join("")}${r.ing.useStock ? "<th>備蓄</th>" : ""}<th>合計</th><th>使用 必須</th><th>使用 すきま</th></tr></thead><tbody>
-      ${r.ing.rows.map(x => `<tr><td>${esc(x.name)}</td>${x.per.map(v => `<td>${f(v)}</td>`).join("")}${r.ing.useStock ? `<td>${f(x.stock)}</td>` : ""}<td class="${x.short > 0.5 ? "short" : ""}">${f(x.total)}</td><td>${f(x.usedR)}</td><td>${f(x.usedE)}</td></tr>`).join("")}
+    const hasCi = !!r.ing.useCarryIngs;
+    return `<div class="tablewrap"><table class="ing"><thead><tr><th>食材</th>${cols.map(i => `<th>${nameOf(r, i)}</th>`).join("")}${r.ing.useStock ? "<th>備蓄</th>" : ""}${hasCi ? "<th>おてブ</th>" : ""}<th>合計</th><th>使用 必須</th><th>使用 すきま</th></tr></thead><tbody>
+      ${r.ing.rows.map(x => `<tr><td>${esc(x.name)}</td>${x.per.map(v => `<td>${f(v)}</td>`).join("")}${r.ing.useStock ? `<td>${f(x.stock)}</td>` : ""}${hasCi ? `<td>${f(x.carryIng || 0)}</td>` : ""}<td class="${x.short > 0.5 ? "short" : ""}">${f(x.total)}</td><td>${f(x.usedR)}</td><td>${f(x.usedE)}</td></tr>`).join("")}
     </tbody></table></div>
-    <p class="note">「使用 必須」は21食のレシピに必要な数、「使用 すきま」はなべの余り枠に入れる数です(元ツールと同じ数え方)。</p>`;
+    <p class="note">「使用 必須」は21食のレシピに必要な数、「使用 すきま」はなべの余り枠に入れる数です(元ツールと同じ数え方)。${hasCi ? "「おてブ」は2食目(月曜昼)以降に追加される回収食材です。" : ""}</p>`;
   }
 
   function render() {
