@@ -1643,6 +1643,85 @@ async function testOtebuCounter(box, patterns) {
   }
 }
 
+// おてブ・おてサポで増えたおてつだいは、EX・イベントの「食材獲得数+」が付かない(攻略Wiki。2026-12-16 決定)。おてカバ・いやしのはどうも同じ
+function testOtebuNoBonus() {
+  section("19. おてブ・おてサポの分は、EX・イベントの食材の数のボーナスが付かない(おてカバ・いやしのはどうも、追加で拾う食材も)");
+  const mk = (id, p, lv, sl) => PKO.sanitizeEntry({ id, p, label: p + "_" + id, lv, sl, pat: "aab", nu: "other", nd: "other", subs: ["その他", "その他", "その他", "その他", "その他"] });
+  const raikou = mk("rk01", "ライコウ", 60, 6), dedenne = mk("dd01", "デデンネ", 55, 5), arcanine = mk("ar01", "ウインディ", 60, 5), hisui = mk("ha01", "ウインディ (ヒスイ)", 60, 5), raichu = mk("rc01", "ライチュウ", 60, 3);
+  const specName = (pokemonDB.find(p => p.nito && p.category === "食材" && p.type === "でんき") || pokemonDB.find(p => p.nito && p.category === "食材")).name;
+  const spec = mk("sp01", specName, 60, 3);
+  const specType = pokemonDB.find(p => p.name === specName).type;
+  const base = PKO.defaultCond();
+  const RL = { mode: "uniform", uniform: 30, levels: {} };
+  const mkSet = extra => PKO.buildSettings(Object.assign({}, base, { stockInput: "manual" }, extra), RL, {}, { TYPE_NAMES, ING_NAMES });
+  const evPlus = { events: { on: true, list: [{ kind: "ingPlus", target: "all", value: 1 }] } };
+  const exIng = { mode: "cyan", main: specType, sub1: "ほのお", sub2: "みず", exBuff: "ing" };
+  const sets = { none: mkSet({}), event: mkSet(evPlus), ex: mkSet(exIng) };
+  const sumIng = l => (l || []).reduce((a, [, n]) => a + n, 0);
+  const B = ENERGY.exFields.buffs.ing;
+
+  // ① 1匹ごとの食材の数:ふだんの分(ingList)にはボーナス、ためた分(ingListNB)には付かない。ボーナスなしの週は同じ
+  const cN = [raikou, dedenne, spec].map(s => PKO.nitoPrep(s, sets.none));
+  const cE = [raikou, dedenne, spec].map(s => PKO.nitoPrep(s, sets.event));
+  const cX = [raikou, dedenne, spec].map(s => PKO.nitoPrep(s, sets.ex));
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  check("食材の数:ボーナスのない週は ingListNB と ingList が同じ", cN.every(c => deepEq(c.ingListNB, c.ingList)));
+  check("食材の数:イベント食材+1 はふだんの分だけ +1、ためた分は元のまま", cE.every((c, i) => near(sumIng(c.ingList) - sumIng(cN[i].ingList), 1) && near(sumIng(c.ingListNB), sumIng(cN[i].ingList)) && deepEq(c.ingListNB, cN[i].ingList)));
+  const specX = cX[2], specN = cN[2];
+  check("食材の数:EX の食材ボーナス(とくいが食材は +" + B.ingPlusSpecialist + "、それ以外は +" + B.ingPlus + ")はふだんの分だけ、ためた分は元のまま",
+    near(sumIng(specX.ingList) - sumIng(specN.ingList), B.ingPlusSpecialist) && near(sumIng(specX.ingListNB), sumIng(specN.ingList)) &&
+    near(sumIng(cX[0].ingList) - sumIng(cN[0].ingList), cX[0].isFav ? (cX[0].pokemon.category === "食材" ? B.ingPlusSpecialist : B.ingPlus) : 0) && near(sumIng(cX[0].ingListNB), sumIng(cN[0].ingList)));
+
+  // ② 週の計算:スキルで増えたおてつだい(おてブ・おてサポ・おてカバ・いやしのはどう。コピー経由・ミュウの選んだスキルも)だけ、食材の数のボーナスと追加で拾う食材が付かない
+  const sched = Array.from({ length: 21 }, () => [0, 1, 2, 3]);
+  const run = (set, entries, mutate, tr) => {
+    const C = entries.map(s => PKO.nitoPrep(s, set));
+    if (mutate) mutate(C);
+    const prev = STEP_LIST;
+    STEP_LIST = PKO.weekStepsOf(set.plan);
+    try { return { sim: PKO.nitoSimulate(sched.map(t => t.slice(0, entries.length)), C, tr ? Object.assign({}, set, { trace: tr }) : set, true), C, steps: STEP_LIST }; } finally { STEP_LIST = prev; }
+  };
+  const supTotal = sim => { let s = 0; for (let i = 0; i < sim.supBy.length; i++) s += sim.supBy[i]; return s; };
+  const oldWay = C => C.forEach(c => { c.ingListNB = c.ingList; });   // ためた分にも食材の数のボーナスが付く
+  const noExtra = C => C.forEach(c => { c.extraList = []; });
+  const mkTr = () => { const calls = [], helps = []; return { calls, helps, help(k, i, h, ih) { helps.push({ k, i, ih }); }, skill() {}, extra(k, i, x, nb) { calls.push({ k, i, x, nb: !!nb }); }, step() {} }; };
+  const evExtra = mkSet({ events: { on: true, list: [{ kind: "extraDrop", target: "all", value: 1, ing: "とくせんリンゴ" }] } });
+  const latias = mk("la01", "ラティアス", 60, 5), mewSup = PKO.sanitizeEntry({ id: "mw01", p: "ミュウ", lv: 60, sl: 5, pat: "aaa", nu: "other", nd: "other", subs: [], sk: "おてつだいサポートS" }), barrierd = mk("by01", "バリヤード", 60, 5);
+  const teamBoost = [raikou, dedenne, raichu, spec];    // ライコウ=おてブ
+  const teamSup = [arcanine, dedenne, raichu, spec];    // ウインディ=おてサポ
+  const teamCover = [hisui, dedenne, raichu, spec];     // ヒスイウインディ=おてカバ
+  const teamHeal = [latias, dedenne, raichu, spec];     // ラティアス=いやしのはどう
+  const teamMew = [mewSup, dedenne, raichu, spec];      // ミュウの選んだスキル=おてサポ
+  const teamCopy = [barrierd, raikou, dedenne, spec];   // バリヤード=コピー(ライコウのおてブをコピーしうる)
+  const diffTest = (label, set, team) => {
+    const tr = mkTr();
+    const a = run(set, team, null, tr), b = run(set, team, oldWay), e = run(set, team, noExtra);
+    const meal = k => a.steps[k].meal >= 0;
+    // 食材の数のボーナス:スキルで増えた分(trace の nb)だけ減る
+    const exp = tr.calls.filter(x => x.nb && meal(x.k)).reduce((acc, x) => acc + x.x * a.C[x.i].fr * (sumIng(a.C[x.i].ingList) - sumIng(a.C[x.i].ingListNB)), 0);
+    const got = supTotal(b.sim) - supTotal(a.sim);
+    // 追加で拾う食材:ふだんのおてつだいにだけ付く(スキルで増えた分には付かない)
+    const expX = tr.helps.filter(x => meal(x.k)).reduce((acc, x) => acc + x.ih * a.C[x.i].extraList.reduce((s2, [, n]) => s2 + n, 0), 0);
+    const gotX = supTotal(a.sim) - supTotal(e.sim);
+    const hasNB = tr.calls.length > 0 && tr.calls.every(x => x.nb);
+    check(label + ":スキルで増えた分だけ食材が減る(ボーナス分 " + got.toFixed(3) + " = " + exp.toFixed(3) + "、追加で拾う食材はふだんの分だけ " + gotX.toFixed(3) + " = " + expX.toFixed(3) + ")",
+      hasNB && Math.abs(got - exp) < 1e-6 && Math.abs(gotX - expX) < 1e-6 && Math.abs(a.sim.berryE - b.sim.berryE) < 1e-9 && Math.abs(a.sim.berryE - e.sim.berryE) < 1e-9 && a.sim.skillE === b.sim.skillE);
+    return { got, gotX, expX };
+  };
+  const teams = [["おてブ", teamBoost], ["おてサポ", teamSup], ["おてカバ", teamCover], ["いやしのはどう", teamHeal], ["ミュウの選んだおてサポ", teamMew], ["コピー経由", teamCopy]];
+  let someBonus = false, someExtra = false;
+  for (const [nm, set] of [["イベント食材+1", sets.event], ["EX 食材ボーナス", sets.ex], ["追加で拾う食材", evExtra]]) {
+    for (const [tn, team] of teams) { const r = diffTest(nm + "・" + tn, set, team); if (set !== evExtra && r.got > 0) someBonus = true; if (set === evExtra && r.expX > 0) someExtra = true; }
+  }
+  check("(確認)ボーナスの週で食材が実際に減るケース・追加で拾う食材がふだんの分に付くケースがある", someBonus && someExtra);
+  // ③ ボーナスも追加で拾う食材もない週は、スキルで増えた分も食材の数が同じ(ためた分の食材が ingList と ingListNB で同じ)
+  const same = team => { const a = run(sets.none, team), b = run(sets.none, team, oldWay); return deepEq(Array.from(a.sim.supBy), Array.from(b.sim.supBy)) && a.sim.berryE === b.sim.berryE && a.sim.skillE === b.sim.skillE; };
+  check("ボーナスのない週:ためた分の食材は ingList と同じ(全部のスキル)", teams.every(([, t]) => same(t)));
+  // ④ ふだんのおてつだいの分は変わらない(スキルで増える分のない編成は、ボーナスのある週でも ingListNB の違いで変わらない)
+  const noSkill = [dedenne, raichu, spec];
+  check("ふだんのおてつだい:スキルで増える分のない編成は、ボーナスのある週も前と同じ", [sets.event, sets.ex, evExtra].every(set => { const a = run(set, noSkill), b = run(set, noSkill, oldWay); return deepEq(Array.from(a.sim.supBy), Array.from(b.sim.supBy)); }));
+}
+
 async function main() {
   out.innerHTML = ""; pass = 0; fail = 0;
   document.getElementById("summary").textContent = "実行中…";
@@ -1669,6 +1748,7 @@ async function main() {
     testOcrDraft();
     await testPhase1Features(box);
     await testOtebuCounter(box, patterns);
+    testOtebuNoBonus();
     await Stage3.run({ check, section, log, deepEq, getText, getJson });
     await testOcrRead(samples);
     testNitoMatch();

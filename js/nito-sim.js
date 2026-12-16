@@ -146,10 +146,11 @@
     const add = new Float64Array(n);
     let berryE = set.carryBoostE || 0;   // 三犬おてつだいブーストの持ち越し（月曜に加算）
     const extraH = new Float64Array(n);
+    const extraN = new Float64Array(n);   // スキルで増えたおてつだい(EX・イベントの食材の数のボーナスと追加で拾う食材なし)。extraH は engine 直のスキル用(今は使われない)
     const by = track ? Array.from({ length: n }, () => new Float64Array(KN)) : null;   // 個体ごとの食材獲得量（結果の集計表用）
     const snap = track ? new Float64Array(KN) : null;
     const stepSnap = new Float64Array(KN), supBy = new Float64Array(22 * KN);   // 食事ごとに、その食事の前に集まった食材
-    const X = { berryE: 0, skillE: 0, add, acc, accPot, supply, hasPM: 0, extraH };
+    const X = { berryE: 0, skillE: 0, add, acc, accPot, supply, hasPM: 0, extraH, extraN };
     // 立て直し(T-014):set.rebuild = { startMeal, s0, cc, pot }。s0 より前の刻みは計算しない。過ぎたごはん(startMeal より前)は、
     // なべの容量が0になるように料理パワーアップの欄から基本の容量を引く(engine の mealCapacities は変えない。容量0ならレシピもすきま食材も入らない)。
     // 積み立てた料理チャンスとなべの増加は、最初のごはんに足す。ない(ふだんの計算)なら、今までどおり月曜の朝に持ち越しを足す
@@ -289,6 +290,20 @@
         for (let z = 0; z < c.ingList.length; z++) supply[c.ingList[z][0]] += f * c.ingList[z][1];
         for (let z = 0; z < c.extraList.length; z++) supply[c.extraList[z][0]] += x * c.extraList[z][1];
         extraH[i] = 0;
+        if (track && st.meal >= 0) for (let k = 0; k < KN; k++) by[i][k] += supply[k] - snap[k];
+      }
+      // スキルで増えたおてつだい(おてブ・おてサポ・おてカバ・いやしのはどう):食材の数は EX・イベントの「食材獲得数+」を除いた値(ingListNB)。
+      // 追加で拾う食材(extraList)も付けない。きのみはふだんと同じ
+      for (let q = 0; q < T.length; q++) {
+        const i = T[q], x = extraN[i];
+        if (x <= 0) continue;
+        if (tr) tr.extra(k, i, x, true);
+        const c = C[i];
+        if (track) snap.set(supply);
+        berryE += x * (1 - c.fr) * c.bp * c.perBerry;
+        const f = x * c.fr, lst = c.ingListNB || c.ingList;
+        for (let z = 0; z < lst.length; z++) supply[lst[z][0]] += f * lst[z][1];
+        extraN[i] = 0;
         if (track && st.meal >= 0) for (let k = 0; k < KN; k++) by[i][k] += supply[k] - snap[k];
       }
       // ★D 育成チームで同期する夜:スキルの げんき回復は、ここでは足さずに朝ごはんか同期まで取っておく

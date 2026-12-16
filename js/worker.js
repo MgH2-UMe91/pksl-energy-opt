@@ -692,7 +692,7 @@ function ccSwapOf(sched, CA, set, pokes, meals) {
   }
   if (!pairs.length) return null;
   const G = ENERGY.greatSuccess, f1 = 1 + (set.field || 0), rb = set.rebuild || null, s0 = rb ? rb.s0 : 0;
-  const ingV = c => (c.ingList || []).reduce((a, [k, n]) => a + (ING_BASE[k] || 0) * n, 0) * f1;
+  const ingV = (c, nb) => ((nb && c.ingListNB) || c.ingList || []).reduce((a, [k, n]) => a + (ING_BASE[k] || 0) * n, 0) * f1;
   const extV = c => (c.extraList || []).reduce((a, [k, n]) => a + (ING_BASE[k] || 0) * n, 0) * f1;
   const skE = c => (c.kind === "eS" || c.kind === "eM" || c.kind === "eSR") ? (c.val || 0) * f1 : c.kind === "eCeil" ? (c.val || 0)
     : c.kind === "bb" ? ((c.bbOwn || 0) * (c.perBerry || 0) + (c.bbOther || 0) * (c.perBerry || 0) * 4) * (c.bbGreat || 1) : 0;
@@ -704,7 +704,7 @@ function ccSwapOf(sched, CA, set, pokes, meals) {
     const tr = {
       help(k, i, helps, ingHelps) { const a = E.get(i); if (!a) return; const c = CA[i]; a[k] += (ingHelps * (1 - c.fr) * c.bp + (helps - ingHelps) * c.bp) * c.perBerry + ingHelps * (c.fr * ingV(c) + extV(c)); },
       skill(k, i, trig) { const a = E.get(i); if (a) a[k] += trig * skE(CA[i]); },
-      extra(k, i, x) { const a = E.get(i); if (!a) return; const c = CA[i]; a[k] += x * ((1 - c.fr) * c.bp * c.perBerry + c.fr * ingV(c) + extV(c)); },
+      extra(k, i, x, nb) { const a = E.get(i); if (!a) return; const c = CA[i]; a[k] += x * ((1 - c.fr) * c.bp * c.perBerry + c.fr * (nb ? ingV(c, true) : ingV(c)) + (nb ? 0 : extV(c))); },   // nb:スキルで増えた分(食材の数のボーナスも追加で拾う食材もなし)
       step(k, st, acc, startH) {
         let sum = 0; for (let m = 0; m < 21; m++) sum += acc[m];
         info[k] = { inc: accLast === null ? 0 : (sum - accLast) * 100, startH };

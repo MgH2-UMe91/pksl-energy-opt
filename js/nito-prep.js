@@ -157,11 +157,12 @@
     // 食材:解放済みの枠で等分(にとよん・元ツールとも同じ)。イベントの「食材獲得数+」は、個数のある枠に足す
     const slots = [iv.ingredient1, iv.ingredient2, iv.ingredient3].slice(0, level < 30 ? 1 : level < 60 ? 2 : 3).filter(s => s.count > 0);
     const ingList = [];
+    const ingListNB = [];   // おてブ・おてサポでためた分の食材の数:EX・イベントの「食材獲得数+」が付かない(攻略Wiki。2026-12-16 決定)
     let avgIng = 0;
     for (const s of slots) {
       const c = (s.count + (m.ingPlus || 0)) / slots.length;
       const idx = ING_BY_LANG[PKO.nitoIngName(s.name)];
-      if (idx !== undefined) ingList.push([idx, c]);
+      if (idx !== undefined) { ingList.push([idx, c]); ingListNB.push([idx, s.count / slots.length]); }
       avgIng += c;
     }
     const extraList = m.extra.slice();
@@ -203,7 +204,7 @@
     return {
       name: pokemon.name, label: saved.label, pokemon, level,
       base0, ownSpeed, otebo,
-      fr, bp, ingList, extraList, helpsUntilFull, skillRate, kind, val, heal2, bbOwn, bbOther, bbGreat, grp, approx, helps, helpsL, latiosName, extra, firstIng, great, boostType, boostRow, ingSel, skTab, erfUpOnly: !!erfUpOnly,
+      fr, bp, ingList, ingListNB, extraList, helpsUntilFull, skillRate, kind, val, heal2, bbOwn, bbOther, bbGreat, grp, approx, helps, helpsL, latiosName, extra, firstIng, great, boostType, boostRow, ingSel, skTab, erfUpOnly: !!erfUpOnly,
       capNight: iv.isSkillSpecialty ? 2 : 1, perBerry,   // 睡眠中にためておけるスキルの回数(にとよん:とくいがスキル・オールは2回)
       category: pokemon.category, skillType: skill === pokemon.nitoSkill ? pokemon.skillType : (N.ja.skills[skill] || skill), sl: Lraw, slEff: L,
       dataMissing: false,
@@ -235,7 +236,11 @@
       }
     }
     const before = T.map(j => X.add[j]);
+    // スキルで増えたおてつだい(おてブ・おてサポ・おてカバ・いやしのはどう・コピー経由・ミュウの選んだスキルも)は、engine が extraH に足す。
+    // それを extraN(EX・イベントの食材の数のボーナスと追加で拾う食材が付かない。攻略Wiki。2026-12-16 決定)へ移す
+    const hBefore = X.extraN ? T.map(j => X.extraH[j]) : null;
     papaApply(P, trig, i, T, C, st, set, X);
+    if (hBefore) for (let r = 0; r < T.length; r++) { const j = T[r], d = X.extraH[j] - hBefore[r]; if (d) { X.extraH[j] = hBefore[r]; X.extraN[j] += d; } }
     scaleRecovery(before, T, C, X, undefined, !!P.erfUpOnly);
   }
   // げんき回復(増えた分だけ)に性格の補正をかける(にとよんの energyRecoveryFactor。げんき回復↑1.2・↓0.88)
