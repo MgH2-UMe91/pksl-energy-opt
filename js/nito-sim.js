@@ -144,7 +144,8 @@
     const onHours = new Float64Array(n), eSum = new Float64Array(n), helpsTot = new Float64Array(n);
     const nightHelps = new Float64Array(n), nightTrig = new Float64Array(n);
     const add = new Float64Array(n);
-    let berryE = set.carryBoostE || 0;   // 三犬おてつだいブーストの持ち越し（月曜に加算）
+    const carry0 = set.carryBoostE || 0;
+    let berryE = carry0;   // 三犬おてつだいブーストの持ち越し（月曜に加算）
     const extraH = new Float64Array(n);
     const extraN = new Float64Array(n);   // スキルで増えたおてつだい(EX・イベントの食材の数のボーナスと追加で拾う食材なし)。extraH は engine 直のスキル用(今は使われない)
     const by = track ? Array.from({ length: n }, () => new Float64Array(KN)) : null;   // 個体ごとの食材獲得量（結果の集計表用）
@@ -163,12 +164,12 @@
     } else acc[0] += set.carryCC || 0;                      // 月曜朝の大成功率アップの持ち越し
     let k = -1;
     const tr = set.trace || null;   // 料理チャンスの交代の目安(T-027、js/worker.js の ccSwapOf)が、刻みごとの値を読むための口。計算は変えない
-    const dayE = new Float64Array(7); let lastD = 0, lastE = 0;   // 曜日ごとのきのみ・スキルのエナジー
+    const dayE = new Float64Array(7), dayBerry = new Float64Array(7), daySkill = new Float64Array(7); let lastD = 0, lastE = 0, lastB = carry0, lastS = 0;   // 曜日ごとのきのみ・スキルのエナジー
     for (const st of STEP_LIST) {
       k++;
       if (rb && k < rb.s0) { if (st.first) tInBlock = 0; tInBlock += st.dt; lastD = st.gd ?? st.d; continue; }   // 立て直しの前の刻みは計算しない
       stepSnap.set(supply);
-      { const cur = berryE + X.berryE + X.skillE; dayE[lastD] += cur - lastE; lastE = cur; lastD = st.gd ?? st.d; }
+      { const curB = berryE + X.berryE, curS = X.skillE, cur = curB + curS; dayE[lastD] += cur - lastE; dayBerry[lastD] += curB - lastB; daySkill[lastD] += curS - lastS; lastE = cur; lastB = curB; lastS = curS; lastD = st.gd ?? st.d; }
       const T = sched[st.d * 3 + st.bi];
       if (st.first) tInBlock = 0;
       // 立て直しの最初の刻み:それより前の同期は済んでいる(計算しない)
@@ -321,7 +322,7 @@
       if (st.meal < 0) { for (let k = 0; k < KN; k++) supply[k] = stepSnap[k]; }
       else { const o = st.meal * KN; for (let k = 0; k < KN; k++) supBy[o + k] += supply[k] - stepSnap[k]; }
     }
-    dayE[lastD] += berryE + X.berryE + X.skillE - lastE;
+    { const curB = berryE + X.berryE, curS = X.skillE; dayE[lastD] += curB + curS - lastE; dayBerry[lastD] += curB - lastB; daySkill[lastD] += curS - lastS; }
     // 2食目(月曜昼、m=1)以降から使えるおてブ回収追加食材。月曜朝(m=0)には使えず、2食目以降でレシピ・すきま食材に使える(立て直しでは適用しない)
     if (!rb && Array.isArray(set.carryIngsVec)) {
       const o1 = 1 * KN;
@@ -343,7 +344,7 @@
         return Math.min(150, meal + pend[i]);
       });
     }
-    const out = { dayE, berryE: berryE + X.berryE, skillE: X.skillE, supply, acc, accPot, onHours, eSum, helpsTot, by, supBy };
+    const out = { dayE, dayBerry, daySkill, carryBoostE: carry0, berryE: berryE + X.berryE, skillE: X.skillE, supply, acc, accPot, onHours, eSum, helpsTot, by, supBy };
     if (anyTrain) { out.trainSwap = trainSwap; out.trainShort = trainShort; }
     if (syncLog) out.syncLog = syncLog;
     return out;

@@ -202,7 +202,12 @@
   let weekSel = null;
   let wlogOpen = false;   // 笛の記録の一覧の開閉(取り消しで描き直しても残す)
   let predSource = "auto";   // "auto"(立て直しがあれば最新・なければ週はじめ) | "rebuild" | "plan"
+  let actTableMode = "cum";  // "cum"(累計・案α) | "dailySum"(日別+計・案β)
+  let actSelDay = null;      // 実績タブの選択中の曜日(0〜6。null は実績のある最後の曜日か月曜)
   let lastShareCtx = null;
+  // にとよんツール準拠カラー(きのみ・スキル・料理) + 持ち越し(深緑)・笛(ローズ)
+  const BD_COLORS = { carry: "#0d9488", berry: "#24d76a", skill: "#44a2fd", recipe: "#fab855", whistle: "#e85d8e" };
+  const BD_SEGS = [["carry", "持ち越し"], ["berry", "きのみ"], ["skill", "スキル"], ["recipe", "料理"], ["whistle", "笛"]];
   const X_SVG = '<svg viewBox="0 0 24 24" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>';
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   const nowHM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
@@ -210,9 +215,14 @@
   const saveRecords = a => { a.sort((x, y) => String(x.at).localeCompare(String(y.at))); PKO.save("actual", a); };
   const parseNum = s => { const d = String(s ?? "").replace(/[^\d]/g, ""); return d === "" ? NaN : Number(d); };
   const fmtInput = v => { const n = parseNum(v); return Number.isFinite(n) ? n.toLocaleString("ja-JP") : ""; };
-  const fmtK = v => v >= 1000 ? Math.round(v / 1000) + "k" : String(Math.round(v));
+  const fmtK = v => {
+    const n = Math.round(Number(v) || 0);
+    return Math.abs(n) >= 1000 ? Math.round(n / 1000).toLocaleString("ja-JP") + "k" : String(n);
+  };
   const predDailyAt = (w, d) => {
-    const cur = w.days[d] && w.days[d].predEnd;
+    const x = w.days[d];
+    if (x && x.predDaily != null) return x.predDaily;
+    const cur = x && x.predEnd;
     if (cur == null) return null;
     if (d === 0) return cur;
     const prev = w.days[d - 1] && w.days[d - 1].predEnd;
@@ -230,15 +240,13 @@
   PKO.actualDayLabel = dayLabel;
   const shortNum = v => {
     if (v <= 0) return "0";
-    if (v >= 1000000) { const m = v / 1000000; return (Math.abs(m - Math.round(m)) < 0.05 ? Math.round(m) : m.toFixed(1)) + "M"; }
-    if (v >= 1000) return Math.round(v / 1000) + "k";
-    return String(Math.round(v));
+    return fmtK(v);
   };
 
-  // グラフのY軸用にキリのいい5〜6本の目盛りを作る
-  function niceTicks(rawMax) {
+  // グラフのY軸用にキリのいい目盛りを作る(div: 分割目安、既定5)
+  function niceTicks(rawMax, div) {
     const target = Math.max(100000, rawMax || 0);
-    const rough = target / 5;
+    const rough = target / (div || 5);
     const pow = Math.pow(10, Math.floor(Math.log10(rough)));
     const norm = rough / pow;
     const mult = norm <= 1 ? 1 : norm <= 2 ? 2 : norm <= 2.5 ? 2.5 : norm <= 5 ? 5 : 10;
@@ -282,41 +290,139 @@
     return { species, lv, ings, badges };
   }
 
-  function actualChartSvg(w) {
+  function actualDetailCard(w, selDay) {
+    const x = w.days[selDay];
+    if (!x || !x.predBreakdown) return "";
+    const bd = x.predBreakdown;
+    const hasAct = x.daily != null;
+    const dDiff = hasAct ? x.daily - bd.total : null;
+    const diffCls = dDiff == null ? "" : (dDiff >= 0 ? "pos" : "neg");
+    const diffStr = dDiff == null ? "–" : `${dDiff >= 0 ? "+" : ""}${fmtK(dDiff)}`;
+    const rightRows = BD_SEGS.filter(([k]) => (bd[k] || 0) >= 0.5).map(([k, lbl]) =>
+      `<div class="act-bd-row"><span class="act-bd-lbl"><i style="background:${BD_COLORS[k]}"></i>${lbl}</span><b>${fmtK(bd[k])}</b></div>`
+    ).join("");
+    return `<div class="act-day-card" aria-live="polite">
+      <div class="act-day-left">
+        <div class="act-day-ttl">${PKO.DAY_NAMES[selDay]}曜</div>
+        <div class="act-bd-row"><span>予測</span><b>${fmtK(bd.total)}</b></div>
+        <div class="act-bd-row"><span>実績</span><b>${hasAct ? fmtK(x.daily) : "–"}</b></div>
+        <div class="act-bd-row"><span>差</span><b class="${diffCls}">${diffStr}</b></div>
+      </div>
+      <div class="act-day-right">${rightRows}</div>
+    </div>`;
+  }
+
+  function actualChartSvg(w, selDay) {
+    const hasBd = w.days.some(x => x.predBreakdown);
     const vals = [];
     for (const x of w.days) { if (x.predEnd != null) vals.push(x.predEnd); if (x.cum != null) vals.push(x.cum); }
-    const { maxV, ticks } = niceTicks(Math.max(100000, ...vals) * 1.04);
-    const W = 360, H = 210, pl = 46, pr = 16, pt = 14, pb = 42;
+    const { maxV, ticks } = niceTicks(Math.max(100000, ...vals) * 1.04, hasBd ? 4 : 5);
+    const W = 360, H = hasBd ? 156 : 210, pl = 54, pr = 14, pt = 14, pb = hasBd ? 10 : 42;
     const cw = W - pl - pr, ch = H - pt - pb;
-    const xOf = d => pl + (d / 6) * cw;
+    const xOf = d => pl + (d + 0.5) * (cw / 7);
     const yOf = v => pt + ch - (Math.max(0, v) / maxV) * ch;
     const grid = ticks.map((v, idx) => {
       const y = yOf(v);
       return `<line x1="${pl}" y1="${y.toFixed(1)}" x2="${W - pr}" y2="${y.toFixed(1)}" stroke="var(--line)" stroke-dasharray="${idx === 0 ? "" : "3,3"}" stroke-width="1"/>
-        <text x="${pl - 6}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="var(--dim)" font-size="12">${shortNum(v)}</text>`;
+        <text x="${pl - 6}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="var(--dim)" font-size="11.5">${shortNum(v)}</text>`;
     }).join("");
-    const xLabels = PKO.DAY_NAMES.map((dn, d) => {
+    const hi = hasBd ? `<rect x="${(pl + selDay * (cw / 7)).toFixed(1)}" y="${pt}" width="${(cw / 7).toFixed(1)}" height="${ch}" fill="var(--accent)" fill-opacity="0.09" rx="4"/>` : "";
+    const xLabels = hasBd ? "" : PKO.DAY_NAMES.map((dn, d) => {
       const lb = dayLabel(w, d);
       return `<text x="${xOf(d).toFixed(1)}" y="${H - 22}" text-anchor="middle" fill="${d === 5 ? "#3b82f6" : d === 6 ? "#ef4444" : "var(--dim)"}" font-size="12" font-weight="700">${dn}</text>`
         + (lb ? `<text x="${xOf(d).toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="${lb.kind === "pred" ? "var(--dim)" : "var(--ok)"}" fill-opacity="${lb.kind === "act" ? "1" : "0.65"}" font-size="10.5" font-weight="${lb.kind === "act" ? "800" : "600"}">${lb.text}</text>` : "");
     }).join("");
     const predPts = w.days.filter(x => x.predEnd != null).map(x => `${xOf(x.d).toFixed(1)},${yOf(x.predEnd).toFixed(1)}`);
-    const predLine = predPts.length >= 2 ? `<polyline fill="none" stroke="var(--accent)" stroke-opacity="0.55" stroke-width="2" stroke-dasharray="5,4" points="${predPts.join(" ")}"/>` : "";
-    const predDots = w.days.filter(x => x.predEnd != null).map(x => `<circle cx="${xOf(x.d).toFixed(1)}" cy="${yOf(x.predEnd).toFixed(1)}" r="2.8" fill="var(--accent)" fill-opacity="0.65"/>`).join("");
+    const predLine = predPts.length >= 2 ? `<polyline fill="none" stroke="var(--accent)" stroke-opacity="0.65" stroke-width="2" stroke-dasharray="5,4" points="${predPts.join(" ")}"/>` : "";
+    const predDots = w.days.filter(x => x.predEnd != null).map(x => `<circle cx="${xOf(x.d).toFixed(1)}" cy="${yOf(x.predEnd).toFixed(1)}" r="2.6" fill="var(--accent)" fill-opacity="0.75"/>`).join("");
     const actDays = w.days.filter(x => x.cum != null);
     const actPts = actDays.map(x => `${xOf(x.d).toFixed(1)},${yOf(x.cum).toFixed(1)}`);
     const actLine = actPts.length >= 2 ? `<polyline fill="none" stroke="var(--ok)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" points="${actPts.join(" ")}"/>` : "";
-    const actDots = actDays.map(x => `<circle cx="${xOf(x.d).toFixed(1)}" cy="${yOf(x.cum).toFixed(1)}" r="4.2" fill="var(--ok)" stroke="var(--panel)" stroke-width="1.5"/>`).join("");
+    const actDots = actDays.map(x => `<circle cx="${xOf(x.d).toFixed(1)}" cy="${yOf(x.cum).toFixed(1)}" r="4" fill="var(--ok)" stroke="var(--panel)" stroke-width="1.5"/>`).join("");
     const lastAct = actDays[actDays.length - 1];
-    const lastLbl = lastAct ? `<text x="${Math.min(W - pr, xOf(lastAct.d)).toFixed(1)}" y="${Math.max(pt + 12, yOf(lastAct.cum) - 8).toFixed(1)}" text-anchor="${lastAct.d >= 5 ? "end" : "middle"}" fill="var(--text)" font-size="12" font-weight="800">${shortNum(lastAct.cum)}</text>` : "";
+    const lastLbl = lastAct ? `<text x="${Math.min(W - pr, xOf(lastAct.d)).toFixed(1)}" y="${Math.max(pt + 12, yOf(lastAct.cum) - 8).toFixed(1)}" text-anchor="${lastAct.d >= 5 ? "end" : "middle"}" fill="var(--text)" font-size="11.5" font-weight="800">${shortNum(lastAct.cum)}</text>` : "";
+    const topHits = hasBd ? w.days.map(x => `<rect data-actday="${x.d}" x="${(pl + x.d * (cw / 7)).toFixed(1)}" y="${pt}" width="${(cw / 7).toFixed(1)}" height="${ch + pb}" fill="transparent" style="cursor:pointer"/>`).join("") : "";
+
+    let barPart = "";
+    if (hasBd) {
+      const hasCarry = w.days.some(x => x.predBreakdown && x.predBreakdown.carry >= 0.5);
+      const hasWhistle = w.days.some(x => x.predBreakdown && x.predBreakdown.whistle >= 0.5);
+      const activeSegs = BD_SEGS.filter(([k]) => (k !== "carry" || hasCarry) && (k !== "whistle" || hasWhistle));
+      const dayVals = [];
+      for (const x of w.days) {
+        if (x.predBreakdown) dayVals.push(x.predBreakdown.total);
+        if (x.daily != null) dayVals.push(x.daily);
+      }
+      const dScale = niceTicks(Math.max(100000, ...dayVals) * 1.08, 4);
+      const BH = 158, bpt = 12, bpb = 38, bch = BH - bpt - bpb;
+      const yDay = v => bpt + bch - (Math.max(0, v) / dScale.maxV) * bch;
+      const bw = Math.min(26, (cw / 7) * 0.56);
+
+      const bGrid = dScale.ticks.map((v, idx) => {
+        const y = yDay(v);
+        return `<line x1="${pl}" y1="${y.toFixed(1)}" x2="${W - pr}" y2="${y.toFixed(1)}" stroke="var(--line)" stroke-dasharray="${idx === 0 ? "" : "3,3"}" stroke-width="1"/>
+          <text x="${pl - 6}" y="${(y + 4).toFixed(1)}" text-anchor="end" fill="var(--dim)" font-size="11.5">${shortNum(v)}</text>`;
+      }).join("");
+
+      const bars = w.days.map(x => {
+        const cx = xOf(x.d), bx = cx - bw / 2, sel = x.d === selDay;
+        const bd = x.predBreakdown;
+        let acc = 0, segs = "";
+        if (bd) {
+          segs = BD_SEGS.filter(([k]) => (bd[k] || 0) >= 0.5).map(([k]) => {
+            const v = bd[k], y1 = yDay(acc + v), y0 = yDay(acc);
+            acc += v;
+            return `<rect x="${bx.toFixed(1)}" y="${y1.toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(1, y0 - y1).toFixed(1)}" fill="${BD_COLORS[k]}" fill-opacity="${sel ? "1" : "0.84"}" rx="1.5"/>`;
+          }).join("");
+        }
+        const hit = `<rect data-actday="${x.d}" x="${(pl + x.d * (cw / 7)).toFixed(1)}" y="${bpt}" width="${(cw / 7).toFixed(1)}" height="${bch + bpb}" fill="transparent" style="cursor:pointer"/>`;
+        return `<g>${sel ? `<rect x="${(bx - 4).toFixed(1)}" y="${bpt}" width="${(bw + 8).toFixed(1)}" height="${bch}" fill="var(--accent)" fill-opacity="0.1" rx="4"/>` : ""}${segs}${hit}</g>`;
+      }).join("");
+
+      // 日別実績スリム折れ線(②)
+      const dActRows = w.days.filter(x => x.daily != null);
+      let dLine = "";
+      if (dActRows.length >= 2) {
+        const pts = dActRows.map(x => `${xOf(x.d).toFixed(1)},${yDay(x.daily).toFixed(1)}`).join(" ");
+        dLine += `<polyline fill="none" stroke="var(--panel)" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" points="${pts}" style="pointer-events:none"/>
+          <polyline fill="none" stroke="var(--text)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${pts}" style="pointer-events:none"/>`;
+      }
+      dLine += dActRows.map(x => {
+        const up = x.predBreakdown ? x.daily >= x.predBreakdown.total : true;
+        return `<circle cx="${xOf(x.d).toFixed(1)}" cy="${yDay(x.daily).toFixed(1)}" r="3.2" fill="${up ? "#34d399" : "#fb7185"}" stroke="var(--panel)" stroke-width="1.2" style="pointer-events:none"/>`;
+      }).join("");
+
+      const bLabels = PKO.DAY_NAMES.map((dn, d) => {
+        const lb = dayLabel(w, d), sel = d === selDay;
+        return `<text x="${xOf(d).toFixed(1)}" y="${BH - 20}" text-anchor="middle" fill="${d === 5 ? "#3b82f6" : d === 6 ? "#ef4444" : (sel ? "var(--text)" : "var(--dim)")}" font-size="12" font-weight="${sel ? "800" : "700"}" style="pointer-events:none">${dn}</text>`
+          + (lb ? `<text x="${xOf(d).toFixed(1)}" y="${BH - 5}" text-anchor="middle" fill="${lb.kind === "pred" ? "var(--dim)" : "var(--ok)"}" fill-opacity="${lb.kind === "act" ? "1" : "0.7"}" font-size="10.5" font-weight="${lb.kind === "act" ? "800" : "600"}" style="pointer-events:none">${lb.text}</text>` : "");
+      }).join("");
+
+      const barLeg = activeSegs.map(([k, l]) => `<span><i class="leg-sq" style="background:${BD_COLORS[k]}"></i>${l}</span>`).join("")
+        + (dActRows.length ? `<span><i class="leg-dact"></i>日別実績</span>` : "");
+
+      barPart = `<div class="act-chart-subhead">
+          <span class="act-chart-ttl">日別予測内訳</span>
+          <div class="act-chart-leg">${barLeg}</div>
+        </div>
+        <svg viewBox="0 0 ${W} ${BH}" class="act-chart-svg" role="img" aria-label="月曜から日曜の日別予測内訳と日別実績グラフ">
+          ${bGrid}${bars}${dLine}${bLabels}
+        </svg>
+        ${actualDetailCard(w, selDay)}`;
+    }
+
     return `<div class="act-chart-wrap">
-      <div class="act-chart-leg">
-        <span><i class="leg-act"></i>実績</span>
-        <span><i class="leg-pred"></i>予測</span>
+      <div class="act-chart-subhead">
+        <span class="act-chart-ttl">累計（予測 vs 実績）</span>
+        <div class="act-chart-leg">
+          <span><i class="leg-act"></i>実績</span>
+          <span><i class="leg-pred"></i>予測</span>
+        </div>
       </div>
-      <svg viewBox="0 0 ${W} ${H}" class="act-chart-svg" role="img" aria-label="月曜から日曜の予測と実績の推移グラフ">
-        ${grid}${predLine}${predDots}${actLine}${actDots}${lastLbl}${xLabels}
+      <svg viewBox="0 0 ${W} ${H}" class="act-chart-svg" role="img" aria-label="月曜から日曜の予測と実績の累計推移グラフ">
+        ${grid}${hi}${predLine}${predDots}${actLine}${actDots}${lastLbl}${xLabels}${topHits}
       </svg>
+      ${barPart}
     </div>`;
   }
 
@@ -556,7 +662,7 @@
       }
     });
 
-    // 右カード: 折れ線グラフ(5〜6本目盛り)
+    // 右カード: プランB 上下2段(上:累計折れ線 / 下:日別内訳積み上げ棒＋日別実績スリム折れ線)。予測がないときは1段折れ線
     const cxCard = rx + memW + gap;
     rrect(cxCard, cardY, chW, cardH, 20);
     g.fillStyle = "rgba(30, 41, 59, 0.80)";
@@ -565,75 +671,191 @@
     g.lineWidth = 2;
     g.stroke();
 
-    g.fillStyle = "#e2e8f0";
-    g.font = `800 19px ${font}`;
-    g.fillText("予測 vs 実績（累計）", cxCard + 20, cardY + 38);
+    const hasShareBd = ctx.w.days.some(x => x.predBreakdown);
+    const gx = cxCard + 68, gw = chW - 86;
+    const cx = d => gx + (d + 0.5) * (gw / 7);
 
-    // 凡例
-    g.fillStyle = "#4ade80"; g.fillRect(cxCard + chW - 145, cardY + 26, 16, 5);
-    g.fillStyle = "#cbd5e1"; g.font = `600 15px ${font}`; g.fillText("実績", cxCard + chW - 124, cardY + 35);
-    g.fillStyle = "#818cf8"; g.fillRect(cxCard + chW - 78, cardY + 26, 16, 5);
-    g.fillStyle = "#cbd5e1"; g.fillText("予測", cxCard + chW - 57, cardY + 35);
+    if (hasShareBd) {
+      // --- 上段：累計（予測 vs 実績） ---
+      g.fillStyle = "#e2e8f0";
+      g.font = `800 17px ${font}`;
+      g.fillText("累計（予測 vs 実績）", cxCard + 18, cardY + 32);
+      g.fillStyle = "#4ade80"; g.fillRect(cxCard + chW - 140, cardY + 22, 14, 4);
+      g.fillStyle = "#cbd5e1"; g.font = `600 13.5px ${font}`; g.fillText("実績", cxCard + chW - 122, cardY + 30);
+      g.fillStyle = "#818cf8"; g.fillRect(cxCard + chW - 76, cardY + 22, 14, 4);
+      g.fillStyle = "#cbd5e1"; g.fillText("予測", cxCard + chW - 58, cardY + 30);
 
-    const gx = cxCard + 64, gy = cardY + 66, gw = chW - 86, gh = 358;
-    const vals = [];
-    for (const x of ctx.w.days) { if (x.predEnd != null) vals.push(x.predEnd); if (x.cum != null) vals.push(x.cum); }
-    const { maxV, ticks } = niceTicks(Math.max(100000, ...vals) * 1.04);
-    const cx = d => gx + (d / 6) * gw;
-    const cy = v => gy + gh - (Math.max(0, v) / maxV) * gh;
+      const topY = cardY + 50, topH = 172;
+      const vals = [];
+      for (const x of ctx.w.days) { if (x.predEnd != null) vals.push(x.predEnd); if (x.cum != null) vals.push(x.cum); }
+      const cumScale = niceTicks(Math.max(100000, ...vals) * 1.06, 3);
+      const yCum = v => topY + topH - (Math.max(0, v) / cumScale.maxV) * topH;
 
-    // 横グリッド(5〜6本)
-    ticks.forEach((v, idx) => {
-      const y = cy(v);
-      g.strokeStyle = idx === 0 ? "rgba(148, 163, 184, 0.45)" : "rgba(148, 163, 184, 0.22)";
-      g.lineWidth = 1.5;
-      g.setLineDash(idx === 0 ? [] : [5, 5]);
-      g.beginPath(); g.moveTo(gx, y); g.lineTo(gx + gw, y); g.stroke();
-      g.setLineDash([]);
-      g.fillStyle = "#94a3b8";
-      g.font = `600 15px ${font}`;
-      const lbl = shortNum(v);
-      g.fillText(lbl, gx - 8 - g.measureText(lbl).width, y + 5);
-    });
+      cumScale.ticks.forEach((v, idx) => {
+        const y = yCum(v);
+        g.strokeStyle = idx === 0 ? "rgba(148, 163, 184, 0.45)" : "rgba(148, 163, 184, 0.2)";
+        g.lineWidth = 1.2;
+        g.setLineDash(idx === 0 ? [] : [4, 4]);
+        g.beginPath(); g.moveTo(gx, y); g.lineTo(gx + gw, y); g.stroke();
+        g.setLineDash([]);
+        g.fillStyle = "#94a3b8"; g.font = `600 13px ${font}`;
+        const lbl = shortNum(v);
+        g.fillText(lbl, gx - 8 - g.measureText(lbl).width, y + 4);
+      });
 
-    // 予測線
-    const pDays = ctx.w.days.filter(x => x.predEnd != null);
-    if (pDays.length >= 2) {
-      g.strokeStyle = "#818cf8";
-      g.lineWidth = 3.5;
-      g.setLineDash([8, 6]);
-      g.beginPath();
-      pDays.forEach((x, i) => { if (i === 0) g.moveTo(cx(x.d), cy(x.predEnd)); else g.lineTo(cx(x.d), cy(x.predEnd)); });
-      g.stroke();
-      g.setLineDash([]);
-    }
-    // 実績線
-    if (actDays.length >= 2) {
-      g.strokeStyle = "#4ade80";
-      g.lineWidth = 5;
-      g.lineCap = "round"; g.lineJoin = "round";
-      g.beginPath();
-      actDays.forEach((x, i) => { if (i === 0) g.moveTo(cx(x.d), cy(x.cum)); else g.lineTo(cx(x.d), cy(x.cum)); });
-      g.stroke();
-    }
-    actDays.forEach(x => {
-      g.beginPath(); g.arc(cx(x.d), cy(x.cum), 7, 0, Math.PI * 2);
-      g.fillStyle = "#4ade80"; g.fill();
-      g.strokeStyle = "#0f172a"; g.lineWidth = 2.5; g.stroke();
-    });
-
-    // 曜日ラベル + 下にその日の獲得分(実績=緑 / 予測=薄灰、すべてk表示統一)
-    PKO.DAY_NAMES.forEach((dn, d) => {
-      g.fillStyle = d === 5 ? "#60a5fa" : d === 6 ? "#f87171" : "#cbd5e1";
-      g.font = `700 17px ${font}`;
-      g.fillText(dn, cx(d) - 8, gy + gh + 26);
-      const lb = dayLabel(ctx.w, d);
-      if (lb) {
-        g.fillStyle = lb.kind === "act" ? "#4ade80" : lb.kind === "cum" ? "rgba(74, 222, 128, 0.65)" : "rgba(148, 163, 184, 0.72)";
-        g.font = `${lb.kind === "act" ? "800" : "600"} 13px ${font}`;
-        g.fillText(lb.text, cx(d) - g.measureText(lb.text).width / 2, gy + gh + 46);
+      const pDays = ctx.w.days.filter(x => x.predEnd != null);
+      if (pDays.length >= 2) {
+        g.strokeStyle = "#818cf8"; g.lineWidth = 3; g.setLineDash([7, 5]);
+        g.beginPath();
+        pDays.forEach((x, i) => { if (i === 0) g.moveTo(cx(x.d), yCum(x.predEnd)); else g.lineTo(cx(x.d), yCum(x.predEnd)); });
+        g.stroke(); g.setLineDash([]);
       }
-    });
+      if (actDays.length >= 2) {
+        g.strokeStyle = "#4ade80"; g.lineWidth = 4.2; g.lineCap = "round"; g.lineJoin = "round";
+        g.beginPath();
+        actDays.forEach((x, i) => { if (i === 0) g.moveTo(cx(x.d), yCum(x.cum)); else g.lineTo(cx(x.d), yCum(x.cum)); });
+        g.stroke();
+      }
+      actDays.forEach(x => {
+        g.beginPath(); g.arc(cx(x.d), yCum(x.cum), 5.5, 0, Math.PI * 2);
+        g.fillStyle = "#4ade80"; g.fill();
+        g.strokeStyle = "#0f172a"; g.lineWidth = 2; g.stroke();
+      });
+
+      // 区切り線
+      const sepY = cardY + 240;
+      g.strokeStyle = "rgba(148, 163, 184, 0.22)"; g.lineWidth = 1.2;
+      g.beginPath(); g.moveTo(cxCard + 16, sepY); g.lineTo(cxCard + chW - 16, sepY); g.stroke();
+
+      // --- 下段：日別内訳＋日別実績スリム折れ線 ---
+      g.fillStyle = "#e2e8f0"; g.font = `800 16px ${font}`;
+      g.fillText("日別内訳", cxCard + 18, sepY + 26);
+
+      const hasCarryS = ctx.w.days.some(x => x.predBreakdown && x.predBreakdown.carry >= 0.5);
+      const hasWhistleS = ctx.w.days.some(x => x.predBreakdown && x.predBreakdown.whistle >= 0.5);
+      const actDailyRows = ctx.w.days.filter(x => x.daily != null);
+      const activeSegsS = BD_SEGS.filter(([k]) => (k !== "carry" || hasCarryS) && (k !== "whistle" || hasWhistleS));
+      let legX = cxCard + 94;
+      g.font = `600 12px ${font}`;
+      activeSegsS.forEach(([k, l]) => {
+        g.fillStyle = BD_COLORS[k]; g.fillRect(legX, sepY + 16, 10, 10);
+        g.fillStyle = "#cbd5e1"; g.fillText(l, legX + 13, sepY + 25);
+        legX += g.measureText(l).width + 21;
+      });
+      if (actDailyRows.length && legX + 58 < cxCard + chW - 8) {
+        g.strokeStyle = "#f8fafc"; g.lineWidth = 2.2;
+        g.beginPath(); g.moveTo(legX, sepY + 21); g.lineTo(legX + 12, sepY + 21); g.stroke();
+        g.fillStyle = "#cbd5e1"; g.fillText("実績", legX + 16, sepY + 25);
+      }
+
+      const botY = sepY + 42, botH = 166;
+      const dVals = [];
+      for (const x of ctx.w.days) { if (x.predBreakdown) dVals.push(x.predBreakdown.total); if (x.daily != null) dVals.push(x.daily); }
+      const dayScale = niceTicks(Math.max(100000, ...dVals) * 1.08, 3);
+      const yDay = v => botY + botH - (Math.max(0, v) / dayScale.maxV) * botH;
+      const bw = Math.min(34, (gw / 7) * 0.54);
+
+      dayScale.ticks.forEach((v, idx) => {
+        const y = yDay(v);
+        g.strokeStyle = idx === 0 ? "rgba(148, 163, 184, 0.45)" : "rgba(148, 163, 184, 0.2)";
+        g.lineWidth = 1.2;
+        g.setLineDash(idx === 0 ? [] : [4, 4]);
+        g.beginPath(); g.moveTo(gx, y); g.lineTo(gx + gw, y); g.stroke();
+        g.setLineDash([]);
+        g.fillStyle = "#94a3b8"; g.font = `600 13px ${font}`;
+        const lbl = shortNum(v);
+        g.fillText(lbl, gx - 8 - g.measureText(lbl).width, y + 4);
+      });
+
+      ctx.w.days.forEach(x => {
+        const bd = x.predBreakdown;
+        if (!bd) return;
+        const bx = cx(x.d) - bw / 2;
+        let acc = 0;
+        BD_SEGS.filter(([k]) => (bd[k] || 0) >= 0.5).forEach(([k]) => {
+          const v = bd[k], y1 = yDay(acc + v), y0 = yDay(acc);
+          acc += v;
+          g.fillStyle = BD_COLORS[k];
+          g.fillRect(bx, y1, bw, Math.max(1.5, y0 - y1));
+        });
+      });
+
+      if (actDailyRows.length >= 2) {
+        g.strokeStyle = "#0f172a"; g.lineWidth = 5; g.lineCap = "round"; g.lineJoin = "round";
+        g.beginPath();
+        actDailyRows.forEach((x, i) => { if (i === 0) g.moveTo(cx(x.d), yDay(x.daily)); else g.lineTo(cx(x.d), yDay(x.daily)); });
+        g.stroke();
+        g.strokeStyle = "#f8fafc"; g.lineWidth = 2.4;
+        g.beginPath();
+        actDailyRows.forEach((x, i) => { if (i === 0) g.moveTo(cx(x.d), yDay(x.daily)); else g.lineTo(cx(x.d), yDay(x.daily)); });
+        g.stroke();
+      }
+      actDailyRows.forEach(x => {
+        const up = x.predBreakdown ? x.daily >= x.predBreakdown.total : true;
+        g.beginPath(); g.arc(cx(x.d), yDay(x.daily), 4.2, 0, Math.PI * 2);
+        g.fillStyle = up ? "#34d399" : "#fb7185"; g.fill();
+        g.strokeStyle = "#0f172a"; g.lineWidth = 1.6; g.stroke();
+      });
+
+      PKO.DAY_NAMES.forEach((dn, d) => {
+        g.fillStyle = d === 5 ? "#60a5fa" : d === 6 ? "#f87171" : "#cbd5e1";
+        g.font = `700 15px ${font}`;
+        g.fillText(dn, cx(d) - g.measureText(dn).width / 2, botY + botH + 22);
+        const lb = dayLabel(ctx.w, d);
+        if (lb) {
+          g.fillStyle = lb.kind === "act" ? "#4ade80" : lb.kind === "cum" ? "rgba(74, 222, 128, 0.65)" : "rgba(148, 163, 184, 0.78)";
+          g.font = `${lb.kind === "act" ? "800" : "600"} 12.5px ${font}`;
+          g.fillText(lb.text, cx(d) - g.measureText(lb.text).width / 2, botY + botH + 40);
+        }
+      });
+    } else {
+      g.fillStyle = "#e2e8f0";
+      g.font = `800 19px ${font}`;
+      g.fillText("予測 vs 実績（累計）", cxCard + 20, cardY + 38);
+      g.fillStyle = "#4ade80"; g.fillRect(cxCard + chW - 145, cardY + 26, 16, 5);
+      g.fillStyle = "#cbd5e1"; g.font = `600 15px ${font}`; g.fillText("実績", cxCard + chW - 124, cardY + 35);
+      g.fillStyle = "#818cf8"; g.fillRect(cxCard + chW - 78, cardY + 26, 16, 5);
+      g.fillStyle = "#cbd5e1"; g.fillText("予測", cxCard + chW - 57, cardY + 35);
+
+      const gy = cardY + 66, gh = 358;
+      const vals = [];
+      for (const x of ctx.w.days) { if (x.predEnd != null) vals.push(x.predEnd); if (x.cum != null) vals.push(x.cum); }
+      const { maxV, ticks } = niceTicks(Math.max(100000, ...vals) * 1.04);
+      const cy = v => gy + gh - (Math.max(0, v) / maxV) * gh;
+      ticks.forEach((v, idx) => {
+        const y = cy(v);
+        g.strokeStyle = idx === 0 ? "rgba(148, 163, 184, 0.45)" : "rgba(148, 163, 184, 0.22)";
+        g.lineWidth = 1.5;
+        g.setLineDash(idx === 0 ? [] : [5, 5]);
+        g.beginPath(); g.moveTo(gx, y); g.lineTo(gx + gw, y); g.stroke();
+        g.setLineDash([]);
+        g.fillStyle = "#94a3b8"; g.font = `600 15px ${font}`;
+        const lbl = shortNum(v);
+        g.fillText(lbl, gx - 8 - g.measureText(lbl).width, y + 5);
+      });
+      if (actDays.length >= 2) {
+        g.strokeStyle = "#4ade80"; g.lineWidth = 5; g.lineCap = "round"; g.lineJoin = "round";
+        g.beginPath();
+        actDays.forEach((x, i) => { if (i === 0) g.moveTo(cx(x.d), cy(x.cum)); else g.lineTo(cx(x.d), cy(x.cum)); });
+        g.stroke();
+      }
+      actDays.forEach(x => {
+        g.beginPath(); g.arc(cx(x.d), cy(x.cum), 7, 0, Math.PI * 2);
+        g.fillStyle = "#4ade80"; g.fill();
+        g.strokeStyle = "#0f172a"; g.lineWidth = 2.5; g.stroke();
+      });
+      PKO.DAY_NAMES.forEach((dn, d) => {
+        g.fillStyle = d === 5 ? "#60a5fa" : d === 6 ? "#f87171" : "#cbd5e1";
+        g.font = `700 17px ${font}`;
+        g.fillText(dn, cx(d) - 8, gy + gh + 26);
+        const lb = dayLabel(ctx.w, d);
+        if (lb) {
+          g.fillStyle = lb.kind === "act" ? "#4ade80" : lb.kind === "cum" ? "rgba(74, 222, 128, 0.65)" : "rgba(148, 163, 184, 0.72)";
+          g.font = `${lb.kind === "act" ? "800" : "600"} 13px ${font}`;
+          g.fillText(lb.text, cx(d) - g.measureText(lb.text).width / 2, gy + gh + 46);
+        }
+      });
+    }
 
     // フッター
     g.fillStyle = "#64748b";
@@ -773,14 +995,37 @@
       </div><p class="note" style="margin:6px 0 8px;">${activeSrc === "rebuild" ? `立て直し(${esc(rbNote)})から先を新しい予測で塗り替えています。` : "週はじめに計算した予定と比べています。"}</p>` : ""}
       ${result ? "" : '<p class="note">最適化の結果がないため、予測は出せません。</p>'}
       ${whistleBadgeHtml}
-      ${actualChartSvg(w)}
+      ${(() => {
+        const lastActD = w.days.filter(x => x.cum != null).slice(-1)[0];
+        const selDay = actSelDay != null ? actSelDay : (lastActD ? lastActD.d : 0);
+        return actualChartSvg(w, selDay);
+      })()}
       <div class="btnrow act-share-row">
         <button type="button" class="btn primary btn-x" id="btnActShareImg">${X_SVG}<span>で共有 / PNG保存</span></button>
       </div>
       <div class="msg" id="actShareMsg"></div>
-      <div class="tablewrap"><table class="ing act-table"><thead><tr><th>曜</th><th>実績</th><th>日分</th><th>予測</th><th>差</th><th>1日計予</th></tr></thead><tbody>
-      ${w.days.map(x => `<tr><td class="act-day">${PKO.DAY_NAMES[x.d]}</td><td>${x.cum != null ? fmt(x.cum) : "–"}</td><td>${x.daily != null ? fmt(x.daily) : "–"}</td><td>${x.pred != null ? fmt(x.pred) : "–"}</td><td>${diff(x.cum, x.pred)}</td><td>${x.predEnd != null ? fmt(x.predEnd) : "–"}</td></tr>`).join("")}
-      </tbody></table></div>
+      <div class="act-pred-sw act-tbl-sw" role="tablist" aria-label="表の表示切替">
+        <button type="button" class="act-sw-btn${actTableMode === "cum" ? " active" : ""}" data-tblmode="cum" role="tab" aria-selected="${actTableMode === "cum"}">累計</button>
+        <button type="button" class="act-sw-btn${actTableMode === "dailySum" ? " active" : ""}" data-tblmode="dailySum" role="tab" aria-selected="${actTableMode === "dailySum"}">日別＋計</button>
+      </div>
+      <div class="tablewrap"><table class="ing act-table">${(() => {
+        const diffK = (a, b) => a == null || b == null ? "–" : `<span class="${a >= b ? "pos" : "neg"}">${a >= b ? "+" : ""}${fmtK(a - b)}</span>`;
+        if (actTableMode === "dailySum") {
+          const lastActX = w.days.filter(x => x.cum != null).slice(-1)[0];
+          const weekPredTot = w.days[6] && w.days[6].predEnd != null ? w.days[6].predEnd : null;
+          const rowsHtml = w.days.map(x => {
+            const p = predDailyAt(w, x.d);
+            return `<tr><td class="act-day">${PKO.DAY_NAMES[x.d]}</td><td>${p != null ? fmtK(p) : "–"}</td><td>${x.daily != null ? fmtK(x.daily) : "–"}</td><td>${diffK(x.daily, p)}</td></tr>`;
+          }).join("");
+          const footHtml = `<tr class="act-sum-row"><td class="act-day">計</td><td>${weekPredTot != null ? fmtK(weekPredTot) : "–"}</td><td>${lastActX ? fmtK(lastActX.cum) : "–"}</td><td>${lastActX && lastActX.pred != null ? diffK(lastActX.cum, lastActX.pred) : "–"}</td></tr>`;
+          return `<thead><tr><th>曜</th><th>日別予測</th><th>日別実績</th><th>日別の差</th></tr></thead><tbody>${rowsHtml}${footHtml}</tbody>`;
+        }
+        const rowsHtml = w.days.map(x => {
+          const p = x.pred != null ? x.pred : x.predEnd;
+          return `<tr><td class="act-day">${PKO.DAY_NAMES[x.d]}</td><td>${p != null ? fmtK(p) : "–"}</td><td>${x.cum != null ? fmtK(x.cum) : "–"}</td><td>${diffK(x.cum, x.pred)}</td></tr>`;
+        }).join("");
+        return `<thead><tr><th>曜</th><th>累計予測</th><th>累計実績</th><th>累計の差</th></tr></thead><tbody>${rowsHtml}</tbody>`;
+      })()}</table></div>
       <p class="note">予測は最適化の結果から出した目安です(きのみ・スキルはその日の分を24時間に均等に、料理は条件タブの料理の時刻に足しています)。</p>
       ${whistleListHtml}
       <details class="fold"${editRecId ? " open" : ""}><summary>記録の一覧(${recs.length})</summary><div class="inner">${recs.slice().reverse().map(r => {
@@ -856,7 +1101,11 @@
     host.addEventListener("click", async ev => {
       const t = ev.target.closest("button") || ev.target;
       const pbtn = t.closest("[data-predsrc]");
-      if (pbtn) { predSource = pbtn.dataset.predsrc; actualHtml(); return; }
+      if (pbtn) { predSource = pbtn.dataset.predsrc; actualHtml(true); return; }
+      const tbtn = t.closest("[data-tblmode]");
+      if (tbtn) { actTableMode = tbtn.dataset.tblmode; actualHtml(true); return; }
+      const dHit = ev.target.closest("[data-actday]");
+      if (dHit) { actSelDay = Number(dHit.dataset.actday); actualHtml(true); return; }
       if (t.id === "btnActShareImg" || t.id === "btnAfterRecShare") { justRecorded = false; openShareModal(); return; }
       if (t.id === "btnActCopyTxt" && lastShareCtx) {
         try { await navigator.clipboard.writeText(buildShareText(lastShareCtx)); say($("actShareMsg"), "実績テキストをコピーしました", true); }

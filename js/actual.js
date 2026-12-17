@@ -93,6 +93,11 @@
       for (const x of weekWhistles) if (x.d <= d) s += x.entry.berryTotal;
       return s;
     };
+    const whistleAtDay = d => {
+      let s = 0;
+      for (const x of weekWhistles) if (x.d === d) s += x.entry.berryTotal;
+      return s;
+    };
     let prevCum = 0, prevKnown = true;
     for (const x of days) {
       x.cum = x.rec ? x.rec.total : null;
@@ -100,6 +105,7 @@
       if (x.rec) { prevCum = x.cum; prevKnown = true; } else prevKnown = false;
       const basePred = x.rec && result ? PKO.predictedCumAt(result, x.d, x.info.hours, PKO.timingOf(cond, x.d).mealT) : null;
       const baseEnd = result ? PKO.predictedDayEnd(result, x.d) : null;
+      const wDay = weekWhistles.length ? whistleAtDay(x.d) : 0;
       if (weekWhistles.length) {
         const recTs = x.rec ? new Date(x.rec.at).getTime() : NaN;
         x.pred = basePred != null ? basePred + (Number.isFinite(recTs) ? whistleUpToTime(recTs) : 0) : null;
@@ -108,6 +114,8 @@
         x.pred = basePred;
         x.predEnd = baseEnd;
       }
+      x.predBreakdown = result ? PKO.dailyPredBreakdown(result, x.d, wDay) : null;
+      x.predDaily = x.predBreakdown ? x.predBreakdown.total : null;
     }
     const out = { week, days };
     if (weekWhistles.length) {
@@ -298,25 +306,68 @@
     return PKO.saveWhistleLogs(list);
   };
 
+  // 1日分の予測内訳({ carry, berry, skill, recipe, whistle, total })。
+  // dayBerry/daySkill がない古い保存結果でも、dayE と週の breakdown 比率から按分して出す
+  PKO.dailyPredBreakdown = function (result, d, whistleDayE) {
+    if (!result || !result.dayTot) return null;
+    const whistle = Math.max(0, Number(whistleDayE) || 0);
+    const recipe = [0, 1, 2].reduce((a, k) => a + (result.meals && result.meals[3 * d + k] ? (Number(result.meals[3 * d + k].energy) || 0) : 0), 0);
+    const dayE = result.dayE ? (Number(result.dayE[d]) || 0) : Math.max(0, (Number(result.dayTot[d]) || 0) - recipe);
+    const carryRaw = d === 0
+      ? (Number.isFinite(Number(result.carryBoostE)) ? Number(result.carryBoostE) : (result.condSnapshot && !result.rebuild ? (Number(result.condSnapshot.carryBoost) || 0) : 0))
+      : 0;
+    const carry = Math.max(0, Math.min(dayE, carryRaw));
+    let berry = 0, skill = 0;
+    if (Array.isArray(result.dayBerry) && Array.isArray(result.daySkill)) {
+      berry = Math.max(0, Number(result.dayBerry[d]) || 0);
+      skill = Math.max(0, Number(result.daySkill[d]) || 0);
+    } else {
+      const rem = Math.max(0, dayE - carry);
+      const bTot = result.breakdown ? Math.max(0, (Number(result.breakdown.berry) || 0) - carryRaw) : 0;
+      const sTot = result.breakdown ? Math.max(0, Number(result.breakdown.skill) || 0) : 0;
+      const ratio = (bTot + sTot) > 0 ? sTot / (bTot + sTot) : 0;
+      skill = rem * ratio;
+      berry = rem - skill;
+    }
+    const total = carry + berry + skill + recipe + whistle;
+    return { carry, berry, skill, recipe, whistle, total };
+  };
+
   // 立て直し後の予測:立て直し開始より前は週はじめの予定(planRes)、開始以降は立て直し結果(rbRes)をつなぐ
   PKO.combinedPrediction = function (planRes, rbRes, cond) {
     if (!rbRes || !rbRes.rebuild || !rbRes.dayTot) return planRes || null;
     const rb = rbRes.rebuild;
     const d0 = Math.floor(rb.startBlock / 3), b0 = rb.startBlock % 3;
     const startH = PKO.timingOf ? PKO.timingOf(cond, d0).blockStart[b0] : (PKO.BLOCK_START[b0] || 0);
+    const frac = Math.max(0, Math.min(1, startH / 24));
     const dayE = new Array(7).fill(0), dayTot = new Array(7).fill(0), meals = new Array(21);
+    const dayBerry = new Array(7).fill(0), daySkill = new Array(7).fill(0);
     const pDayE = d => planRes && planRes.dayE ? planRes.dayE[d] : (planRes && planRes.dayTot ? planRes.dayTot[d] - [0, 1, 2].reduce((a, k) => a + ((planRes.meals && planRes.meals[3 * d + k]) ? planRes.meals[3 * d + k].energy : 0), 0) : 0);
     const rDayE = d => rbRes.dayE ? rbRes.dayE[d] : rbRes.dayTot[d] - [0, 1, 2].reduce((a, k) => a + ((rbRes.meals && rbRes.meals[3 * d + k]) ? rbRes.meals[3 * d + k].energy : 0), 0);
+    const pCarry = planRes ? (Number.isFinite(Number(planRes.carryBoostE)) ? Number(planRes.carryBoostE) : (planRes.condSnapshot ? (Number(planRes.condSnapshot.carryBoost) || 0) : 0)) : 0;
+    const carryBoostE = d0 > 0 || frac > 0 ? pCarry : 0;
     for (let m = 0; m < 21; m++) {
       const src = m < rb.startMeal ? planRes : rbRes;
       meals[m] = src && src.meals && src.meals[m] ? src.meals[m] : { energy: 0 };
     }
     for (let d = 0; d < 7; d++) {
-      if (d < d0) dayE[d] = pDayE(d);
-      else if (d === d0) dayE[d] = pDayE(d) * Math.max(0, Math.min(1, startH / 24)) + rDayE(d);
-      else dayE[d] = rDayE(d);
+      const pb = planRes ? PKO.dailyPredBreakdown(planRes, d, 0) : null;
+      const rbd = PKO.dailyPredBreakdown(rbRes, d, 0);
+      if (d < d0) {
+        dayE[d] = pDayE(d);
+        dayBerry[d] = pb ? pb.berry : 0;
+        daySkill[d] = pb ? pb.skill : 0;
+      } else if (d === d0) {
+        dayE[d] = pDayE(d) * frac + rDayE(d);
+        dayBerry[d] = (pb ? pb.berry * frac : 0) + (rbd ? rbd.berry : 0);
+        daySkill[d] = (pb ? pb.skill * frac : 0) + (rbd ? rbd.skill : 0);
+      } else {
+        dayE[d] = rDayE(d);
+        dayBerry[d] = rbd ? rbd.berry : 0;
+        daySkill[d] = rbd ? rbd.skill : 0;
+      }
       dayTot[d] = dayE[d] + meals[3 * d].energy + meals[3 * d + 1].energy + meals[3 * d + 2].energy;
     }
-    return { dayTot, dayE, meals };
+    return { dayTot, dayE, dayBerry, daySkill, carryBoostE, meals };
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);
