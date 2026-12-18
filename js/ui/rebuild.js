@@ -297,11 +297,18 @@
       else if (k === "d" || k === "k") x[k] = Number(t.value);
       else if (k === "cc") x.cc = Math.min(70, Math.max(0, Math.floor(Number(t.value) || 0)));
       else if (k === "pot") x.pot = Math.max(0, Math.floor(Number(t.value) || 0));
-      save(); renderForm();
+      save();
+      // 打つ欄の確定では入力欄を描き直さない(描き直すと、押している最中の「立て直す」が消える)。丸めた値だけ欄に戻す
+      if (k === "cc" || k === "pot") t.value = x[k];
+      else renderForm();
     });
     host.addEventListener("click", ev => {
       const id = ev.target.id;
-      if (id === "rbRun") run();
+      if (id === "rbRun") {
+        const a = document.activeElement;
+        if (a && a.matches && a.matches('[data-rb="cc"], [data-rb="pot"]')) a.blur();   // 打ったばかりの値を確定してから計算する
+        run();
+      }
       else if (id === "rbJumpResult") { const el = $("rebuildResultHost"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }
       else if (id === "rbCancel") { if (PKO.cancelOptimizer()) { running = false; setMsg("中止しました"); } $("rbRun").disabled = false; $("rbCancel").classList.add("hidden"); $("rbBar").classList.add("hidden"); }
       else if (id === "rbCopyStock") { const s = {}; for (const n of ING_NAMES) { const v = Math.max(0, Math.floor(Number(S().stock[n]) || 0)); if (v) s[n] = v; } PKO.setRebuildStock(s); }
