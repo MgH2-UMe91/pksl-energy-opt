@@ -116,6 +116,10 @@
       }
       x.predBreakdown = result ? PKO.dailyPredBreakdown(result, x.d, wDay) : null;
       x.predDaily = x.predBreakdown ? x.predBreakdown.total : null;
+      // その日の途中までの実績と比べるための予測(記録の時刻までの分。1日の終わりまで記録した日は predDaily と同じ)
+      const rest = x.pred != null && x.predEnd != null ? Math.max(0, x.predEnd - x.pred) : 0;
+      x.predDailyCmp = x.predDaily != null ? Math.max(0, x.predDaily - rest) : null;
+      x.partialDay = x.predDaily != null && x.predDailyCmp < x.predDaily - 0.5;
     }
     const out = { week, days };
     if (weekWhistles.length) {

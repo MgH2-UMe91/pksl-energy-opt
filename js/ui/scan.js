@@ -295,7 +295,8 @@
     if (!x || !x.predBreakdown) return "";
     const bd = x.predBreakdown;
     const hasAct = x.daily != null;
-    const dDiff = hasAct ? x.daily - bd.total : null;
+    const cmpPred = x.predDailyCmp != null ? x.predDailyCmp : bd.total;
+    const dDiff = hasAct ? x.daily - cmpPred : null;
     const diffCls = dDiff == null ? "" : (dDiff >= 0 ? "pos" : "neg");
     const diffStr = dDiff == null ? "–" : `${dDiff >= 0 ? "+" : ""}${fmtK(dDiff)}`;
     const rightRows = BD_SEGS.filter(([k]) => (bd[k] || 0) >= 0.5).map(([k, lbl]) =>
@@ -304,7 +305,7 @@
     return `<div class="act-day-card" aria-live="polite">
       <div class="act-day-left">
         <div class="act-day-ttl">${PKO.DAY_NAMES[selDay]}曜</div>
-        <div class="act-bd-row"><span>予測</span><b>${fmtK(bd.total)}</b></div>
+        <div class="act-bd-row"><span>${x.partialDay && hasAct ? "予測(記録の時刻まで)" : "予測"}</span><b>${fmtK(x.partialDay && hasAct ? cmpPred : bd.total)}</b></div>
         <div class="act-bd-row"><span>実績</span><b>${hasAct ? fmtK(x.daily) : "–"}</b></div>
         <div class="act-bd-row"><span>差</span><b class="${diffCls}">${diffStr}</b></div>
       </div>
@@ -388,7 +389,7 @@
           <polyline fill="none" stroke="var(--text)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" points="${pts}" style="pointer-events:none"/>`;
       }
       dLine += dActRows.map(x => {
-        const up = x.predBreakdown ? x.daily >= x.predBreakdown.total : true;
+        const up = x.predBreakdown ? x.daily >= (x.predDailyCmp != null ? x.predDailyCmp : x.predBreakdown.total) : true;
         return `<circle cx="${xOf(x.d).toFixed(1)}" cy="${yDay(x.daily).toFixed(1)}" r="3.2" fill="${up ? "#34d399" : "#fb7185"}" stroke="var(--panel)" stroke-width="1.2" style="pointer-events:none"/>`;
       }).join("");
 
@@ -791,7 +792,7 @@
         g.stroke();
       }
       actDailyRows.forEach(x => {
-        const up = x.predBreakdown ? x.daily >= x.predBreakdown.total : true;
+        const up = x.predBreakdown ? x.daily >= (x.predDailyCmp != null ? x.predDailyCmp : x.predBreakdown.total) : true;
         g.beginPath(); g.arc(cx(x.d), yDay(x.daily), 4.2, 0, Math.PI * 2);
         g.fillStyle = up ? "#34d399" : "#fb7185"; g.fill();
         g.strokeStyle = "#0f172a"; g.lineWidth = 1.6; g.stroke();
@@ -1012,12 +1013,13 @@
         const diffK = (a, b) => a == null || b == null ? "–" : `<span class="${a >= b ? "pos" : "neg"}">${a >= b ? "+" : ""}${fmtK(a - b)}</span>`;
         if (actTableMode === "dailySum") {
           const lastActX = w.days.filter(x => x.cum != null).slice(-1)[0];
-          const weekPredTot = w.days[6] && w.days[6].predEnd != null ? w.days[6].predEnd : null;
           const rowsHtml = w.days.map(x => {
-            const p = predDailyAt(w, x.d);
-            return `<tr><td class="act-day">${PKO.DAY_NAMES[x.d]}</td><td>${p != null ? fmtK(p) : "–"}</td><td>${x.daily != null ? fmtK(x.daily) : "–"}</td><td>${diffK(x.daily, p)}</td></tr>`;
+            const full = predDailyAt(w, x.d);
+            const part = x.daily != null && x.partialDay && x.predDailyCmp != null;   // 途中までの記録の日は、記録の時刻までの予測で比べる
+            const p = part ? x.predDailyCmp : full;
+            return `<tr><td class="act-day">${PKO.DAY_NAMES[x.d]}</td><td>${p != null ? fmtK(p) : "–"}${part ? "<sup>*</sup>" : ""}</td><td>${x.daily != null ? fmtK(x.daily) : "–"}</td><td>${diffK(x.daily, p)}</td></tr>`;
           }).join("");
-          const footHtml = `<tr class="act-sum-row"><td class="act-day">計</td><td>${weekPredTot != null ? fmtK(weekPredTot) : "–"}</td><td>${lastActX ? fmtK(lastActX.cum) : "–"}</td><td>${lastActX && lastActX.pred != null ? diffK(lastActX.cum, lastActX.pred) : "–"}</td></tr>`;
+          const footHtml = `<tr class="act-sum-row"><td class="act-day">計${lastActX ? `<small>(${PKO.DAY_NAMES[lastActX.d]}まで)</small>` : ""}</td><td>${lastActX && lastActX.pred != null ? fmtK(lastActX.pred) : "–"}</td><td>${lastActX ? fmtK(lastActX.cum) : "–"}</td><td>${lastActX && lastActX.pred != null ? diffK(lastActX.cum, lastActX.pred) : "–"}</td></tr>`;
           return `<thead><tr><th>曜</th><th>日別予測</th><th>日別実績</th><th>日別の差</th></tr></thead><tbody>${rowsHtml}${footHtml}</tbody>`;
         }
         const rowsHtml = w.days.map(x => {
@@ -1026,6 +1028,7 @@
         }).join("");
         return `<thead><tr><th>曜</th><th>累計予測</th><th>累計実績</th><th>累計の差</th></tr></thead><tbody>${rowsHtml}</tbody>`;
       })()}</table></div>
+      ${actTableMode === "dailySum" && w.days.some(x => x.daily != null && x.partialDay) ? '<p class="note">* 途中までの記録の日は、記録の時刻までの予測です。計は最後の記録の時刻までです。</p>' : ""}
       <p class="note">予測は最適化の結果から出した目安です(きのみ・スキルはその日の分を24時間に均等に、料理は条件タブの料理の時刻に足しています)。</p>
       ${whistleListHtml}
       <details class="fold"${editRecId ? " open" : ""}><summary>記録の一覧(${recs.length})</summary><div class="inner">${recs.slice().reverse().map(r => {

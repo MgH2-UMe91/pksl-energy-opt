@@ -1800,6 +1800,12 @@ function testWhistlePhase2B() {
     { id: "next", at: "2026-12-21T04:00", count: 2, berryPer: 10000, berryTotal: 20000 }  // 翌週月曜4:00
   ]);
   check("記録がないとき・別週のみのときは前とまったく同じ", deepEq(wNoArg, wEmpty) && deepEq(wNoArg, wOtherWeekOnly));
+  {   // T-041 中1:その日の途中までの記録は、記録の時刻までの予測と比べる(1日の終わりまで記録した日は今と同じ)
+    const mid = PKO.actualWeek([{ id: "m1", at: "2026-12-15T07:30", total: 105000 }, { id: "m2", at: "2026-12-16T12:00", total: 150000 }], cond, "2026-12-14", dummyRes, []);
+    const d0 = mid.days[0], d1 = mid.days[2];   // 水曜の昼に記録(その日の途中)
+    check("T-041 中1 翌朝に記録した日は、日別の比べる予測がまる1日分のまま", d0.predDaily != null && d0.partialDay === false && d0.predDailyCmp === d0.predDaily);
+    check("T-041 中1 昼に記録した日は、記録の時刻までの予測(まる1日分より小さい)で比べる", d1.partialDay === true && d1.predDailyCmp < d1.predDaily && d1.predDailyCmp > 0);
+  }
 
   // 火曜12:00に2回(きのみ+24000、食材エナジーは記録されていても無視される前提)、日曜深夜(翌月曜02:00=今週日曜扱い)に1回(+10000)、別週に1回(+50000)
   const logs = [
