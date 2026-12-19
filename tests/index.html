@@ -2069,6 +2069,19 @@ function testWhistleFixes2() {
       fill(); PKO.emit(ev);
       check("中2 " + (ev === "whistleLog" ? "笛の記録の追加・取り消し" : "「隠す」の切り替え") + "の描き直しでは、入力中の値を残す", val("manTotal") === "12,345" && val("manDate") === "2026-12-01" && val("manTime") === "01:02");
     }
+    {   // T-038 項目1:記録の編集中に打った数字も、「隠す」の切り替え・笛の取り消しで元に戻さない
+      const editBtn = document.querySelector("[data-recedit]");
+      editBtn.click();
+      const et = $t("edRecTotal"), ed = $t("edRecDate"), tm = $t("edRecTime");
+      et.value = "999,000"; ed.value = "2026-12-02"; tm.value = "03:04";
+      for (const ev of ["maskSpecies", "whistleLog"]) {
+        PKO.emit(ev);
+        check("T-038 項目1 記録の編集中の数字・日付・時刻は、" + (ev === "maskSpecies" ? "「隠す」の切り替え" : "笛の取り消し") + "でも元に戻らない",
+          $t("edRecTotal") && $t("edRecTotal").value === "999,000" && $t("edRecDate").value === "2026-12-02" && $t("edRecTime").value === "03:04");
+      }
+      $t("edRecCancel").click();
+      check("T-038 項目1 編集をやめると、編集の欄は消える", !$t("edRecTotal"));
+    }
     for (const ev of ["result", "rebuild", "cond"]) {
       fill(); PKO.emit(ev);
       check("中2 " + ev + " の描き直しでは、7c82071 と同じく入力欄は初期の値", val("manTotal") === "" && val("manDate") === todayStr);
@@ -2077,6 +2090,30 @@ function testWhistleFixes2() {
     // 低6 シェア画像の笛の文
     const ctx = { w: { whistle: { count: 3, berryTotal: 300 }, whistleAtLast: { count: 1, berryTotal: 100 } } };
     check("低6 シェア画像の笛は、どの時点までかを添える(火曜まで)", PKO.shareWhistleNote(ctx, { d: 1 }) === "笛 +100(1回・きのみ分・火曜まで)" && PKO.shareWhistleNote(ctx, undefined) === "笛 +300(3回・きのみ分)" && PKO.shareWhistleNote({ w: {} }, { d: 1 }) === "");
+
+    // T-038 項目3:開いたまま週が変わったら、前の週の「元に戻す」は笛カードから消える(見回りが出す whistleStock で描き直す)
+    {
+      x.whistleAdd = null; x.stock = { [A]: 10 }; add(2);
+      const r4 = { whistle: w, total: 0 }, vs4 = { whistleCount: 1, whistleOpen: true };
+      const host = document.createElement("div");
+      host.innerHTML = PKO.whistleCard(r4, vs4);
+      box.appendChild(host);
+      PKO.bindWhistleCard(host, r4, vs4);
+      const dyn = host.querySelector("[data-whistle-dyn]");
+      const has = () => !!host.querySelector('[data-w-act="undoStock"]');
+      dyn._wr();
+      const before = has();
+      const d = new Date(); d.setDate(d.getDate() - 7);
+      x.whistleAdd.week = PKO.weekKey(PKO.weekStartOf(d));   // 先週に足したことにする(週をまたいだ状態)
+      check("T-038 項目3 週が変わっても、描き直すまでは前の週の「元に戻す」が残っている(再現)", before && has());
+      dyn._wr();   // result.js の PKO.on("whistleStock") と同じ描き直し(テストでは on を代わりの処理にしている)
+      check("T-038 項目3 週が変わって描き直すと、「元に戻す」が消える", before && !has() && PKO.getWhistleAdd() === null);
+      host.remove();
+    }
+
+    // T-036 GO Plus+ のピカチュウ(Low Key)のように、おてつだい時間が0のポケモンは候補に出さない(週合計が NaN になる)
+    check("T-036 おてつだい時間・最大所持数が0のポケモンはデータに入らない(Pikachu (Low Key) など)",
+      pokemonDB.length > 0 && pokemonDB.every(q => q.helpTime > 0 && q.maxInventory > 0) && !pokemonDB.some(q => q.name === "Pikachu (Low Key)"));
   } finally {
     box.remove();
     window.setInterval = prevInterval;

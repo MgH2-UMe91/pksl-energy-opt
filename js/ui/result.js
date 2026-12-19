@@ -831,5 +831,11 @@
       const b = PKO.locateNow(new Date(), S().cond).block;
       if (b !== lastBlock && planView.manual === null && S().result) { lastBlock = b; render(); PKO.emit("clockBlock"); }
     }, 60 * 1000);
+    // 開いたまま月曜4:00をまたいだら、前の週の「〇回分を元に戻す」を笛カードから消す(在庫の履歴は週が違えば無効なので、描き直すだけ)
+    let lastWeek = PKO.weekKey(PKO.weekStartOf(new Date()));
+    setInterval(() => {
+      const wk = PKO.weekKey(PKO.weekStartOf(new Date()));
+      if (wk !== lastWeek) { lastWeek = wk; PKO.emit("whistleStock"); }
+    }, 60 * 1000);
   };
 })();

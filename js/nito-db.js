@@ -42,6 +42,7 @@
     const out = [], seen = new Set();
     for (const p of N.pokemons) {
       if (!p.name || p.name.startsWith("unknown")) continue;
+      if (!(p.frequency > 0)) continue;   // GO Plus+ のピカチュウ(Low Key)など、おてつだい時間が0のポケモンは入れない(週合計が NaN になる。T-036)
       const ja = N.ja.pokemons[p.name] || p.name;
       const papa = papaByKey.get(aliasKey(ja));
       const name = papa ? papa.name : ja;

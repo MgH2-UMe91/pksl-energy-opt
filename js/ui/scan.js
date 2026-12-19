@@ -1043,10 +1043,15 @@
       }).join("") || '<p class="note">まだ記録がありません。</p>'}</div></details>
     </div>`;
     // 描き直しで、入力中の日付・時刻・総エナジーを消さない
-    const keep = {};
-    if (keepInputs === true) ["manDate", "manTime", "manTotal"].forEach(id => { const el = $(id); if (el) keep[id] = el.value; });
+    const keep = {}, keepHome = [];
+    if (keepInputs === true) {
+      ["manDate", "manTime", "manTotal", "edRecDate", "edRecTime", "edRecTotal"].forEach(id => { const el = $(id); if (el) keep[id] = el.value; });
+      // 読み取った記録の候補の日付・時刻・総エナジー(まだ確定していない入力)も残す
+      $("actualHost").querySelectorAll("[data-home]").forEach(el => keepHome.push([el.dataset.home, el.dataset.i, el.value]));
+    }
     $("actualHost").innerHTML = h;
     Object.keys(keep).forEach(id => { const el = $(id); if (el && keep[id] !== "") el.value = keep[id]; });
+    keepHome.forEach(([k, i, v]) => { const el = $("actualHost").querySelector(`[data-home="${k}"][data-i="${i}"]`); if (el && v !== "") el.value = v; });
   }
   function addRecord(date, time, total) {
     if (!date || !time || !Number.isFinite(total) || total < 0) return "日付・時刻・総エナジーを入れてください";
