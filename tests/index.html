@@ -1131,11 +1131,15 @@ async function testRebuild(box, patterns) {
   check(`水曜の昼ごはんから:予定より小さい(残り ${Math.round(w.total).toLocaleString()} < 週 ${Math.round(plan.total).toLocaleString()})・予定のままの見込みも出る(${Math.round(w.rebuild.planTotal || 0).toLocaleString()})`, w.total < plan.total && w.rebuild.planTotal > 0 && w.rebuild.planTotal < plan.total);
   const w2 = await rb({ meal: 7, cc: 30, pot: 20 });
   const tk = cond.camp ? 1.5 : 1;
-  check(`料理チャンス30%・なべ+20を入れると、水曜の昼ごはんに効く(積み上げ ${(w.meals[7].ccStack * 100).toFixed(1)}% → ${(w2.meals[7].ccStack * 100).toFixed(1)}%・なべ ${w.meals[7].cap} → ${w2.meals[7].cap})`, Math.abs(w2.meals[7].ccStack - w.meals[7].ccStack - 0.3) < 1e-9 && Math.abs(w2.meals[7].cap - w.meals[7].cap - Math.round(20 * tk)) <= 1);
+  // 料理チャンス・なべの増加は、料理を作る最初のごはんに足す(T-035。ゲームでは、作るまで残る)。作らないごはんには足さない
+  const f2 = w2.rebuild.cookMeal, skipped = w2.meals.slice(7, f2);
+  check(`料理チャンス30%・なべ+20を入れると、料理を作る最初のごはん(食事${f2})に効く(積み上げ ${(w2.meals[f2].ccStack * 100).toFixed(1)}%・なべ ${w.meals[f2].cap} → ${w2.meals[f2].cap})`,
+    f2 >= 7 && !!w2.meals[f2].recipe && skipped.every(x => !x.recipe) && w2.meals[f2].ccAdd >= 0.3 - 1e-9 && w2.meals[f2].ccStack >= 0.3 - 1e-9 && Math.abs(w2.meals[f2].cap - w.meals[f2].cap - Math.round(20 * tk)) <= 1);
+  check(`作らないごはん(食事7〜${f2 - 1})のなべには足さない`, skipped.every((x, i) => Math.abs(x.cap - w.meals[7 + i].cap) <= 1), skipped.map(x => x.cap).join(",") || "なし");
   // 別々に探した週合計どうしは探索のぶれで逆になることがあるので、水曜の昼からの編成を同じにして比べる(予定のままの見込みの欄を使う)
   const wSched = w.sched.map(b => b.map(i => w.pokes[i].id));
   const w2s = await rb({ meal: 7, cc: 30, pot: 20, planSched: wSched });
-  check(`料理チャンス・なべの増加で、同じ編成の残りの合計が増える(${Math.round(w.total).toLocaleString()} → ${Math.round(w2s.rebuild.planTotal || 0).toLocaleString()})`, w2s.rebuild.planTotal > w.total);
+  check(`料理チャンス・なべの増加で、同じ編成の残りの合計が増える(${Math.round(w.total).toLocaleString()} → ${Math.round(w2s.rebuild.planTotal || 0).toLocaleString()}。この編成で料理を作る最初のごはん:食事${w.rebuild.cookMeal})`, w2s.rebuild.planTotal > w.total);
   const w3 = await rb({ meal: 7, cooked: true });
   check("「このごはんはもう作った」:水曜の昼ごはんも作らず、夜ごはんから", w3.rebuild.startMeal === 8 && !w3.meals[7].recipe && !w3.meals[7].cap && w3.meals[8].cap > 0);
 }

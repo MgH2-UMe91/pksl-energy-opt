@@ -27,6 +27,7 @@ function loadData() {
     pokemonDB = PKO.buildNitoDb(p, e);   // ポケモンのデータは、にとよんのもの
     PKO.useNito();
     PKO.useNitoSim();   // 1週間の流れ:料理の げんき回復・睡眠中のスキルを、にとよんに合わせる
+    PKO.useFirstCook();   // 立て直しの料理チャンス・なべの増加は、料理を作る最初のごはんに足す(T-035)
     PKO.useTrainSwap();   // 育成チームでの同期(その前に げんき100以上。育成チームで同期しなければ何もしない)
     PKO.useTeamRule();   // 伝説・幻は1チームに1匹まで(ラティアス+ラティオスは2匹まで)
   })();
@@ -205,7 +206,9 @@ async function run(msg) {
         }
       }
       const rb = set.rebuild;
-      res.rebuild = { startMeal: rb.startMeal, startBlock: rb.startBlock, meal: Math.floor(Number(rbIn.meal)), cooked: !!rbIn.cooked, cc: rb.cc, pot: rb.pot, stock: Object.assign({}, rbIn.stock || {}), planTotal };
+      // 料理チャンス・なべの増加を足した食事(料理を作る最初のごはん。何も作らなければ最初のごはん。T-035)
+      const fc = res.meals.findIndex((x, m) => m >= rb.startMeal && x.recipe);
+      res.rebuild = { startMeal: rb.startMeal, startBlock: rb.startBlock, meal: Math.floor(Number(rbIn.meal)), cooked: !!rbIn.cooked, cc: rb.cc, pot: rb.pot, cookMeal: fc >= 0 ? fc : rb.startMeal, stock: Object.assign({}, rbIn.stock || {}), planTotal };
     }
     return res;
   }
@@ -304,7 +307,10 @@ function orderPerms(C, set, R, runs) {
   for (const k of kinds) { const p = k === "level" ? level.slice() : by(k), s = p.join(","); if (!seen.has(s)) { seen.add(s); perms.push(p); } }
   return perms;
 }
-// engine の fullGen(optimizer-core.js 1191行目)の写しから、最後の仕上げ(refineGen)を抜いたもの。探し方・乱数の種は engine と同じ
+// 時間帯ごとの入れ替え(createSearch)を探す回数の倍率(T-035、2026-12-19)。engine の回数(100・1500 × 細かさ)のままだと、
+// 始める固定の5体しだいで行き着く先が大きく変わり、EX 食材の週などで良い編成を見落とす(本人の BOX・EX ほのお/みず/こおり・はやおきで 6,833,026 → 7,126,693)
+const SWAP_ITERS_MUL = 3;
+// engine の fullGen(optimizer-core.js 1191行目)の写しから、最後の仕上げ(refineGen)を抜いたもの。乱数の種は engine と同じ。入れ替えを探す回数だけ SWAP_ITERS_MUL 倍
 function* searchGen(C, set, R, effort, out) {
   const nAll = C.length, size = Math.max(1, Math.min(set.teamSize || TEAM_SIZE, nAll));
   let base = C.map((_, i) => i);
@@ -367,7 +373,7 @@ function* searchGen(C, set, R, effort, out) {
   others.length = Math.min(others.length, Math.max(8, Math.ceil(nAll * 0.25)));
   const poolIdx = team.concat(others);
   const Cp = poolIdx.map(i => C[i]);
-  const sp = createSearch(Cp, set, R, { init: team.map((_, k) => k), phase1Iters: Math.max(1, Math.round(100 * effort)), phase2Iters: Math.max(1, Math.round(1500 * effort)), seed: 20261110 });
+  const sp = createSearch(Cp, set, R, { init: team.map((_, k) => k), phase1Iters: Math.max(1, Math.round(100 * SWAP_ITERS_MUL * effort)), phase2Iters: Math.max(1, Math.round(1500 * SWAP_ITERS_MUL * effort)), seed: 20261110 });
   while (!sp.done) {
     sp.step(3);
     yield { p: 0.5 + 0.5 * sp.progress(), msg: "時間帯ごとの入れ替えを探しています…" };

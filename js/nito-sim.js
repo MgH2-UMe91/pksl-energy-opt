@@ -159,8 +159,10 @@
     if (rb) {
       const base = (set.pot + set.potAdd) * set.potMult;
       for (let m = 0; m < rb.startMeal; m++) accPot[m] = -base * (Math.floor(m / 3) === 6 ? ENERGY.pot.weekendMult : 1);
-      acc[rb.startMeal] += rb.cc || 0;
-      accPot[rb.startMeal] += rb.pot || 0;
+      // 足す食事は、料理を作る最初のごはん(PKO.useFirstCook の包みが cookMeal に入れる。なければ最初のごはん。T-035)
+      const cm = Number.isInteger(rb.cookMeal) && rb.cookMeal >= rb.startMeal && rb.cookMeal < 21 ? rb.cookMeal : rb.startMeal;
+      acc[cm] += rb.cc || 0;
+      accPot[cm] += rb.pot || 0;
     } else acc[0] += set.carryCC || 0;                      // 月曜朝の大成功率アップの持ち越し
     let k = -1;
     const tr = set.trace || null;   // 料理チャンスの交代の目安(T-027、js/worker.js の ccSwapOf)が、刻みごとの値を読むための口。計算は変えない
@@ -353,4 +355,58 @@
   // engine の simulate を差し替える(engine の evaluatePlan・timelinePlan は、名前で simulate を呼ぶ)
   PKO.useNitoSim = function () { root.simulate = simulateNito; };
   PKO.nitoSimulate = simulateNito;
+
+  // 立て直しの料理チャンス・なべの増加を、料理を作る最初のごはんに足す(T-035、2026-12-20)。
+  // ゲームでは、料理チャンスの積み上げは大成功するまで、なべの増加は料理するまで残る。engine は作らない食事でも大成功を数えるので、
+  // 最初のごはんを作らない献立だと、入力した値が捨てられる(料理チャンスは少し損にもなる)。
+  // 献立を組んで、作る最初の食事が足した食事と違えば、そこへ移して組み直す(2回まで)。組み直しでは「前の献立を新しいなべ・倍率で測り直し、山登りだけかけたもの」と
+  // 「焼きなましで組み直したもの」の高いほうを採る。2回でも合わなければ、その献立のまま実際に作る最初の食事へ付け替えて、集計だけやり直す。
+  // 編成の探索(evaluatePlan)は今までどおり最初のごはんに足す。立て直しでない計算・料理チャンスもなべの増加もない立て直しは、何も変えない
+  const FIRST_COOK_ROUNDS = 2;
+  const firstCookOf = (P, from) => { for (let m = from; m < 21; m++) if (P[m] >= 0) return m; return -1; };
+  const tlValue = tl => tl.sim.berryE + tl.sim.skillE + tl.dish.value;
+  // 決まった献立 P を、今の set(足す食事)で数え直す(engine の timelinePlan の後半と同じ形)。climb なら山登りだけかける(焼きなましなし)
+  function retally(sched, C, set, R, ev, P, climb) {
+    const sim = simulate(sched, C, set, true);
+    const T = buildTimeline(sim, ev.gs, ev.caps, set, R);
+    let P2 = P.map((j, m) => (j >= 0 && R[j].count <= T.cap[m]) ? j : -1);
+    if (climb) P2 = planTimeline(T, P2, 0);
+    let det = tlEval(P2, T, true);
+    if (!det.ex) { P2 = new Array(21).fill(-1); det = tlEval(P2, T, true); }
+    const extra = new Array(KN).fill(0);
+    for (let m = 0; m < 21; m++) for (let k = 0; k < KN; k++) extra[k] += det.ex[m * KN + k];
+    const dish = { status: "optimal", integer: true, timeline: true, P: P2, R, Edish: T.Edish, gs: ev.gs, caps: ev.caps, extra, stock: set.stockVec ? set.stockVec.slice() : det.stockVec, mealE: det.mealE,
+                   recipeVal: det.energy, extraVal: det.extraVal, value: det.total };
+    return { sim, dish };
+  }
+  function wrapFirstCook(inner) {
+    return function (sched, C, set, R, ev0, iters) {
+      const rb = set && set.rebuild;
+      if (!rb || !((rb.cc || 0) > 0 || (rb.pot || 0) > 0)) return inner(sched, C, set, R, ev0, iters);
+      const keep = rb.cookMeal;
+      try {
+        let at = rb.startMeal;
+        rb.cookMeal = at;
+        let tl = inner(sched, C, set, R, ev0, iters);
+        for (let round = 0; round < FIRST_COOK_ROUNDS; round++) {
+          const f = firstCookOf(tl.dish.P, rb.startMeal);
+          if (f < 0 || f === at) return Object.assign(tl, { cookMeal: at });
+          at = f; rb.cookMeal = f;
+          const ev = evaluatePlan(sched, C, set, R);
+          const a = retally(sched, C, set, R, ev, tl.dish.P, true), b = inner(sched, C, set, R, ev, iters);
+          tl = tlValue(a) >= tlValue(b) ? a : b;
+        }
+        const f = firstCookOf(tl.dish.P, rb.startMeal);
+        if (f >= 0 && f !== at) { at = f; rb.cookMeal = f; tl = retally(sched, C, set, R, evaluatePlan(sched, C, set, R), tl.dish.P, false); }
+        return Object.assign(tl, { cookMeal: at });
+      } finally { rb.cookMeal = keep; }
+    };
+  }
+  // engine の timelinePlan を包む。PKO.useNitoSim() のあと、PKO.useTrainSwap()・PKO.useTeamRule() の前に呼ぶ(育成チーム・伝説のルールの減点は、外側の包みがかける)
+  let firstCookUsed = false;
+  PKO.useFirstCook = function () {
+    if (firstCookUsed) return;
+    firstCookUsed = true;
+    root.timelinePlan = wrapFirstCook(root.timelinePlan);
+  };
 })(typeof globalThis !== "undefined" ? globalThis : this);
