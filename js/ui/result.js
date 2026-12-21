@@ -97,8 +97,8 @@
         const hasWarn = exList.some(it => it[2]);
         extraBox = `<div class="extra-assist${isBig ? " is-big" : ""}">
           <div class="extra-assist-head"><b>🥘 すきま食材アシスト</b><span class="note">余り枠 ${remSlots || exSum}個</span></div>
-          <div class="extra-chips">${exList.map(([n, c, w]) => `<span class="extra-chip${w ? " is-warn" : ""}" title="${esc(n)}${w ? "（後の料理でも使用・その分は残しています）" : ""}">${PKO.ingEmoji(n)}<b>×${fmt(c)}</b>${w ? '<span class="ex-w">⚠</span>' : ""}</span>`).join("")}</div>
-          ${hasWarn ? '<p class="note" style="margin:5px 0 0;">※⚠は後の料理でも使う食材です(その料理に要る分は残してあります)。</p>' : ""}
+          <div class="extra-chips">${exList.map(([n, c, w]) => `<span class="extra-chip${w ? " is-warn" : ""}" title="${esc(n)}${w ? "（5食以上先の料理で使用・その分は残しています）" : ""}">${PKO.ingEmoji(n)}<b>×${fmt(c)}</b>${w ? '<span class="ex-w">⚠</span>' : ""}</span>`).join("")}</div>
+          ${hasWarn ? '<p class="note" style="margin:5px 0 0;">※⚠は5食以上先の料理で使う食材です(その料理に要る分は残してあります)。次の4食の料理で使う食材は、すきまに入れていません。使わない食材を先に並べています。</p>' : ""}
         </div>`;
       } else if (remSlots >= 10 && x.extra === null) {
         extraBox = `<p class="note" style="margin:6px 0 0;">※なべの余り枠(${remSlots}個)の内訳は出せませんでした(週合計には含めています)。</p>`;

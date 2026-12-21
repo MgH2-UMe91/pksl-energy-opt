@@ -5,6 +5,10 @@
  * 守ること:
  *   - あとのレシピに要る分は食べない(食事 m までに入れられる量は、engine と同じ free[m])
  *   - 備蓄「自動」で余った備蓄の枠は、engine と同じ条件ですきまに回す
+ *   - T-047:食事 m のすきまには、次の4食(m+1〜m+4)のレシピで使う食材を入れない(余る見込みでも。m 自身のレシピの食材は、次の4食で使わなければ入れてよい)。
+ *     残りは「m より後のレシピで使わない食材(tier A)」を先に、足りないときだけ「使うのが5食以上先の食材(tier B。表示は⚠)」を入れる。
+ *     この優先は、エナジーの高さより先に効かせる(tier A の重みを大きくして1回の線形計画で解く)。入れられる食材がなければ、枠は空けたまま
+ *   - 線形計画が解けなかったときは、同じ決まりの貪欲な配り方に切り替える(engine の配り方には戻さない)
  * 先に engine/calc.js・engine/optimizer-core.js を読み込むこと。 */
 "use strict";
 (function (root) {
@@ -19,7 +23,8 @@
       for (let k = 0; k < KN; k++) {
         cum[k] += ex[m * KN + k];
         const n = Math.floor(cum[k] + 1e-6) - shown[k];
-        if (n > 0 && slot > 1e-9) its.push({ k, n });
+        // T-047:その食事に配った食材だけを出す(超えた分の持ち越しが、次の4食で使う食材の食事に出ないように)
+        if (n > 0 && slot > 1e-9 && ex[m * KN + k] > 1e-9) its.push({ k, n });
       }
       let over = its.reduce((a, it) => a + it.n, 0) - Math.floor(slot + 1e-6);
       its.sort((a, b) => b.n - a.n || a.k - b.k);
@@ -29,9 +34,13 @@
     });
   }
 
-  // sim と dish は timelinePlan の結果。返り値 { dish(配り直したもの), byMeal:[21][[食材名, 個数, あとの料理でも使うなら1]] }。
-  // 解けなかったときは null(呼ぶ側は engine の配り方のままにする)
-  PKO.allocFiller = function (sim, dish, set, R) {
+  const NEAR = 4;   // T-047:直近の食事の数。次の4食のレシピで使う食材は、すきまに入れない
+  const TIER_W = 100;   // tier A(あとのレシピで使わない食材)の重み。1個あたりのエナジー(最大でも数)より十分大きく、先に効かせる
+
+  // sim と dish は timelinePlan の結果。返り値 { dish(配り直したもの), byMeal:[21][[食材名, 個数, あとの料理でも使うなら1(⚠)]], greedy(線形計画が解けず貪欲に切り替えたとき true) }。
+  // 解けなかったときも決まりを守る貪欲な配り方に切り替える。null を返すのは、献立・sim がないときだけ
+  // opt.forceGreedy:テスト用(線形計画を使わない)
+  PKO.allocFiller = function (sim, dish, set, R, opt) {
     const P = dish && dish.P;
     if (!P || !sim || !sim.supBy) return null;
     const T = buildTimeline(sim, dish.gs, dish.caps, set, R);
@@ -50,18 +59,31 @@
     }
     const spare = Math.max(0, T.stockN - def.reduce((a, b) => a + b, 0));
 
+    // T-047:食事 m より後で、食材 k をレシピに使う最初の食事(なければ 99)
+    const nextUse = new Int32Array(21 * KN).fill(99);
+    for (let k = 0; k < KN; k++) {
+      let nx = 99;
+      for (let m = 20; m >= 0; m--) {
+        nextUse[m * KN + k] = nx;
+        if (P[m] >= 0 && T.R[P[m]].need[k] > 0) nx = m;
+      }
+    }
+
     const slots = P.map((j, m) => j >= 0 ? Math.max(0, T.cap[m] - T.R[j].count) : 0);
-    // 変数:x = 集まった食材・必要分の備蓄の余り、y = 自動で余った備蓄の枠
+    // 変数:x = 集まった食材・必要分の備蓄の余り、y = 自動で余った備蓄の枠。次の4食のレシピに使う食材は作らない(T-047)。a = あとのレシピで使わない食材(tier A)
     const vars = [];
     for (let m = 0; m < 21; m++) {
       if (slots[m] <= 1e-9) continue;
       for (let k = 0; k < KN; k++) {
         if (!(T.unit[k] > 0)) continue;
-        if (free[m * KN + k] > 1e-9) vars.push({ m, k, y: false });
-        if (spare > 1e-9 && (T.stockMode !== "recipe" || cum[k] - def[k] > 1e-9)) vars.push({ m, k, y: true });
+        const nu = nextUse[m * KN + k];
+        if (nu - m <= NEAR) continue;
+        const a = nu === 99;
+        if (free[m * KN + k] > 1e-9) vars.push({ m, k, y: false, a });
+        if (spare > 1e-9 && (T.stockMode !== "recipe" || cum[k] - def[k] > 1e-9)) vars.push({ m, k, y: true, a });
       }
     }
-    const x = [];
+    let x = [], greedy = false;
     if (vars.length) {
       const n = vars.length, A = [], b = [];
       const addRow = (pick, limit) => {
@@ -81,10 +103,33 @@
         if (T.stockMode === "recipe") addRow(v => v.k === k && v.y, Math.max(0, cum[k] - def[k]));
       }
       if (spare > 1e-9) addRow(v => v.y, spare);
-      const c = vars.map(v => T.unit[v.k] * T.mul[v.m] / 1000);
-      const res = lpMaximize(A, b, c);
-      if (res.status !== "optimal") return null;
-      for (let q = 0; q < n; q++) x.push(res.x[q] > 1e-7 ? res.x[q] : 0);
+      const c = vars.map(v => T.unit[v.k] * T.mul[v.m] / 1000 + (v.a ? TIER_W : 0));
+      const res = opt && opt.forceGreedy ? { status: "skip" } : lpMaximize(A, b, c);
+      if (res.status === "optimal") {
+        for (let q = 0; q < n; q++) x.push(res.x[q] > 1e-7 ? res.x[q] : 0);
+      } else {
+        // 解けなかったとき:食事の順に、tier A → tier B、同じなら単価×倍率の高い順に、枠・free・備蓄の量まで入れる(free は後の食事ほど大きいか同じなので、この順で守れる)
+        greedy = true;
+        x = new Array(n).fill(0);
+        const usedX = new Float64Array(KN), usedYk = new Float64Array(KN);
+        let usedY = 0;
+        for (let m = 0; m < 21; m++) {
+          let left = slots[m];
+          if (left <= 1e-9) continue;
+          const qs = [];
+          vars.forEach((v, q) => { if (v.m === m) qs.push(q); });
+          qs.sort((p, r) => (vars[r].a - vars[p].a) || (T.unit[vars[r].k] * T.mul[m] - T.unit[vars[p].k] * T.mul[m]) || (vars[p].y - vars[r].y) || (vars[p].k - vars[r].k));
+          for (const q of qs) {
+            if (left <= 1e-9) break;
+            const v = vars[q];
+            let cap = v.y ? Math.min(spare - usedY, T.stockMode === "recipe" ? Math.max(0, cum[v.k] - def[v.k]) - usedYk[v.k] : Infinity) : free[m * KN + v.k] - usedX[v.k];
+            cap = Math.min(cap, left);
+            if (cap <= 1e-9) continue;
+            x[q] = cap; left -= cap;
+            if (v.y) { usedY += cap; usedYk[v.k] += cap; } else usedX[v.k] += cap;
+          }
+        }
+      }
     }
 
     const ex = new Float64Array(21 * KN), stockVec = Array.from(def);
@@ -108,7 +153,7 @@
       extra, mealE, extraVal, value: dish.recipeVal + extraVal,
       stock: set.stockVec ? dish.stock : stockVec
     });
-    return { dish: out, byMeal };
+    return { dish: out, byMeal, greedy };
   };
 
   // 画面の週合計と同じ数え方(timelinePlan の結果に、配り直しを入れたもの)。結果どうしを比べる所で使う

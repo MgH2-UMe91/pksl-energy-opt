@@ -512,9 +512,20 @@ function testWhistle(box) {
   } finally { PKO.state = prevState; }
 }
 
+// T-047:Worker の結果で、すきま食材の決まりの破れを数える(次の4食のレシピの食材を入れた・⚠が使わない食材より前)
+function fillRuleViolations(r) {
+  const bad = [];
+  r.meals.forEach((x, m) => {
+    const its = Array.isArray(x.extra) ? x.extra : [], near = new Set();
+    for (let q = m + 1; q <= Math.min(20, m + 4); q++) ((r.meals[q] && r.meals[q].need) || []).forEach(n => near.add(n[0]));
+    its.forEach((it, i) => { if (near.has(it[0])) bad.push(`${m}:${it[0]}`); if (i > 0 && its[i - 1][2] && !it[2]) bad.push(`${m}:順`); });
+  });
+  return bad;
+}
+
 // 4d. すきま食材の配り直し(js/filler.js、T-032):小さい献立で、配る先と守る決まりを確かめる
 function testFiller() {
-  section("4d. すきま食材の配り直し(倍率の高い食事に高い食材・あとのレシピに要る分は残す)");
+  section("4d. すきま食材の配り直し(次の4食で使う食材は入れない・使わない食材が先・倍率の高い食事に高い食材・あとのレシピに要る分は残す。T-032・T-047)");
   const KN_ = ING_NAMES.length;
   const APPLE = ING_BY_LANG["とくせんリンゴ"], AVO = ING_BY_LANG["つやつやアボカド"], CORN = ING_BY_LANG["ワカクサコーン"];
   const rec = (jp, k, n) => { const need = new Float64Array(KN_); need[k] = n; return { jp, label: jp, genre: "カレー", lv0: 1000, count: n, need }; };
@@ -526,10 +537,55 @@ function testFiller() {
   const dish = { P, gs: { mu }, caps: new Array(21).fill(20), recipeVal: 0, stock: set.stockVec };
   const f = PKO.allocFiller({ supBy }, dish, set, R);
   const got = f && { m0: f.byMeal[0], m3: f.byMeal[3], m20: f.byMeal[20] };
-  check("倍率の高い日曜の夜にアボカドとコーン、次に高い火曜の朝にコーン(あとの料理でも使うので⚠)",
-    !!f && deepEq(got.m20, [["つやつやアボカド", 10, 0], ["ワカクサコーン", 5, 0]]) && deepEq(got.m3, [["ワカクサコーン", 12, 1]]), JSON.stringify(got));
-  check("月曜の朝は残りのリンゴとコーン。コーンは料理の10個を残した20個まで",
-    !!f && deepEq(got.m0, [["とくせんリンゴ", 12, 1], ["ワカクサコーン", 3, 1]]) && Math.abs(f.dish.extra[CORN] - 20) < 1e-6, JSON.stringify(got));
+  // T-047:次の4食(m+1〜m+4)のレシピで使う食材は入れない。使わない食材(アボカド)が先、5食以上先で使う食材(⚠)は足りないときだけ
+  check("月曜の朝:リンゴは火曜の朝(3食先)のレシピで使うので入らない。使わないアボカド10個が先、残りの5枠に20食先で使うコーン(⚠)",
+    !!f && deepEq(got.m0, [["つやつやアボカド", 10, 0], ["ワカクサコーン", 5, 1]]), JSON.stringify(got));
+  check("火曜の朝:使わなくなったリンゴで枠を埋める(12個)。日曜の夜:単価の高いコーン15個(あとのレシピがないので⚠なし。コーンは月曜の朝の5個と合わせて、料理の10個を残した20個まで)",
+    !!f && deepEq(got.m3, [["とくせんリンゴ", 12, 0]]) && deepEq(got.m20, [["ワカクサコーン", 15, 0]]), JSON.stringify(got));
+  // 規則の確かめ:どの食事でも、次の4食のレシピの食材は入らない・⚠は後ろ
+  const needOf = (j) => { const o = new Set(); if (j >= 0) R[j].need.forEach((v, k) => { if (v > 0) o.add(ING_NAMES[k]); }); return o; };
+  const ruleOk = (ff, PP) => ff.byMeal.every((its, m) => {
+    const near = new Set(); for (let q = m + 1; q <= Math.min(20, m + 4); q++) needOf(PP[q]).forEach(n => near.add(n));
+    const noNear = its.every(it => !near.has(it[0]));
+    const warnLast = its.every((it, i) => i === 0 || !(its[i - 1][2] && !it[2]));
+    return noNear && warnLast;
+  });
+  check("規則:どの食事も、次の4食のレシピの食材を入れていない・使わない食材が先で⚠が後ろ", !!f && ruleOk(f, P));
+  // 5食先なら入りうる:リンゴ料理が月曜の朝から5食先(m5)なら、月曜の朝にリンゴ(⚠)が入る
+  const P5 = new Array(21).fill(-1); P5[0] = 0; P5[5] = 1; P5[20] = 0;
+  const sup5 = new Float64Array(supBy); sup5[CORN] = 12; sup5[APPLE] = 60;   // コーンはレシピの10個+2個だけ。リンゴは多い(あとの枠をA扱いで埋めても余る)
+  const f5 = PKO.allocFiller({ supBy: sup5 }, Object.assign({}, dish, { P: P5 }), set, R);
+  const m0a = f5 ? f5.byMeal[0].find(it => it[0] === "とくせんリンゴ") : null;
+  check("リンゴ料理が5食先なら、月曜の朝にリンゴが入りうる(⚠)。4食先(m4)なら入らない",
+    !!f5 && !!m0a && m0a[1] > 0 && m0a[2] === 1 && ruleOk(f5, P5) &&
+    (() => { const P4 = P5.slice(); P4[5] = -1; P4[4] = 1; const f4 = PKO.allocFiller({ supBy: sup5 }, Object.assign({}, dish, { P: P4 }), set, R); return !!f4 && !f4.byMeal[0].some(it => it[0] === "とくせんリンゴ") && ruleOk(f4, P4); })(),
+    JSON.stringify(f5 && f5.byMeal[0]));
+  // 食事 m 自身のレシピの食材は、次の4食で使わなければ入れてよい(月曜の朝のコーンは、20食先まで使わない)。次の4食で使うなら入らない
+  const PS = new Array(21).fill(-1); PS[0] = 0; PS[2] = 0;
+  const fS = PKO.allocFiller({ supBy }, Object.assign({}, dish, { P: PS }), set, R);
+  check("コーン料理が2食先にもあると、月曜の朝にコーンは入らない(アボカドとリンゴは入る)",
+    !!fS && !fS.byMeal[0].some(it => it[0] === "ワカクサコーン") && fS.byMeal[0].some(it => it[0] === "とくせんリンゴ") && ruleOk(fS, PS), JSON.stringify(fS && fS.byMeal[0]));
+  // 空けたまま:入れられる食材がなければ、枠は空(月曜の朝の枠15個のうち、入れられるのはアボカド10個とコーン5個まで。次の4食にコーンもリンゴもあると、アボカドだけ)
+  const PE = new Array(21).fill(-1); PE[0] = 0; PE[1] = 1; PE[2] = 0;
+  const supE = new Float64Array(21 * KN_); supE[CORN] = 30; supE[APPLE] = 30; supE[AVO] = 4;
+  const fE = PKO.allocFiller({ supBy: supE }, Object.assign({}, dish, { P: PE }), set, R);
+  check("入れられる食材がなければ空けたまま(月曜の朝は、アボカド4個だけで残りの枠は空)",
+    !!fE && deepEq(fE.byMeal[0], [["つやつやアボカド", 4, 0]]) && ruleOk(fE, PE), JSON.stringify(fE && fE.byMeal[0]));
+  // 貪欲な配り方(線形計画が解けなかったときの切り替え先)も、同じ決まりを守り、この小さい例では同じ配り方になる
+  const fG = PKO.allocFiller({ supBy }, dish, set, R, { forceGreedy: true });
+  check("線形計画が解けないときの貪欲な配り方も、決まりを守る(この例では線形計画と同じ配り方)",
+    !!fG && fG.greedy === true && !(f && f.greedy) && ruleOk(fG, P) && deepEq(fG.byMeal, f.byMeal), JSON.stringify(fG && fG.byMeal));
+  // 自動の備蓄(set.stockN が使う分より多い=余った備蓄の枠 y):次の4食の食材は入れず、使わない食材が先
+  const setA = Object.assign({}, set, { stockN: 12, stockMode: "all" });
+  const fA = PKO.allocFiller({ supBy: (() => { const z = new Float64Array(21 * KN_); z[CORN] = 5; z[APPLE] = 8; return z; })() }, dish, setA, R);
+  const fAG = PKO.allocFiller({ supBy: (() => { const z = new Float64Array(21 * KN_); z[CORN] = 5; z[APPLE] = 8; return z; })() }, dish, setA, R, { forceGreedy: true });
+  check("自動の備蓄でも同じ決まり(月曜の朝にリンゴは入らない・火曜の朝の枠はあとで使わないリンゴ・コーンの備蓄)・貪欲でも同じ決まり",
+    !!fA && ruleOk(fA, P) && !!fAG && ruleOk(fAG, P) && !fA.byMeal[0].some(it => it[0] === "とくせんリンゴ") && fA.dish.extra.reduce((a, b) => a + b, 0) > 0,
+    JSON.stringify({ lp: fA && fA.byMeal.map((l, m) => [m, l]).filter(x => x[1].length), g: fAG && fAG.byMeal.map((l, m) => [m, l]).filter(x => x[1].length) }));
+  // 立て直し:過ぎた食事(献立なし)があっても、残りの食事で同じ決まり
+  const PR_ = new Array(21).fill(-1); PR_[3] = 1; PR_[20] = 0;
+  const fR = PKO.allocFiller({ supBy }, Object.assign({}, dish, { P: PR_ }), set, R);
+  check("立て直しのように、前の食事が空でも同じ決まり(火曜の朝のリンゴ料理が最初。日曜の夜まで規則を守る)", !!fR && ruleOk(fR, PR_), JSON.stringify(fR && fR.byMeal.map((l, m) => [m, l]).filter(x => x[1].length)));
   // 端数:リンゴが1食に0.6個ずつ入る。四捨五入(1個×3)ではなく、累計の切り捨て(合計1個)で出す
   const half = new Float64Array(21 * KN_);
   half[CORN] = 15;   // supBy は食事ごとに集まる数
@@ -565,6 +621,8 @@ async function testWhistleWorker(box, patterns) {
   const counted = new Map(r1.ing.rows.map(x => [x.name, x.usedE]));
   const diff = [...new Set([...shown.keys(), ...counted.keys()])].filter(n => Math.abs((shown.get(n) || 0) - (counted.get(n) || 0)) > 6);
   const eMeals = r1.meals.reduce((a, x) => a + x.energy, 0), eSum = r1.breakdown.recipe + r1.breakdown.extra;
+  const viol = fillRuleViolations(r1);
+  check("アシスト(T-047):次の4食のレシピの食材は入っていない・⚠は使わない食材のあと(1週間の結果すべて)", viol.length === 0, viol.join(","));
   check("アシスト:食材ごとの個数が数えた分と同じ(丸めの差だけ)・料理ごとのエナジーの合計が内訳と合う・なべの余り枠まで",
     r1.meals.every(x => Array.isArray(x.extra)) && !diff.length && Math.abs(eMeals - eSum) < 1e-3 &&
     r1.meals.every(x => !x.recipe || (x.extra || []).reduce((a, it) => a + it[1], 0) <= x.cap - x.needCount + 0.5),
@@ -1123,6 +1181,7 @@ async function testRebuild(box, patterns) {
   const ids = plan.pokes.map(x => x.id), planSched = plan.sched.map(b => b.map(i => ids[i]));
   const rb = r => runWorker(Object.assign({}, base, { stock: {}, rebuild: Object.assign({ cooked: false, cc: 0, pot: 0, stock, planSched }, r) }));
   const m0 = await rb({ meal: 0 });
+  const vR = [plan, m0].map(fillRuleViolations).concat([]).flat();
   check(`月曜の朝ごはんから立て直すと、週はじめの予定と同じ(${Math.round(plan.total).toLocaleString()} / ${Math.round(m0.total).toLocaleString()})`, m0.total === plan.total && deepEq(m0.sched, plan.sched));
   check("月曜の朝からなら、予定のまま続けた見込みも予定の週合計と同じ", Math.abs(m0.rebuild.planTotal - plan.total) < 1e-6 * plan.total);
   const w = await rb({ meal: 7 });
@@ -1141,6 +1200,8 @@ async function testRebuild(box, patterns) {
   const w2s = await rb({ meal: 7, cc: 30, pot: 20, planSched: wSched });
   check(`料理チャンス・なべの増加で、同じ編成の残りの合計が増える(${Math.round(w.total).toLocaleString()} → ${Math.round(w2s.rebuild.planTotal || 0).toLocaleString()}。この編成で料理を作る最初のごはん:食事${w.rebuild.cookMeal})`, w2s.rebuild.planTotal > w.total);
   const w3 = await rb({ meal: 7, cooked: true });
+  const vR2 = [w, w2, w3].map(fillRuleViolations).flat();
+  check("立て直し(T-047):週はじめの予定・水曜の昼・もう作った場合のどれも、すきま食材の決まりを守る", vR.length === 0 && vR2.length === 0, vR.concat(vR2).join(","));
   check("「このごはんはもう作った」:水曜の昼ごはんも作らず、夜ごはんから", w3.rebuild.startMeal === 8 && !w3.meals[7].recipe && !w3.meals[7].cap && w3.meals[8].cap > 0);
 }
 
@@ -2135,6 +2196,9 @@ async function main() {
       getJson("fixtures/patterns.json"), getJson("fixtures/expected-v6.10.json"), getText("../engine/optimizer.js")]);
     ENERGY = e; buildEnergyIndexes();
     pokemonDB = PKO.buildNitoDb(p, e); PKO.useNito(); PKO.useTeamRule();   // アプリと同じ:ポケモンのデータと1匹の計算は、にとよんツールのもの
+    // ?only=filler:すきま食材の配り直しの単体テスト(4d)だけ流す(早く確かめたいとき用)
+    if (new URLSearchParams(location.search).get("only") === "filler") testFiller();
+    else {
     await testDefs(src);
     await testSettings(patterns, expected);
     await testCc();
@@ -2172,6 +2236,7 @@ async function main() {
     await testRebuild(box, patterns);
     await testCcSwapWorker(box, patterns);
     await testWhistleWorker(box, patterns);
+    }
   } catch (err) { fail++; log("ng", "テストの途中で止まりました:" + err.message, err.stack); }
   const s = document.getElementById("summary");
   s.textContent = `成功 ${pass} ・ 失敗 ${fail}`;
