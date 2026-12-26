@@ -86,7 +86,9 @@
     const ae = document.activeElement;
     const sel = host && ae && host.contains(ae) ? focusSelector(ae) : "";
     renderInner();
-    if (sel) { const el = host.querySelector(sel); if (el && typeof el.focus === "function") el.focus({ preventScroll: true }); }
+    // 指で操作する端末では、選択欄にフォーカスを戻さない(iPhone は、選び終えた直後に選択リストがもう一度開くため)
+    const touch = !!(window.matchMedia && window.matchMedia("(pointer: coarse)").matches);
+    if (sel && !(touch && ae.tagName === "SELECT")) { const el = host.querySelector(sel); if (el && typeof el.focus === "function") el.focus({ preventScroll: true }); }
     for (const [n, t, l] of scrolls) { n.scrollTop = t; n.scrollLeft = l; }
     if (window.scrollX !== wx || window.scrollY !== wy) window.scrollTo(wx, wy);
   }
@@ -102,7 +104,8 @@
     const ev = c.events;
     $("condHost").innerHTML = `
     <div class="panel" data-csec="basic">
-      <h2>フィールド</h2>
+      <h2 class="withinfo">フィールド${c.mode === "lapis_ex" ? `<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="fieldInfo">i</button>` : ""}</h2>
+      ${c.mode === "lapis_ex" ? '<div class="infotip hidden" id="fieldInfo" role="note">ラピスラズリ湖畔EXはゲーム未実装のため、シアンの砂浜EXと同じ補正(メイン時間−20%・スキルLv+1・所持+5／好物以外+35%)で仮計算します。</div>' : ""}
       ${selField("mode", "フィールド", PKO.MODES)}
       <div class="${c.mode === "normal" ? "" : "hidden"}"><span class="note">好物のきのみ(3種)</span><div class="favs">${TYPE_NAMES.map(t => `<label class="check"><input type="checkbox" data-fav value="${esc(t)}"${c.favs.includes(t) ? " checked" : ""}>${esc(t)}</label>`).join("")}</div></div>
       <div class="${isEx ? "" : "hidden"}">
@@ -112,7 +115,6 @@
           ${selField("sub1", "サブ1", types)}
           ${selField("sub2", "サブ2", types)}
         </div>
-        ${c.mode === "lapis_ex" ? '<p class="note" style="margin:6px 0 0;">※ラピスラズリ湖畔EXはゲーム未実装のため、シアンの砂浜EXと同じ補正(メイン時間−20%・スキルLv+1・所持+5／好物以外+35%)で仮計算します。</p>' : ""}
       </div>
       <div class="grid2">
         ${numField("field", "フィールドボーナス(%)", 'min="0" step="1"')}
@@ -180,10 +182,13 @@
     </div>
 
     <div class="panel" data-csec="basic">
-      <h2>探索</h2>
-      ${numField("candLimit", "候補の上限(匹)", 'min="5" max="200" step="1"', "<b>100匹ほどに絞ると精度が上がります</b>(上限200匹)。BOXで候補にした個体から、この数まで計算します。")}
-      <p class="note">計算の速さは、右上の「計算」から選べます。</p>
-      <p class="note">育成チームへの入れ替えは、「時刻・同期」の睡眠の同期で、回復するチームを「育成チーム」にします。</p>
+      <h2 class="withinfo">探索<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="searchInfo">i</button></h2>
+      <div class="infotip hidden" id="searchInfo" role="note">
+        <p><b>候補の上限</b>:<b>100匹ほどに絞ると精度が上がります</b>(上限200匹)。BOXで候補にした個体から、この数まで計算します。</p>
+        <p><b>計算の速さ</b>:右上の「計算」から選べます。</p>
+        <p><b>育成チームへの入れ替え</b>:「時刻・同期」の睡眠の同期で、回復するチームを「育成チーム」にします。</p>
+      </div>
+      ${numField("candLimit", "候補の上限(匹)", 'min="5" max="200" step="1"')}
     </div>`;
     updateStockTotal();
     updateSync();

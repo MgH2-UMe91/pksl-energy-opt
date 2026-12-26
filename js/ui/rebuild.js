@@ -46,10 +46,10 @@
     $("rebuildHost").innerHTML = `
     <div class="panel rb-card">
       <div class="rb-head">
-        <h2>立て直し</h2>
+        <h2 class="withinfo">立て直し<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="rbInfo">i</button></h2>
         ${hasRes ? '<button type="button" class="btn small rb-jump" id="rbJumpResult">結果を見る ↓</button>' : ""}
       </div>
-      <p class="note">今の食材の在庫から、その日から日曜までの編成と料理を計算し直します。結果のタブ(週はじめの予定)は残ります。元気は全員100・条件は条件タブと同じです。</p>
+      <div class="infotip hidden" id="rbInfo" role="note">今の食材の在庫から、その日から日曜までの編成と料理を計算し直します。結果のタブ(週はじめの予定)は残ります。元気は全員100・条件は条件タブと同じです。</div>
       <label class="switch-row"><span>始まりを今の時刻から決める</span><input type="checkbox" class="sw-input" data-rb="auto"${x.auto ? " checked" : ""}><span class="sw-track" aria-hidden="true"></span></label>
       <div class="grid2 rb-when-grid">
         <label class="field"><span>曜日</span><select data-rb="d"${x.auto ? " disabled" : ""}>${PKO.DAY_NAMES.map((n, i) => opt(i, n + "曜", st.d)).join("")}</select></label>
@@ -76,13 +76,13 @@
       </details>
     </div>
     <div class="panel rb-card">
-      <h2>積み立て・目安</h2>
+      <h2 class="withinfo">積み立て・目安<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="rbCarryInfo">i</button></h2>
+      <div class="infotip hidden" id="rbCarryInfo" role="note">ゲームのなべや料理の画面で見られる今の値(料理チャンスは最大70%)は最初に作るごはんに足します。きのみゾーン(サイコブレイク、上限24%)は立て直し開始時の値として引き継ぎます。</div>
       <div class="grid2">
         <label class="field"><span>料理チャンスの積み立て(%)</span><input type="number" min="0" max="70" step="1" inputmode="numeric" data-rb="cc" value="${esc(x.cc)}"></label>
         <label class="field"><span>なべの増加(個)</span><input type="number" min="0" step="1" inputmode="numeric" data-rb="pot" value="${esc(x.pot)}"></label>
         <label class="field" style="grid-column: 1 / -1;"><span>きのみゾーン:エスパー(%)</span><input type="number" min="0" max="24" step="0.2" inputmode="decimal" data-rb="zone" value="${esc(x.zone ?? 0)}"></label>
       </div>
-      <p class="note">ゲームのなべや料理の画面で見られる今の値(料理チャンスは最大70%)は最初に作るごはんに足します。きのみゾーン(サイコブレイク、上限24%)は立て直し開始時の値として引き継ぎます。</p>
       <div class="rb-genki-box">
         <label class="switch-row"><span>BOXの現在げんきを引き継ぐ</span><input type="checkbox" class="sw-input" data-rb="useBoxGenki"${x.useBoxGenki !== false ? " checked" : ""}><span class="sw-track" aria-hidden="true"></span></label>
         <div class="rb-genki-slider">
