@@ -2812,3 +2812,10 @@ dialog.otebu-choice-dlg.card-dlg { padding: 18px 16px 16px; }
 .otebu-ing-slot .otebu-ing-chips { margin: 0; flex-wrap: nowrap; }
 .otebu-ing-slot .extra-chip { flex: none; }
 .otebu-ing-empty { margin: 0; white-space: nowrap; }
+
+/* T-052 実績:前の日の1日分として記録する */
+.act-prev { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: 14px; }
+.act-prev input { width: 18px; height: 18px; flex: none; }
+.act-prev-note { margin: 4px 0 0; }
+.rec-dow { display: block; font-size: 12px; color: var(--dim); }
+.rec-unused { color: var(--ng); }

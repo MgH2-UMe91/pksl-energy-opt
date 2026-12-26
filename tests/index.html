@@ -1872,6 +1872,44 @@ function testWhistlePhase2B() {
     check("T-041 中1 昼に記録した日は、記録の時刻までの予測(まる1日分より小さい)で比べる", d1.partialDay === true && d1.predDailyCmp < d1.predDaily && d1.predDailyCmp > 0);
   }
 
+  {   // T-052 記録がどの曜日の分か選べる(前の日の1日分)。2026-12-21(月)〜12-27(日)の週。起床7:00・朝ごはん8:00
+    const W = "2026-12-21";
+    const thuFix = { id: "t1", at: "2026-12-25T08:56", total: 400000, forPrevDay: true };   // 金曜の朝ごはんのあとに、木曜の1日分として入れ直した
+    const friRec = { id: "f1", at: "2026-12-26T07:39", total: 520000 };                       // 土曜の朝ごはん前=金曜分
+    const wUser = PKO.actualWeek([thuFix, friRec], cond, W, dummyRes, []);
+    check("T-052 木曜の1日分として入れ直した記録が木曜に入り、金曜の記録も残る", wUser.days[3].rec && wUser.days[3].rec.id === "t1" && wUser.days[4].rec && wUser.days[4].rec.id === "f1" && wUser.days[3].cum === 400000);
+    const wOld = PKO.actualWeek([{ id: "t1", at: "2026-12-25T08:56", total: 400000 }, friRec], cond, W, dummyRes, []);
+    check("T-052 項目のない記録は今までどおり(金曜 08:56 は金曜分で、木曜は空になる)", wOld.days[3].rec === null && wOld.days[4].rec.id === "f1");
+    check("T-052 前の日の1日分の記録は、比べる予測が1日分(時刻までに削らない)", wUser.days[3].pred === PKO.predictedDayEnd(dummyRes, 3) && wUser.days[3].partialDay === false);
+    const i0 = PKO.dayOfRecord("2026-12-15T07:30", cond), i1 = PKO.dayOfRecord("2026-12-15T07:30", cond, undefined), i2 = PKO.dayOfRecord("2026-12-15T07:30", cond, false);
+    check("T-052 項目がない・false の記録は、今までと同じ決め方", deepEq(i0, i1) && deepEq(i0, i2) && i0.d === 0 && i0.full === false);
+    const m = PKO.dayOfRecord("2026-12-21T10:00", cond, true);
+    check("T-052 月曜4:00以降は前の日にできない(指定は無視して月曜のまま)・説明にも出る", m.d === 0 && m.week === W && m.prevBlocked === true && m.full === false && PKO.recordPlacementText("2026-12-21T10:00", true, cond).includes("前の日の分にはできません"));
+    const mEarly = PKO.dayOfRecord("2026-12-21T02:00", cond, true);
+    check("T-052 月曜4:00より前は、もともと前の週の日曜分(選んでも変わらない)", mEarly.d === 6 && mEarly.week === "2026-12-14" && PKO.dayOfRecord("2026-12-21T02:00", cond).d === 6);
+    const sun = PKO.dayOfRecord("2026-12-27T21:00", cond, true), sunAuto = PKO.dayOfRecord("2026-12-27T21:00", cond);
+    check("T-052 日曜の夜に選ぶと土曜の1日分(選ばなければ日曜の途中)", sun.d === 5 && sun.full === true && sun.hours === 24 && sunAuto.d === 6 && sunAuto.full === false);
+    const ov = PKO.dayOfRecord("2026-12-25T07:30", cond, true), ovAuto = PKO.dayOfRecord("2026-12-25T07:30", cond);
+    check("T-052 すでに自動で前日分になる時刻(金曜7:30)は、選んでも二重に前へずらさない(木曜の1日分)", ovAuto.d === 3 && ov.d === 3 && ov.full === true && ov.hours === 24);
+    // 笛の記録:前の日の1日分の記録は、記録の時刻でなく、その日の終わりまでに吹いた分を足す
+    const wl = [{ id: "thu", at: "2026-12-24T20:00", count: 1, berryPer: 5000, berryTotal: 5000 }, { id: "fri", at: "2026-12-25T08:30", count: 1, berryPer: 7000, berryTotal: 7000 }];
+    const wW = PKO.actualWeek([thuFix, friRec], cond, W, dummyRes, wl);
+    check("T-052 笛:木曜の1日分の記録の予測は、木曜までに吹いた分(+5000)だけ。金曜の朝に吹いた分は含めない", wW.days[3].pred === wUser.days[3].pred + 5000 && wW.days[3].predEnd === wUser.days[3].predEnd + 5000);
+    const wL2 = PKO.actualWeek([thuFix], cond, W, dummyRes, wl);
+    check("T-052 笛:最後の実績が木曜の1日分なら、「その時点までの笛」は木曜までの分", wL2.whistleAtLast.count === 1 && wL2.whistleAtLast.berryTotal === 5000 && wL2.whistle.berryTotal === 12000);
+    // 記録の一覧:使われない記録の表示
+    const pl = PKO.recordPlacements([{ id: "t1", at: "2026-12-25T08:56", total: 400000 }, friRec], cond);
+    check("T-052 同じ曜日の記録が2つあると、あとの記録だけが使われる(使われない行に、使う記録が分かる)", pl.get("t1").used === false && pl.get("t1").winner.id === "f1" && pl.get("f1").used === true && pl.get("t1").d === 4);
+    const pl2 = PKO.recordPlacements([thuFix, friRec], cond);
+    check("T-052 前の日の1日分にすると、どちらも使われる", pl2.get("t1").used && pl2.get("f1").used && pl2.get("t1").d === 3 && pl2.get("t1").full === true);
+    check("T-052 画面の説明の文", PKO.recordPlacementText("2026-12-25T08:56", true, cond) === "木曜の1日分になります" && PKO.recordPlacementText("2026-12-25T08:56", false, cond) === "金曜の途中(08:56まで)の記録になります" && PKO.recordPlacementText("2026-12-26T07:39", false, cond).startsWith("金曜の分になります"));
+    check("T-052 weeksOf も、前の日の1日分の指定で週を決める(月曜の夜でなく日曜の分は前の週)", PKO.weeksOf([{ id: "w", at: "2026-12-21T02:00", total: 1, forPrevDay: true }], cond).join() === "2026-12-14");
+    // 保存した記録:項目はそのまま残る(実績の記録は設定のバックアップには入らない)
+    const keyA = PKO.KEYS.actual, savedA = localStorage.getItem(keyA);
+    try { PKO.save("actual", [thuFix, friRec]); const back = PKO.load("actual", []); check("T-052 保存して読み戻しても forPrevDay が残る", back[0].forPrevDay === true && back[1].forPrevDay === undefined); }
+    finally { if (savedA == null) localStorage.removeItem(keyA); else localStorage.setItem(keyA, savedA); }
+  }
+
   // 火曜12:00に2回(きのみ+24000、食材エナジーは記録されていても無視される前提)、日曜深夜(翌月曜02:00=今週日曜扱い)に1回(+10000)、別週に1回(+50000)
   const logs = [
     { id: "otherW", at: "2026-12-14T03:59", count: 5, berryPer: 10000, berryTotal: 50000 }, // 月曜3:59=前週日曜

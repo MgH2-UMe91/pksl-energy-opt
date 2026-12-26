@@ -212,6 +212,24 @@
   const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   const nowHM = () => { const d = new Date(); return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`; };
   const records = () => { const a = PKO.load("actual", []); return Array.isArray(a) ? a : []; };
+  // 「前の日の1日分として記録する」の切り替えと、「木曜の1日分になります」の説明(T-052)
+  const prevBlockedOf = (date, time) => !!(date && time && PKO.dayOfRecord(`${date}T${time}`, S().cond).prevBlocked);
+  const prevNoteText = (date, time, prev) => {
+    if (!date || !time) return "";
+    const blocked = prevBlockedOf(date, time);
+    return PKO.recordPlacementText(`${date}T${time}`, prev && !blocked, S().cond) + (blocked ? "(月曜4:00からは前の日の分にできません)" : "");
+  };
+  const prevBoxHtml = (cbAttrs, noteAttrs, checked, date, time) => {
+    const blocked = prevBlockedOf(date, time);
+    return `<label class="act-prev"><input type="checkbox" ${cbAttrs}${checked && !blocked ? " checked" : ""}${blocked ? " disabled" : ""}><span>前の日の1日分として記録する</span></label><p class="note act-prev-note" ${noteAttrs}>${esc(prevNoteText(date, time, checked))}</p>`;
+  };
+  const refreshPrev = (cb, note, dateEl, timeEl) => {
+    if (!cb || !note || !dateEl || !timeEl) return;
+    const blocked = prevBlockedOf(dateEl.value, timeEl.value);
+    cb.disabled = blocked;
+    if (blocked) cb.checked = false;
+    note.textContent = prevNoteText(dateEl.value, timeEl.value, cb.checked);
+  };
   const saveRecords = a => { a.sort((x, y) => String(x.at).localeCompare(String(y.at))); PKO.save("actual", a); };
   const parseNum = s => { const d = String(s ?? "").replace(/[^\d]/g, ""); return d === "" ? NaN : Number(d); };
   const fmtInput = v => { const n = parseNum(v); return Number.isFinite(n) ? n.toLocaleString("ja-JP") : ""; };
@@ -940,6 +958,7 @@
     const activeSrc = hasRb ? (predSource === "plan" ? "plan" : "rebuild") : "plan";
     const result = activeSrc === "rebuild" ? PKO.combinedPrediction(planRes, rbRes, wake) : planRes;
     const w = PKO.actualWeek(recs, wake, weekSel, result, wLogs);
+    const placements = PKO.recordPlacements(recs, wake);
     const diff = (a, b) => a == null || b == null ? "" : `<span class="${a >= b ? "pos" : "neg"}">${a >= b ? "+" : ""}${fmt(a - b)}</span>`;
     const rbStartDay = activeSrc === "rebuild" && hasRb ? Math.floor(rbRes.rebuild.startMeal / 3) : null;
     const rbNote = hasRb ? `${PKO.DAY_NAMES[Math.floor(rbRes.rebuild.startMeal / 3)]}曜${PKO.MEAL_NAMES[rbRes.rebuild.startMeal % 3]}ごはんから立て直し` : "";
@@ -975,10 +994,12 @@
       ${justRecorded ? `<div class="act-post-cta"><span>✨ 記録しました！このまま朝のポストを作りますか？</span><button type="button" class="btn primary small btn-x" id="btnAfterRecShare">${X_SVG}<span>で共有</span></button></div>` : ""}
       ${homes.map((x, i) => `<div class="scan-home ${x.total == null || !x.time || x.unsure ? "low" : ""}">${crop(x.crop)}${x.error ? `<p class="msg ng">${esc(x.error)}</p>` : ""}
         <div class="grid2"><label class="field"><span>日付</span><input type="date" data-home="date" data-i="${i}" value="${esc(x.date)}"></label><label class="field"><span>時刻${x.time ? (x.timeFrom ? `(${esc(x.timeFrom)}から)` : "") : " ⚠"}</span><input type="time" data-home="time" data-i="${i}" value="${esc(x.time || "")}"></label></div>
+        ${prevBoxHtml(`data-home="prev" data-i="${i}"`, `data-homenote="${i}"`, !!x.prev, x.date, x.time)}
         <label class="field"><span>総エナジー${x.total == null || x.unsure ? " ⚠" : ""}</span><input type="text" data-home="total" data-comma="1" data-i="${i}" value="${x.total != null ? esc(fmtInput(x.total)) : ""}" inputmode="numeric"></label>
         <div class="btnrow"><button type="button" class="btn primary small btn-x" data-homeaddpost="${i}">${X_SVG}<span>記録して共有</span></button><button type="button" class="btn small" data-homeadd="${i}">記録のみ</button><button type="button" class="btn small" data-homedrop="${i}">消す</button></div></div>`).join("")}
       ${homes.length ? "" : `<div class="act-quick">
         <div class="grid2"><label class="field"><span>日付</span><input type="date" id="manDate" value="${today()}"></label><label class="field"><span>時刻</span><input type="time" id="manTime" value="${nowHM()}"></label></div>
+        ${prevBoxHtml('id="manPrev"', 'id="manPrevNote"', false, today(), nowHM())}
         <div class="act-quick-row">
           <input type="text" id="manTotal" data-comma="1" placeholder="ホーム画面の総エナジー" inputmode="numeric">
           <button type="button" class="btn primary" id="manAdd">記録する</button>
@@ -1036,29 +1057,39 @@
           const [edDate, edTime] = String(r.at || "").split("T");
           return `<div class="rec-edit-box">
             <div class="grid2"><label class="field"><span>日付</span><input type="date" id="edRecDate" value="${esc(edDate || today())}"></label><label class="field"><span>時刻</span><input type="time" id="edRecTime" value="${esc((edTime || "").slice(0, 5) || nowHM())}"></label></div>
+            ${prevBoxHtml('id="edRecPrev"', 'id="edRecPrevNote"', r.forPrevDay === true, edDate || today(), (edTime || "").slice(0, 5) || nowHM())}
             <div class="act-quick-row"><input type="text" id="edRecTotal" data-comma="1" value="${esc(fmtInput(r.total))}" inputmode="numeric"><button type="button" class="btn primary small" data-recsave="${esc(r.id)}">保存</button><button type="button" class="btn small" id="edRecCancel">やめる</button></div>
           </div>`;
         }
-        return `<div class="kv"><span>${esc(String(r.at).replace("T", " "))}</span><b>${fmt(r.total)} <button type="button" class="btn small" data-recedit="${esc(r.id)}">編集</button> <button type="button" class="btn small danger" data-recdel="${esc(r.id)}">削除</button></b></div>`;
+        const pl = placements.get(r.id);
+        const dayLabel = pl && !pl.beforeFirstMeal ? `${PKO.DAY_NAMES[pl.d]}曜の${r.forPrevDay === true && pl.full ? "1日分" : "分"}` : "どの曜日にも入りません";
+        const fmtAt = at => String(at).slice(5, 10).replace(/^0/, "").replace("-0", "-").replace("-", "/") + " " + String(at).slice(11, 16);
+        const unused = pl && !pl.used ? (pl.winner ? `使われていません(${PKO.DAY_NAMES[pl.d]}曜は ${fmtAt(pl.winner.at)} の記録を使用)` : "使われていません(月曜4:00〜朝ごはんの前は新しい週のはじめ)") : "";
+        return `<div class="kv"><span>${esc(String(r.at).replace("T", " "))}<small class="rec-dow${unused ? " rec-unused" : ""}">${esc(dayLabel)}${unused ? ` · ${esc(unused)}` : ""}</small></span><b>${fmt(r.total)} <button type="button" class="btn small" data-recedit="${esc(r.id)}">編集</button> <button type="button" class="btn small danger" data-recdel="${esc(r.id)}">削除</button></b></div>`;
       }).join("") || '<p class="note">まだ記録がありません。</p>'}</div></details>
     </div>`;
     // 描き直しで、入力中の日付・時刻・総エナジーを消さない
-    const keep = {}, keepHome = [];
+    const keep = {}, keepHome = [], keepChk = {};
     if (keepInputs === true) {
       ["manDate", "manTime", "manTotal", "edRecDate", "edRecTime", "edRecTotal"].forEach(id => { const el = $(id); if (el) keep[id] = el.value; });
       // 読み取った記録の候補の日付・時刻・総エナジー(まだ確定していない入力)も残す
+      ["manPrev", "edRecPrev"].forEach(id => { const el = $(id); if (el) keepChk[id] = el.checked; });
       $("actualHost").querySelectorAll("[data-home]").forEach(el => keepHome.push([el.dataset.home, el.dataset.i, el.value]));
     }
     $("actualHost").innerHTML = h;
     Object.keys(keep).forEach(id => { const el = $(id); if (el && keep[id] !== "") el.value = keep[id]; });
-    keepHome.forEach(([k, i, v]) => { const el = $("actualHost").querySelector(`[data-home="${k}"][data-i="${i}"]`); if (el && v !== "") el.value = v; });
+    keepHome.forEach(([k, i, v]) => { if (k === "prev") return; const el = $("actualHost").querySelector(`[data-home="${k}"][data-i="${i}"]`); if (el && v !== "") el.value = v; });
+    Object.keys(keepChk).forEach(id => { const el = $(id); if (el && !el.disabled) el.checked = keepChk[id]; });
+    refreshPrev($("manPrev"), $("manPrevNote"), $("manDate"), $("manTime"));
+    refreshPrev($("edRecPrev"), $("edRecPrevNote"), $("edRecDate"), $("edRecTime"));
   }
-  function addRecord(date, time, total) {
+  function addRecord(date, time, total, prev) {
     if (!date || !time || !Number.isFinite(total) || total < 0) return "日付・時刻・総エナジーを入れてください";
+    if (prev && prevBlockedOf(date, time)) return "月曜4:00からは新しい週なので、前の日の分にはできません";
     const a = records();
-    a.push({ id: PKS.newSavedId(), at: `${date}T${time}`, total: Math.round(total) });
+    a.push(Object.assign({ id: PKS.newSavedId(), at: `${date}T${time}`, total: Math.round(total) }, prev ? { forPrevDay: true } : {}));
     saveRecords(a);
-    weekSel = PKO.dayOfRecord(`${date}T${time}`, S().cond).week;
+    weekSel = PKO.dayOfRecord(`${date}T${time}`, S().cond, !!prev).week;
     return null;
   }
   function initActual() {
@@ -1088,6 +1119,20 @@
         if (x) x.total = Number.isFinite(n) ? n : null;
       }
     });
+    // 日付・時刻・「前の日の1日分」を変えるたびに、何曜日の分になるかをその場で出す
+    const onPrevInput = ev => {
+      const t = ev.target;
+      if (!t) return;
+      if (t.id === "manDate" || t.id === "manTime" || t.id === "manPrev") refreshPrev($("manPrev"), $("manPrevNote"), $("manDate"), $("manTime"));
+      else if (t.id === "edRecDate" || t.id === "edRecTime" || t.id === "edRecPrev") refreshPrev($("edRecPrev"), $("edRecPrevNote"), $("edRecDate"), $("edRecTime"));
+      else if (t.dataset && (t.dataset.home === "date" || t.dataset.home === "time" || t.dataset.home === "prev")) {
+        const i = t.dataset.i, q = k => host.querySelector(`[data-home="${k}"][data-i="${i}"]`);
+        refreshPrev(q("prev"), host.querySelector(`[data-homenote="${i}"]`), q("date"), q("time"));
+        if (homes[Number(i)] && q("prev")) homes[Number(i)].prev = q("prev").checked;
+      }
+    };
+    host.addEventListener("input", onPrevInput);
+    host.addEventListener("change", onPrevInput);
     host.addEventListener("change", async ev => {
       const t = ev.target;
       if (t.id === "homeFile") {
@@ -1103,6 +1148,7 @@
       } else if (t.dataset.home) {
         const x = homes[Number(t.dataset.i)];
         if (t.dataset.home === "total") { const n = parseNum(t.value); x.total = Number.isFinite(n) ? n : null; }
+        else if (t.dataset.home === "prev") x.prev = t.checked;
         else x[t.dataset.home] = t.value;
       } else if (t.id === "weekSel") { weekSel = t.value; actualHtml(); }
     });
@@ -1123,7 +1169,7 @@
       if (t.dataset.homeadd !== undefined || t.dataset.homeaddpost !== undefined) {
         const openPost = t.dataset.homeaddpost !== undefined;
         const i = Number(openPost ? t.dataset.homeaddpost : t.dataset.homeadd), x = homes[i];
-        const err = addRecord(x.date, x.time, Number(x.total));
+        const err = addRecord(x.date, x.time, Number(x.total), !!x.prev);
         if (err) { say($("homeMsg"), err, false); return; }
         if (x.file) {
           if (lastHomeShot && lastHomeShot.url && lastHomeShot.url !== x.previewUrl) { try { URL.revokeObjectURL(lastHomeShot.url); } catch (e) {} }
@@ -1136,7 +1182,7 @@
         if (openPost) openShareModal();
       } else if (t.dataset.homedrop !== undefined) { homes.splice(Number(t.dataset.homedrop), 1); actualHtml(); }
       else if (t.id === "manAdd") {
-        const err = addRecord($("manDate").value, $("manTime").value, parseNum($("manTotal").value));
+        const err = addRecord($("manDate").value, $("manTime").value, parseNum($("manTotal").value), !!($("manPrev") && $("manPrev").checked));
         if (err) { say($("homeMsg"), err, false); return; }
         justRecorded = true;
         actualHtml(); say($("homeMsg"), "記録しました", true);
@@ -1149,9 +1195,11 @@
       } else if (t.dataset.recsave) {
         const d = $("edRecDate").value, tm = $("edRecTime").value, tot = parseNum($("edRecTotal").value);
         if (!d || !tm || !Number.isFinite(tot) || tot < 0) { say($("homeMsg"), "日付・時刻・総エナジーを正しく入れてください", false); return; }
-        const a = records().map(r => r.id === t.dataset.recsave ? { id: r.id, at: `${d}T${tm}`, total: Math.round(tot) } : r);
+        const prev = !!($("edRecPrev") && $("edRecPrev").checked);
+        if (prev && prevBlockedOf(d, tm)) { say($("homeMsg"), "月曜4:00からは新しい週なので、前の日の分にはできません", false); return; }
+        const a = records().map(r => r.id === t.dataset.recsave ? Object.assign({ id: r.id, at: `${d}T${tm}`, total: Math.round(tot) }, prev ? { forPrevDay: true } : {}) : r);
         saveRecords(a);
-        weekSel = PKO.dayOfRecord(`${d}T${tm}`, S().cond).week;
+        weekSel = PKO.dayOfRecord(`${d}T${tm}`, S().cond, prev).week;
         editRecId = null;
         actualHtml();
         say($("homeMsg"), "記録を更新しました", true);

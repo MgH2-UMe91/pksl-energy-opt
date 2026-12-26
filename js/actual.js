@@ -28,8 +28,11 @@
   const weekKey = ws => `${ws.getFullYear()}-${String(ws.getMonth() + 1).padStart(2, "0")}-${String(ws.getDate()).padStart(2, "0")}`;
   PKO.weekKey = weekKey;
 
-  // 記録がどの週の何曜日の分か。返り値 { week, d, beforeFirstMeal, hours(その曜日の起床からの時間) }
-  PKO.dayOfRecord = function (t, x) {
+  // 記録がどの週の何曜日の分か。返り値 { week, d, beforeFirstMeal, hours(その曜日の起床からの時間), full, prevBlocked }
+  //  forPrevDay(省略可、true):「前の日の1日分」として記録する。曜日は前日、比べる予測は1日分(hours は24)。
+  //   すでに時刻で前日分になる記録(翌日の朝ごはん前など)は、二重に前へずらさない。
+  //   月曜4:00以降は新しい週(ゲームの総エナジーが0に戻る)なので、月曜の日付では前日にできない(prevBlocked。指定は無視して今までどおり決める)
+  PKO.dayOfRecord = function (t, x, forPrevDay) {
     const wake = x && x.wake ? x.wake : x;
     t = new Date(t);
     const ws = PKO.weekStartOf(t);
@@ -37,12 +40,50 @@
     const cal = Math.round((new Date(t.getFullYear(), t.getMonth(), t.getDate()) - monday0) / DAY);   // 0〜7(7は翌週の月曜0〜4時)
     const min = t.getHours() * 60 + t.getMinutes();
     let d = cal;
-    if (cal >= 7 || min < wakeMinOf(wake, cal % 7) + PKO.timingOf(x, cal % 7).mealT[0] * 60) d = cal - 1;
+    const auto = cal >= 7 || min < wakeMinOf(wake, cal % 7) + PKO.timingOf(x, cal % 7).mealT[0] * 60;
+    if (auto) d = cal - 1;
+    const prevBlocked = cal === 0;   // 月曜4:00以降
+    let full = false;
+    if (forPrevDay === true && !prevBlocked) { d = cal - 1; full = true; }
     let beforeFirstMeal = false;
     if (d < 0) { d = 0; beforeFirstMeal = true; }   // 月曜4:00〜朝ごはんの前:新しい週の始まり
     if (d > 6) d = 6;
     const wakeAt = new Date(monday0.getTime() + d * DAY + wakeMinOf(wake, d) * 60000);
-    return { week: weekKey(ws), d, beforeFirstMeal, hours: (t - wakeAt) / 3600000 };
+    return { week: weekKey(ws), d, beforeFirstMeal, hours: full ? 24 : (t - wakeAt) / 3600000, full, auto, prevBlocked };
+  };
+  const recPrev = r => r && r.forPrevDay === true;
+
+  // 記録を画面に出すときの説明(「木曜の1日分になります」など)。at は "YYYY-MM-DDTHH:MM"
+  PKO.recordPlacementText = function (at, forPrevDay, x) {
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(String(at || ""))) return "";
+    const info = PKO.dayOfRecord(at, x, forPrevDay === true);
+    const dn = PKO.DAY_NAMES[info.d] + "曜";
+    if (forPrevDay === true && info.prevBlocked) return "月曜4:00からは新しい週なので、前の日の分にはできません";
+    if (info.beforeFirstMeal) return "月曜4:00〜朝ごはんの前は新しい週のはじめで、どの曜日にも入りません";
+    if (info.full) return `${dn}の1日分になります`;
+    if (info.auto) return `${dn}の分になります(翌朝の朝ごはん前の記録)`;
+    return `${dn}の途中(${String(at).slice(11, 16)}まで)の記録になります`;
+  };
+
+  // 記録ごとに、どの週のどの曜日の分か・使われるかを返す。返り値 Map(id → { week, d, beforeFirstMeal, full, used, winner })
+  //  同じ曜日に記録が2つ以上あるときは、あとの時刻の1つだけが使われる(actualWeek と同じ決め方)
+  PKO.recordPlacements = function (records, x) {
+    const out = new Map(), win = new Map();
+    for (const r of records || []) {
+      const info = PKO.dayOfRecord(r.at, x, recPrev(r));
+      const e = { week: info.week, d: info.d, beforeFirstMeal: info.beforeFirstMeal, full: info.full, used: false, winner: null };
+      out.set(r.id, e);
+      if (info.beforeFirstMeal) continue;
+      const k = info.week + "#" + info.d, cur = win.get(k);
+      if (!cur || new Date(r.at) > new Date(cur.at)) win.set(k, r);
+    }
+    for (const r of records || []) {
+      const e = out.get(r.id);
+      if (e.beforeFirstMeal) continue;
+      const w = win.get(e.week + "#" + e.d);
+      e.winner = w; e.used = w === r;
+    }
+    return out;
   };
 
   // 予測の累計:d 曜日の起床から hours 時間たった時点まで
@@ -64,7 +105,7 @@
   PKO.actualWeek = function (records, cond, week, result, whistleLogs) {
     const days = Array.from({ length: 7 }, (_, d) => ({ d, rec: null, info: null }));
     for (const r of records) {
-      const info = PKO.dayOfRecord(r.at, cond);
+      const info = PKO.dayOfRecord(r.at, cond, recPrev(r));
       if (info.week !== week || info.beforeFirstMeal) continue;
       const cur = days[info.d];
       if (!cur.rec || new Date(r.at) > new Date(cur.rec.at)) { cur.rec = r; cur.info = info; }
@@ -108,7 +149,9 @@
       const wDay = weekWhistles.length ? whistleAtDay(x.d) : 0;
       if (weekWhistles.length) {
         const recTs = x.rec ? new Date(x.rec.at).getTime() : NaN;
-        x.pred = basePred != null ? basePred + (Number.isFinite(recTs) ? whistleUpToTime(recTs) : 0) : null;
+        // 前の日の1日分の記録は、記録の時刻でなく、その日の終わりまでに吹いた分を足す
+        const wUpTo = x.info && x.info.full ? whistleUpToDay(x.d) : (Number.isFinite(recTs) ? whistleUpToTime(recTs) : 0);
+        x.pred = basePred != null ? basePred + wUpTo : null;
         x.predEnd = baseEnd != null ? baseEnd + whistleUpToDay(x.d) : null;
       } else {
         x.pred = basePred;
@@ -124,9 +167,9 @@
     const out = { week, days };
     if (weekWhistles.length) {
       // 最後の実績の時点までに吹いた分(シェアの「〇曜時点」の文に使う。実績がなければ null)
-      let lastTs = NaN;
-      for (const x of days) if (x.rec) { const t = new Date(x.rec.at).getTime(); if (!(lastTs >= t)) lastTs = t; }
-      const upto = Number.isFinite(lastTs) ? weekWhistles.filter(x => x.ts <= lastTs) : null;
+      let lastTs = NaN, lastDay = null;
+      for (const x of days) if (x.rec) { lastDay = x; lastTs = new Date(x.rec.at).getTime(); }   // いちばん後ろの曜日の記録
+      const upto = lastDay ? weekWhistles.filter(x => lastDay.info && lastDay.info.full ? x.d <= lastDay.d : x.ts <= lastTs) : null;
       out.whistleAtLast = upto ? { count: upto.reduce((a, x) => a + x.entry.count, 0), berryTotal: upto.reduce((a, x) => a + x.entry.berryTotal, 0) } : null;
       out.whistle = {
         count: weekWhistles.reduce((a, x) => a + x.entry.count, 0),
@@ -137,7 +180,7 @@
     return out;
   };
   PKO.weeksOf = function (records, x, whistleLogs) {
-    const set = new Set((records || []).map(r => PKO.dayOfRecord(r.at, x).week));
+    const set = new Set((records || []).map(r => PKO.dayOfRecord(r.at, x, recPrev(r)).week));
     if (Array.isArray(whistleLogs)) {
       for (const raw of whistleLogs) {
         const w = PKO.sanitizeWhistleLogEntry ? PKO.sanitizeWhistleLogEntry(raw) : raw;
