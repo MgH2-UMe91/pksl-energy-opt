@@ -30,8 +30,10 @@
     ["f_gold", "ゴールド旧発電所"],
     ["f_amber", "アンバー渓谷"],
     ["wakakusa", "ワカクサ本島EX"],
-    ["cyan", "シアンの砂浜EX"]
+    ["cyan", "シアンの砂浜EX"],
+    ["lapis_ex", "ラピスラズリ湖畔EX(仮)"]
   ];
+  PKO.isExMode = m => m === "wakakusa" || m === "cyan" || m === "lapis_ex";
   PKO.GENRES = [["カレー", "カレー・シチュー"], ["サラダ", "サラダ"], ["デザート", "デザート・ドリンク"]];
 
   // せいかく → [上昇, 下降](optimizer.js の NATURE_EFFECT。s=おてスピ e=げんき f=食材 k=スキル x=EXP)

@@ -135,6 +135,8 @@
     };
     let tInBlock = 0;
     const n = C.length;
+    // ★H きのみゾーン込みの、きのみ1個のエナジー(ゾーンのタイプでなければ、そのまま)
+    const pb = c => { const z = X.zone[c.pokemon.type]; return z > 0 ? c.perBerry * (1 + z / 100) : c.perBerry; };
     const e = new Float64Array(n).fill(set.e0);
     if (Array.isArray(set.initGenki)) {
       for (let i = 0; i < n; i++) if (Number.isFinite(set.initGenki[i])) e[i] = Math.min(150, Math.max(0, set.initGenki[i]));
@@ -151,7 +153,7 @@
     const by = track ? Array.from({ length: n }, () => new Float64Array(KN)) : null;   // 個体ごとの食材獲得量（結果の集計表用）
     const snap = track ? new Float64Array(KN) : null;
     const stepSnap = new Float64Array(KN), supBy = new Float64Array(22 * KN);   // 食事ごとに、その食事の前に集まった食材
-    const X = { berryE: 0, skillE: 0, add, acc, accPot, supply, hasPM: 0, extraH, extraN };
+    const X = { berryE: 0, skillE: 0, add, acc, accPot, supply, hasPM: 0, extraH, extraN, zone: Object.assign({}, set.zone0) };   // ★H zone:きのみゾーン(タイプ → %)。週の途中で始めるときは set.zone0
     // 立て直し(T-014):set.rebuild = { startMeal, s0, cc, pot }。s0 より前の刻みは計算しない。過ぎたごはん(startMeal より前)は、
     // なべの容量が0になるように料理パワーアップの欄から基本の容量を引く(engine の mealCapacities は変えない。容量0ならレシピもすきま食材も入らない)。
     // 積み立てた料理チャンスとなべの増加は、最初のごはんに足す。ない(ふだんの計算)なら、今までどおり月曜の朝に持ち越しを足す
@@ -243,13 +245,13 @@
           kBefore = nightHelps[i];
           nightHelps[i] += helps;
         }
-        berryE += (ingHelps * (1 - c.fr) * c.bp + (helps - ingHelps) * c.bp) * c.perBerry;
+        berryE += (ingHelps * (1 - c.fr) * c.bp + (helps - ingHelps) * c.bp) * pb(c);
         if (ingHelps > 0) {
           const f = ingHelps * c.fr;
           for (let z = 0; z < c.ingList.length; z++) supply[c.ingList[z][0]] += f * c.ingList[z][1];
           for (let z = 0; z < c.extraList.length; z++) supply[c.extraList[z][0]] += ingHelps * c.extraList[z][1];
         }
-        if (tr) tr.help(k, i, helps, ingHelps);
+        if (tr) tr.help(k, i, helps, ingHelps, X.zone);
         if (c.kind) {
           let trig = ingHelps * c.skillRate;   // 睡眠中にタップなしで所持数が満タンになった後は、スキルも発動しない（食材シミュレーターと同じ扱い）
           if (!sleepTap && st.sleep) {
@@ -264,7 +266,7 @@
               trig = Math.min(trig, room); nightTrig[i] += trig;
             }
           }
-          if (tr) tr.skill(k, i, trig);
+          if (tr) tr.skill(k, i, trig, X.zone);
           if (c.kind === "copy") {
             // バリヤード・メタモン：チームの他のポケモンからランダムに1体のスキルをコピー（期待値）。
             // 効果はコピー役自身のスキルレベルで計算。計算に含まれないスキルやコピー系の仲間は効果なし
@@ -285,10 +287,10 @@
       for (let q = 0; q < T.length; q++) {
         const i = T[q], x = extraH[i];
         if (x <= 0) continue;
-        if (tr) tr.extra(k, i, x);
+        if (tr) tr.extra(k, i, x, false, X.zone);
         const c = C[i];
         if (track) snap.set(supply);
-        berryE += x * (1 - c.fr) * c.bp * c.perBerry;
+        berryE += x * (1 - c.fr) * c.bp * pb(c);
         const f = x * c.fr;
         for (let z = 0; z < c.ingList.length; z++) supply[c.ingList[z][0]] += f * c.ingList[z][1];
         for (let z = 0; z < c.extraList.length; z++) supply[c.extraList[z][0]] += x * c.extraList[z][1];
@@ -300,10 +302,10 @@
       for (let q = 0; q < T.length; q++) {
         const i = T[q], x = extraN[i];
         if (x <= 0) continue;
-        if (tr) tr.extra(k, i, x, true);
+        if (tr) tr.extra(k, i, x, true, X.zone);
         const c = C[i];
         if (track) snap.set(supply);
-        berryE += x * (1 - c.fr) * c.bp * c.perBerry;
+        berryE += x * (1 - c.fr) * c.bp * pb(c);
         const f = x * c.fr, lst = c.ingListNB || c.ingList;
         for (let z = 0; z < lst.length; z++) supply[lst[z][0]] += f * lst[z][1];
         extraN[i] = 0;
@@ -318,7 +320,7 @@
       if (morning && sleepT) for (let q = 0; q < T.length; q++) mealE[T[q]] = Math.max(0, e[T[q]] - relStep[T[q]]);
       // ★G 朝ごはんのあとに、場にいなかった子の分が残っていれば出す(育成チームで同期しない夜の分)
       if (pendN && st.cookK === 0) { for (let i = 0; i < n; i++) if (pend[i] > 0) { e[i] = Math.min(150, e[i] + pend[i]); pend[i] = 0; } pendN = false; }   // ★D 朝ごはんの刻みのあとの げんき(ためたスキルの分を除く。表示用)
-      if (tr) tr.step(k, st, acc, st.bs + tInBlock);
+      if (tr) tr.step(k, st, acc, st.bs + tInBlock, X.zone);
       tInBlock += st.dt;
       // 最後の食事（日曜の夜）のあとに集めた食材は、料理に使えないので数えない
       if (st.meal < 0) { for (let k = 0; k < KN; k++) supply[k] = stepSnap[k]; }
@@ -346,7 +348,7 @@
         return Math.min(150, meal + pend[i]);
       });
     }
-    const out = { dayE, dayBerry, daySkill, carryBoostE: carry0, berryE: berryE + X.berryE, skillE: X.skillE, supply, acc, accPot, onHours, eSum, helpsTot, by, supBy };
+    const out = { dayE, dayBerry, daySkill, carryBoostE: carry0, berryE: berryE + X.berryE, skillE: X.skillE, supply, acc, accPot, onHours, eSum, helpsTot, by, supBy, zone: X.zone };
     if (anyTrain) { out.trainSwap = trainSwap; out.trainShort = trainShort; }
     if (syncLog) out.syncLog = syncLog;
     return out;

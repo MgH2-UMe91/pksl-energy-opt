@@ -98,7 +98,7 @@
     if (!c.sub1) c.sub1 = TYPE_NAMES[1];
     if (!c.sub2) c.sub2 = TYPE_NAMES[2];
     const types = TYPE_NAMES.map(t => [t, t]);
-    const isEx = c.mode === "wakakusa" || c.mode === "cyan";
+    const isEx = PKO.isExMode ? PKO.isExMode(c.mode) : (c.mode === "wakakusa" || c.mode === "cyan" || c.mode === "lapis_ex");
     const ev = c.events;
     $("condHost").innerHTML = `
     <div class="panel" data-csec="basic">
@@ -112,6 +112,7 @@
           ${selField("sub1", "サブ1", types)}
           ${selField("sub2", "サブ2", types)}
         </div>
+        ${c.mode === "lapis_ex" ? '<p class="note" style="margin:6px 0 0;">※ラピスラズリ湖畔EXはゲーム未実装のため、シアンの砂浜EXと同じ補正(メイン時間−20%・スキルLv+1・所持+5／好物以外+35%)で仮計算します。</p>' : ""}
       </div>
       <div class="grid2">
         ${numField("field", "フィールドボーナス(%)", 'min="0" step="1"')}
@@ -387,6 +388,7 @@
     if (t.dataset.k) {
       const k = t.dataset.k;
       c[k] = t.type === "number" ? (t.value === "" ? "" : Number(t.value)) : t.value;
+      if (k === "mode" && c.mode === "lapis_ex") { c.main = "エスパー"; c.sub1 = "くさ"; c.sub2 = "かくとう"; }
       if (k === "candLimit") { c[k] = Math.min(PKO.PAPA_MAX, Math.max(5, Math.round(Number(t.value) || 200))); t.value = c[k]; }   // 範囲外の数は、収めた値を欄にも見せる
       if (k === "ccBase" && t.value !== "") { c[k] = Math.min(PKO.CC_BASE_MAX, Math.max(0, Number(t.value) || 0)); t.value = c[k]; }   // 10%までに収め、欄にも見せる
       // 数の欄は、範囲の外の数を入れたら収めた値を欄にも書き戻す(空欄は「既定の値」のまま)。なべの容量はゲームの最小の15

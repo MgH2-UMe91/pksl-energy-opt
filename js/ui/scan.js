@@ -447,7 +447,7 @@
 
   function randomBerryText(c) {
     if (!c) return "";
-    if (c.mode === "wakakusa" || c.mode === "cyan") {
+    if (PKO.isExMode ? PKO.isExMode(c.mode) : (c.mode === "wakakusa" || c.mode === "cyan" || c.mode === "lapis_ex")) {
       const m = c.main || "", subs = [c.sub1, c.sub2].filter(Boolean);
       if (m || subs.length) return `きのみ:${m ? "★" + m : ""}${m && subs.length ? "/" : ""}${subs.join("・")}`;
     } else if (c.mode === "normal" && Array.isArray(c.favs) && c.favs.length) {

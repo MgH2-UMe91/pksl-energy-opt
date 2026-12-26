@@ -5,6 +5,8 @@
  *   - おてつだい時間: base0 × (1 - min(0.35, ownSpeed + 0.05 × おてぼ人数)) × 0.45
  *   - キャンプチケット・イベント・EXのおてつだい時間などの効果はOFF（島のボーナス set.field と好きなきのみの倍率だけ維持。
  *     好きなきのみは2倍。EXで「きのみエナジー」のボーナスを選んでいるときだけ2.4倍。EXの好きなきのみはメイン+サブ2種）
+ *   - きのみゾーン: 立て直しで入力した今の%(set.zone0)だけを、そのタイプのきのみに掛ける。週はじめの計算では、吹く時点の%が分からないので掛けない
+ *     （2026-12-26 本人決定。笛にゾーンが乗るかは実機で未確認）
  *   - 四捨五入: 1匹ごとに3時間分の「きのみ個数」および「種類ごとの食材個数」の期待値を Math.round で丸めてからエナジー算出
  *   - 食材のエナジー: ING_BASE[k] * (1 + set.field)（料理倍率・レシピボーナスは乗せない）
  *   - 編成ルール: PKO.teamRuleExcess === 0（伝説・幻は合計1匹まで、ラティアス+ラティオスのみ2匹可）
@@ -38,6 +40,7 @@
     return {
       // この関数を2回通しても変わらないように、倍率は設定に持たせる
       favMult: exBerry || (set && set.favMult > 2) ? exBerryMult() : 2,
+      zone0: set && set.zone0 ? Object.assign({}, set.zone0) : null,
       field: Math.max(0, Number(set && set.field) || 0),
       favs,
       ex: { mode: "normal", main: "", sub1: "", sub2: "", buff: "" },
@@ -62,6 +65,8 @@
         const c = prep(s, wSet);
         if (!c) continue;
         if (c.isFav && wSet.favMult !== 2) c.perBerry = favPerBerry(c, wSet);
+        const z = wSet.zone0 ? Math.min(PKO.ZONE_MAX || 24, Math.max(0, Number(wSet.zone0[c.pokemon.type]) || 0)) : 0;
+        if (z > 0) c.perBerry *= 1 + z / 100;
         list.push({
           cand: Object.assign({}, c, { whistleId: raw && raw.id != null ? raw.id : s.id }),
           key: candKey(s)
@@ -282,6 +287,7 @@
       field,
       favs: wSet.favs.slice(),
       favMult: wSet.favMult,
+      zone0: wSet.zone0,
       oteboCount: best.k,
       berryCount,
       berryE,

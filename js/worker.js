@@ -98,6 +98,20 @@ function prepare(msg) {
     if (!rb) throw new Error("今週のごはんは、もう残っていません");
     rb.cc = Math.min(70, Math.max(0, Number(rbIn.cc) || 0)) / 100;
     rb.pot = Math.max(0, Math.floor(Number(rbIn.pot) || 0));
+    // きのみゾーンの引き継ぎ(上限24%)。rbIn.zone0({ タイプ: % }) か rbIn.zone(数値=エスパー) を受ける
+    const zMax = PKO.ZONE_MAX || 24, zMap = {};
+    if (rbIn.zone0 && typeof rbIn.zone0 === "object") {
+      for (const [zt, zv] of Object.entries(rbIn.zone0)) {
+        const n = Math.min(zMax, Math.max(0, Number(zv) || 0));
+        if (n > 0) zMap[zt] = n;
+      }
+    } else {
+      const z = Math.min(zMax, Math.max(0, Number(rbIn.zone) || 0));
+      if (z > 0) zMap["エスパー"] = z;
+    }
+    rb.zone = zMap["エスパー"] || 0;
+    rb.zone0 = Object.keys(zMap).length ? zMap : null;
+    if (rb.zone0) set.zone0 = rb.zone0;
     set.rebuild = rb;
   }
   if (set.ex.mode !== "normal" && new Set([set.ex.main, set.ex.sub1, set.ex.sub2]).size < 3) throw new Error("EXモードのメイン・サブのきのみは、3つとも違うタイプにしてください");
@@ -110,6 +124,7 @@ function prepare(msg) {
   const ids = candIn.map(x => x.id);
   if (!saved.some(Boolean)) throw new Error("候補のポケモンがいません");
   const warnings = [];
+  if (cond.mode === "lapis_ex") warnings.push("ラピスラズリ湖畔EXはゲーム未実装のため、シアンの砂浜EXと同じ補正(メイン時間−20%・スキルLv+1・所持+5／好物以外+35%)で仮計算しています");
   const C = [], Cid = [], Cgenki = [];
   const Ckey = [];   // 並び順を決めるための中身の印(番号と更新時刻は入れない。T-016)
   saved.forEach((s, i) => {
@@ -208,7 +223,7 @@ async function run(msg) {
       const rb = set.rebuild;
       // 料理チャンス・なべの増加を足した食事(料理を作る最初のごはん。何も作らなければ最初のごはん。T-035)
       const fc = res.meals.findIndex((x, m) => m >= rb.startMeal && x.recipe);
-      res.rebuild = { startMeal: rb.startMeal, startBlock: rb.startBlock, meal: Math.floor(Number(rbIn.meal)), cooked: !!rbIn.cooked, cc: rb.cc, pot: rb.pot, cookMeal: fc >= 0 ? fc : rb.startMeal, stock: Object.assign({}, rbIn.stock || {}), planTotal };
+      res.rebuild = { startMeal: rb.startMeal, startBlock: rb.startBlock, meal: Math.floor(Number(rbIn.meal)), cooked: !!rbIn.cooked, cc: rb.cc, pot: rb.pot, zone: rb.zone || 0, zone0: rb.zone0 || null, cookMeal: fc >= 0 ? fc : rb.startMeal, stock: Object.assign({}, rbIn.stock || {}), planTotal };
     }
     return res;
   }
@@ -681,7 +696,24 @@ function applyTimesAndRate(cond, plan) {
 //   A がいる時間帯で、A を B に替えた編成をもう1回計算し、刻みごとの A・B のエナジー(きのみ・食材の基本値×(1+FB)・エナジー系のスキル)と、
 //   積み上げの増え(チームの料理チャンス役みんなの分。寝ている間の分は起きたときに足す)を取る。A がいない時間帯は、A・B のエナジーを数えない。
 //   料理は、この結果のごはんの「大成功する前」のエナジー(energy ÷ 期待倍率)。最適化の本体の計算は変えない
+//   きのみのエナジーには、計算の中のその時点のきのみゾーン(%)を掛ける(T-053。2026-12-26 本人決定)。B を選ぶときは、その時間帯の始まりのゾーンを使う
+const zoneMul = (c, zone) => 1 + ((zone && zone[c.pokemon.type]) || 0) / 100;
+// きのみバースト系の1回分のエナジー(ほかの4匹の分も、自分のきのみで見積もる)
+const bbEnergyOf = c => c.kind === "bb" ? ((c.bbOwn || 0) * (c.perBerry || 0) + (c.bbOther || 0) * (c.perBerry || 0) * 4) * (c.bbGreat || 1) : 0;
+// げんき100%(速度0.45倍)時の1時間あたりのおてつだい回数
+const helpsPerHourOf = c => 3600 / Math.max(1, (c.base0 || 3000) * (1 - Math.min(0.35, c.ownSpeed || 0)) * 0.45);
+const berryPerHelpOf = c => (1 - (c.fr || 0)) * (c.bp || 0) * (c.perBerry || 0);
+// 時間帯(21)ごとの、始まりのきのみゾーン。ゾーンが関係しない編成では null
+function zoneByBlock(sched, CA, set) {
+  if (!set.zone0 && !CA.some(c => c.kind === "zone")) return null;
+  const at = new Array(21).fill(null), nop = () => {};
+  let last = Object.assign({}, set.zone0);
+  PKO.nitoSimulate(sched, CA, Object.assign({}, set, { trace: { help: nop, skill: nop, extra: nop,
+    step(k, st, acc, startH, zone) { const b = st.d * 3 + st.bi; if (!at[b]) at[b] = last; last = Object.assign({}, zone); } } }), false);
+  return at;
+}
 function ccSwapOf(sched, CA, set, pokes, meals) {
+  const zoneAt = zoneByBlock(sched, CA, set);
   const isCcP = p => p.cc || p.kind === "cc" || p.kind === "assist" || p.kind === "advance";
   const byBlock = new Array(21).fill(-1), pairs = [], key = new Map();
   for (let b = 0; b < 21; b++) {
@@ -691,7 +723,8 @@ function ccSwapOf(sched, CA, set, pokes, meals) {
     const ded = ccs.slice().sort((x, y) => y.ccPerHour - x.ccPerHour || x.i - y.i)[0];
     const subs = pokes.filter(p => p && !p.trainee && !team.includes(p.i) && !isCcP(p) && p.kind !== "badDreams" && p.perHourE > 0);
     if (!subs.length) continue;
-    const sub = subs.slice().sort((x, y) => y.perHourE - x.perHourE || x.i - y.i)[0];
+    const hourE = p => { const c = CA[p.i], z = zoneAt ? zoneMul(c, zoneAt[b]) - 1 : 0; return z > 0 ? p.perHourE + z * helpsPerHourOf(c) * (berryPerHelpOf(c) + (c.skillRate || 0) * bbEnergyOf(c)) : p.perHourE; };
+    const sub = subs.slice().sort((x, y) => hourE(y) - hourE(x) || x.i - y.i)[0];
     const k = ded.i + ":" + sub.i;
     if (!key.has(k)) { key.set(k, pairs.length); pairs.push({ ded: ded.i, sub: sub.i }); }
     byBlock[b] = key.get(k);
@@ -700,17 +733,17 @@ function ccSwapOf(sched, CA, set, pokes, meals) {
   const G = ENERGY.greatSuccess, f1 = 1 + (set.field || 0), rb = set.rebuild || null, s0 = rb ? rb.s0 : 0;
   const ingV = (c, nb) => ((nb && c.ingListNB) || c.ingList || []).reduce((a, [k, n]) => a + (ING_BASE[k] || 0) * n, 0) * f1;
   const extV = c => (c.extraList || []).reduce((a, [k, n]) => a + (ING_BASE[k] || 0) * n, 0) * f1;
-  const skE = c => (c.kind === "eS" || c.kind === "eM" || c.kind === "eSR") ? (c.val || 0) * f1 : c.kind === "eCeil" ? (c.val || 0)
-    : c.kind === "bb" ? ((c.bbOwn || 0) * (c.perBerry || 0) + (c.bbOther || 0) * (c.perBerry || 0) * 4) * (c.bbGreat || 1) : 0;
+  const skE = (c, zone) => (c.kind === "eS" || c.kind === "eM" || c.kind === "eSR") ? (c.val || 0) * f1 : (c.kind === "eCeil" || c.kind === "zone") ? (c.val || 0)
+    : bbEnergyOf(c) * zoneMul(c, zone);
   // 1週間を計算し、刻みごとに who のエナジーと、積み上げの増え(%)を読む
   const trace = (sc, who) => {
     const E = new Map(), info = [];
     for (const i of who) E.set(i, new Float64Array(STEP_LIST.length));
     let accLast = null;
     const tr = {
-      help(k, i, helps, ingHelps) { const a = E.get(i); if (!a) return; const c = CA[i]; a[k] += (ingHelps * (1 - c.fr) * c.bp + (helps - ingHelps) * c.bp) * c.perBerry + ingHelps * (c.fr * ingV(c) + extV(c)); },
-      skill(k, i, trig) { const a = E.get(i); if (a) a[k] += trig * skE(CA[i]); },
-      extra(k, i, x, nb) { const a = E.get(i); if (!a) return; const c = CA[i]; a[k] += x * ((1 - c.fr) * c.bp * c.perBerry + c.fr * (nb ? ingV(c, true) : ingV(c)) + (nb ? 0 : extV(c))); },   // nb:スキルで増えた分(食材の数のボーナスも追加で拾う食材もなし)
+      help(k, i, helps, ingHelps, zone) { const a = E.get(i); if (!a) return; const c = CA[i]; a[k] += (ingHelps * (1 - c.fr) * c.bp + (helps - ingHelps) * c.bp) * c.perBerry * zoneMul(c, zone) + ingHelps * (c.fr * ingV(c) + extV(c)); },
+      skill(k, i, trig, zone) { const a = E.get(i); if (a) a[k] += trig * skE(CA[i], zone); },
+      extra(k, i, x, nb, zone) { const a = E.get(i); if (!a) return; const c = CA[i]; a[k] += x * ((1 - c.fr) * c.bp * c.perBerry * zoneMul(c, zone) + c.fr * (nb ? ingV(c, true) : ingV(c)) + (nb ? 0 : extV(c))); },   // nb:スキルで増えた分(食材の数のボーナスも追加で拾う食材もなし)
       step(k, st, acc, startH) {
         let sum = 0; for (let m = 0; m < 21; m++) sum += acc[m];
         info[k] = { inc: accLast === null ? 0 : (sum - accLast) * 100, startH };
@@ -807,13 +840,11 @@ function buildResult(search, C, Cid, set, R, warnings, cond, msg) {
 
   const pokes = CA.map((c, i) => {
     // げんき100%(速度0.45倍)時の1時間あたり期待値(デデンネスワップ目安の算出用)
-    const hph = 3600 / Math.max(1, (c.base0 || 3000) * (1 - Math.min(0.35, c.ownSpeed || 0)) * 0.45);
-    const berryPerHelp = (1 - (c.fr || 0)) * (c.bp || 0) * (c.perBerry || 0);
+    const hph = helpsPerHourOf(c), berryPerHelp = berryPerHelpOf(c);
     const ingPerHelp = (c.ingList || []).reduce((a, [k, cnt]) => a + (ING_BASE[k] || 0) * cnt, 0) * (1 + (set.field || 0));
-    const skEPerTrig = (c.kind === "eCeil") ? (c.val || 0)
+    const skEPerTrig = (c.kind === "eCeil" || c.kind === "zone") ? (c.val || 0)
       : (c.kind === "eSR") ? (c.val || 0) * (1 + (set.field || 0))
-      : (c.kind === "bb") ? ((c.bbOwn || 0) * (c.perBerry || 0) + (c.bbOther || 0) * (c.perBerry || 0) * 4) * (c.bbGreat || 1)
-      : 0;
+      : bbEnergyOf(c);
     const perHourE = hph * (berryPerHelp + (c.fr || 0) * ingPerHelp + (c.skillRate || 0) * skEPerTrig);
     const ccPerTrig = c.kind === "cc" ? (c.val || 0) : ((c.kind === "assist" || c.kind === "advance") ? (c.great || 0) : 0);
     const ccPerHour = hph * (c.skillRate || 0) * ccPerTrig;
@@ -871,6 +902,7 @@ function buildResult(search, C, Cid, set, R, warnings, cond, msg) {
     pokes, meals, dayTot, dayE: Array.from(sim.dayE),
     dayBerry: sim.dayBerry ? Array.from(sim.dayBerry) : null,
     daySkill: sim.daySkill ? Array.from(sim.daySkill) : null,
+    zoneEnd: sim.zone && Object.values(sim.zone).some(v => v > 0) ? Object.assign({}, sim.zone) : null,
     carryBoostE: sim.carryBoostE || 0,
     ing: useCarryIngs ? { cols, rows: ingRows, useStock: !!useStock, useCarryIngs: true } : { cols, rows: ingRows, useStock: !!useStock },
     extraList: dish.extra.map((v, k) => [ING_NAMES[k], v]).filter(x => x[1] >= 0.5),
