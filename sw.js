@@ -1,11 +1,14 @@
-/* Service Worker:ホーム画面に追加したアプリを、通信なしでも開けるようにする
- *  ・画面のファイル(SHELL)は、入れたときにまとめて保存。開くたびに保存したものをすぐ返し、裏で新しいものに入れ替える
+/* Service Worker:ホーム画面に追加したアプリを、通信なしでも・電波が弱くても開けるようにする
+ *  ・画面のファイル(SHELL)は、入れたとき(install)に1つの版(VERSION)の保存先へまとめて保存する。開くときは、通信を待たず、その版の保存したものだけを返す(保存優先)。
+ *    ファイルごとにネットと保存を選ぶと、電波が弱いとき一部だけ新しい js が混ざる(新旧が混ざると画面や計算が壊れうる)ので、1つの版の保存先だけを見る。Worker が読む js・json も同じ保存先から返る。
+ *  ・新しい版は、sw.js が変わったとき(VERSION を上げたとき)に裏で全部入れ直し、そろってから入れ替わる(画面が「更新があります」を出し、読み直す)。
+ *    画面のファイルを直したら、必ず VERSION を上げること(上げないと、保存したものがそのまま使われ続ける)
  *  ・読み取りの部品(ocr/ 以下、Tesseract.js と学習データ 約13MB)は、初めて使ったとき、または
  *    「オフライン用に保存」を押したときに保存し、以後は保存したものを使う
  *  ・それ以外(tests/ など)は保存しない
  * 版を上げるときは VERSION を変える(古い保存は消える。読み取りの部品は OCR_VERSION を変えたときだけ消す) */
 "use strict";
-const VERSION = "pkopt-shell-2026-12-21a";
+const VERSION = "pkopt-shell-2026-12-25a";
 const OCR_VERSION = "pkopt-ocr-2026-12-09a";
 // テストが JSON として読むので、配列の中にコメントを書かない
 const SHELL = [
@@ -18,7 +21,8 @@ const SHELL = [
 ];
 
 self.addEventListener("install", ev => {
-  ev.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // 入れるときは、ブラウザの一時保存(HTTPキャッシュ)の古い版を使わず、毎回サーバーから取る(1つでも失敗したら、この版は入れない=古い版のまま)
+  ev.waitUntil(caches.open(VERSION).then(c => c.addAll(SHELL.map(u => new Request(new URL(u, self.registration.scope).href, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 self.addEventListener("activate", ev => {
   ev.waitUntil((async () => {
@@ -50,17 +54,23 @@ self.addEventListener("fetch", ev => {
     return;
   }
   const key = path === "" ? "./" : path;
-  if (!SHELL.includes(key) && req.mode !== "navigate") return;
-  // 画面のファイル:オンライン時は最新版をすぐ取りに行って保存し、オフライン時だけ保存したものを返す
+  const isNav = req.mode === "navigate";
+  if (!SHELL.includes(key)) {
+    // 画面のファイルでないもの(tests/ など):ふつうにネットへ。ページを開く操作だけは、つながらなければ保存した画面(index.html)を返す
+    if (!isNav) return;
+    ev.respondWith((async () => {
+      try { return await fetch(req); }
+      catch (e) { return (await (await caches.open(VERSION)).match("index.html", { ignoreSearch: true })) || new Response("通信できず、保存したファイルもありません", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } }); }
+    })());
+    return;
+  }
+  // 画面のファイル:この版の保存先だけを見て、すぐ返す(通信は待たない)。保存先に無いとき(入れ替えの途中など)だけネットを見る
   ev.respondWith((async () => {
     const c = await caches.open(VERSION);
-    try {
-      const res = await fetch(req, { cache: "no-cache" });
-      if (res && res.ok && SHELL.includes(key)) c.put(req, res.clone());
-      if (res && res.ok) return res;
-    } catch (e) { /* オフライン時は下のキャッシュへ */ }
-    const cached = await c.match(req.mode === "navigate" ? "index.html" : req, { ignoreSearch: true });
-    return cached || new Response("通信できず、保存したファイルもありません", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+    const hit = await c.match(isNav && (key === "./" || key === "index.html") ? "index.html" : req, { ignoreSearch: true });
+    if (hit) return hit;
+    try { return await fetch(req); }
+    catch (e) { return new Response("通信できず、保存したファイルもありません", { status: 503, headers: { "Content-Type": "text/plain; charset=utf-8" } }); }
   })());
 });
 

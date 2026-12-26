@@ -146,7 +146,15 @@
       if (!hadController || swReloaded) return;
       if (swBusy()) swNotice(); else swReload();
     });
-    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(e => console.warn("Service Worker を登録できませんでした", e));
+    // 保存優先で開くので、新しい版は sw.js の更新確認で見つける。ホーム画面のアプリは開き直さず戻ってくることが多いので、画面に戻ったときも(5分以上あいたら)確かめる
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(reg => {
+      let lastCheck = Date.now();
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState !== "visible" || Date.now() - lastCheck < 5 * 60 * 1000) return;
+        lastCheck = Date.now();
+        reg.update().catch(() => { /* 通信できないときは何もしない */ });
+      });
+    }).catch(e => console.warn("Service Worker を登録できませんでした", e));
   }
 
   // 読み取りの部品を、通信なしでも使えるように保存する
