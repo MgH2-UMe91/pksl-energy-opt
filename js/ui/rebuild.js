@@ -1,7 +1,7 @@
 /* 立て直しのタブ(T-014):今の食材の在庫から、その日から日曜までの編成と料理を計算し直す。
  * 週はじめの予定(結果のタブ)は消さない。立て直しの結果は最新の1つだけ残す(localStorage の pkopt_rebuild_v1)。
  * 始まりは今の時刻から自動で決める(ゲームの時間帯:朝 4:00〜11:59・昼 12:00〜17:59・夜 18:00〜翌3:59。攻略Wiki「料理」)。
- * 元気は全員100とみなす。積み立てた料理チャンスとなべの増加は、最初に作るごはんに足す。候補・探索の細かさ・時刻などは条件タブと同じ。 */
+ * 元気はBOXの現在げんき(未設定の子と、引き継がないときは基準げんき)。積み立てた料理チャンスとなべの増加は、最初に作るごはんに足す。候補・探索の細かさ・時刻などは条件タブと同じ。 */
 (function () {
   "use strict";
   const PKO = window.PKO, S = () => PKO.state, $ = id => document.getElementById(id), esc = s => PKS.esc(s);
@@ -49,7 +49,7 @@
         <h2 class="withinfo">立て直し<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="rbInfo">i</button></h2>
         ${hasRes ? '<button type="button" class="btn small rb-jump" id="rbJumpResult">結果を見る ↓</button>' : ""}
       </div>
-      <div class="infotip hidden" id="rbInfo" role="note">今の食材の在庫から、その日から日曜までの編成と料理を計算し直します。結果のタブ(週はじめの予定)は残ります。元気は全員100・条件は条件タブと同じです。</div>
+      <div class="infotip hidden" id="rbInfo" role="note">今の食材の在庫から、その日から日曜までの編成と料理を計算し直します。結果のタブ(週はじめの予定)は残ります。元気はBOXの現在げんき(未設定の子は下の基準げんき)、条件は条件タブと同じです。</div>
       <label class="switch-row"><span>始まりを今の時刻から決める</span><input type="checkbox" class="sw-input" data-rb="auto"${x.auto ? " checked" : ""}><span class="sw-track" aria-hidden="true"></span></label>
       <div class="grid2 rb-when-grid">
         <label class="field"><span>曜日</span><select data-rb="d"${x.auto ? " disabled" : ""}>${PKO.DAY_NAMES.map((n, i) => opt(i, n + "曜", st.d)).join("")}</select></label>
