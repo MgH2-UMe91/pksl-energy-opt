@@ -55,7 +55,7 @@
     });
   };
 
-  const EMPTY = () => ({ kind: null, val: 0, ingSel: null, heal2: 0, bbOwn: 0, bbOther: 0, bbGreat: 1, grp: null, approx: false, helps: 0, helpsL: 0, latiosName: null, extra: 0, firstIng: -1, great: 0, boostType: "", boostRow: null });
+  const EMPTY = () => ({ kind: null, val: 0, ingSel: null, heal2: 0, bbOwn: 0, bbOther: 0, bbGreat: 1, grp: null, approx: false, helps: 0, helpsL: 0, latiosName: null, extra: 0, firstIng: -1, great: 0, boostType: "", boostRow: null, zone: 0, zoneType: "" });
   const dbNameBySkill = sk => { const p = pokemonDB.find(x => x.nitoSkill === sk); return p ? p.name : null; };
 
   // スキルの効果(レベル l)。engine の applySkill が読む形にする。値はにとよんの MainSkill から
@@ -73,6 +73,8 @@
         P.kind = "eCeil"; P.val = Math.ceil(N.getSkillSubValue(skill, lv) * (1 + fb / 100)); break;
       case "Charge Strength S (Random)": P.kind = "eSR"; P.val = v(); break;  // 範囲の平均。切り上げは乱数ごとなので入れない
       case "Charge Strength M (Bad Dreams)": P.kind = "badDreams"; P.val = Math.ceil(v() * (1 + fb / 100)); break;
+      case "Berry Zone (Psystrike)":   // サイコブレイク:エナジー+、自分のタイプのきのみゾーン(%)を足す(上限24。にとよんの BerryZonePsystrike と同じ値)
+        P.kind = "zone"; P.val = Math.ceil(v() * (1 + fb / 100)); P.zone = N.getSkillSubValue(skill, lv); P.zoneType = pokemon.type; break;
       case "Charge Energy S": P.kind = "charge"; P.val = v(); break;
       case "Charge Energy S (Moonlight)": P.kind = "moonlight"; P.val = v(); break;
       case "Energy for Everyone S": P.kind = "all"; P.val = v(); break;
@@ -126,7 +128,7 @@
         break;
       }
       case "Skill Copy": case "Skill Copy (Transform)": case "Skill Copy (Mimic)": P.kind = "copy"; break;
-      default: break;   // ゆめのかけらゲット・ゆびをふる・へんげんじざい・きのみエリア・料理アドバンスなどは、計算に入れない(元ツールと同じ)
+      default: break;   // ゆめのかけらゲット・ゆびをふる・へんげんじざいなどは、計算に入れない(元ツールと同じ)
     }
     return P;
   }
@@ -194,17 +196,18 @@
     };
     let skTab = null, P0;
     const kind0 = skillParamsNito(skill, L, pokemon, iv, set, m, ctx).kind;
-    if (kind0 && kind0 !== "copy") {
+    if (kind0 && kind0 !== "copy") {   // サイコブレイクはコピーできないので、下で skTab を消す
       skTab = [null];
       for (let l = 1; l <= 7; l++) skTab.push(skillParamsNito(skill, l, pokemon, iv, set, m, ctx));
       P0 = skTab[L];
+      if (kind0 === "zone") skTab = null;
     } else { P0 = EMPTY(); P0.kind = kind0; }
-    const { kind, val, ingSel, heal2, bbOwn, bbOther, bbGreat, grp, approx, helps, helpsL, latiosName, extra, firstIng, great, boostType, boostRow, erfUpOnly } = P0;
+    const { kind, val, ingSel, heal2, bbOwn, bbOther, bbGreat, grp, approx, helps, helpsL, latiosName, extra, firstIng, great, boostType, boostRow, erfUpOnly, zone, zoneType } = P0;
 
     return {
       name: pokemon.name, label: saved.label, pokemon, level,
       base0, ownSpeed, otebo,
-      fr, bp, ingList, ingListNB, extraList, helpsUntilFull, skillRate, kind, val, heal2, bbOwn, bbOther, bbGreat, grp, approx, helps, helpsL, latiosName, extra, firstIng, great, boostType, boostRow, ingSel, skTab, erfUpOnly: !!erfUpOnly,
+      fr, bp, ingList, ingListNB, extraList, helpsUntilFull, skillRate, kind, val, heal2, bbOwn, bbOther, bbGreat, grp, approx, helps, helpsL, latiosName, extra, firstIng, great, boostType, boostRow, ingSel, skTab, erfUpOnly: !!erfUpOnly, zone, zoneType,
       capNight: iv.isSkillSpecialty ? 2 : 1, perBerry,   // 睡眠中にためておけるスキルの回数(にとよん:とくいがスキル・オールは2回)
       category: pokemon.category, skillType: skill === pokemon.nitoSkill ? pokemon.skillType : (N.ja.skills[skill] || skill), sl: Lraw, slEff: L,
       dataMissing: false,
@@ -216,10 +219,15 @@
     };
   }
 
+  PKO.ZONE_MAX = 24;   // きのみゾーンの上限(%)
   // スキル効果の適用:元ツールの applySkill に、にとよんで足すものを加える
   function applySkillNito(P, trig, i, T, C, st, set, X) {
     switch (P.kind) {
       case "eCeil": X.skillE += trig * P.val; return;
+      case "zone":   // サイコブレイク:ゾーンは週の終わりまで残る(使った子を外しても消えない)。期待値で足し、上限で止める
+        X.skillE += trig * P.val;
+        if (X.zone) X.zone[P.zoneType] = Math.min(PKO.ZONE_MAX, (X.zone[P.zoneType] || 0) + trig * P.zone);
+        return;
       case "badDreams":   // ナイトメア:エナジー+、あく以外のチームのげんき −12
         X.skillE += trig * P.val;
         for (let r = 0; r < T.length; r++) { const j = T[r]; if (C[j].pokemon.type !== "あく") X.add[j] -= 12 * trig; }
@@ -239,7 +247,12 @@
     // スキルで増えたおてつだい(おてブ・おてサポ・おてカバ・いやしのはどう・コピー経由・ミュウの選んだスキルも)は、engine が extraH に足す。
     // それを extraN(EX・イベントの食材の数のボーナスと追加で拾う食材が付かない。攻略Wiki。2026-12-16 決定)へ移す
     const hBefore = X.extraN ? T.map(j => X.extraH[j]) : null;
+    // きのみバースト系で出るきのみにも、きのみゾーンがかかる(にとよんの BerryBurst と同じ)。engine は perBerry を読むので、その間だけゾーン込みの値にする
+    const zoned = X.zone && (P.kind === "bb" || P.kind === "bbGroup") ? T.filter(j => X.zone[C[j].pokemon.type] > 0) : null;
+    const keepPB = zoned && zoned.length ? zoned.map(j => C[j].perBerry) : null;
+    if (keepPB) for (const j of zoned) C[j].perBerry *= 1 + X.zone[C[j].pokemon.type] / 100;
     papaApply(P, trig, i, T, C, st, set, X);
+    if (keepPB) zoned.forEach((j, r) => { C[j].perBerry = keepPB[r]; });
     if (hBefore) for (let r = 0; r < T.length; r++) { const j = T[r], d = X.extraH[j] - hBefore[r]; if (d) { X.extraH[j] = hBefore[r]; X.extraN[j] += d; } }
     scaleRecovery(before, T, C, X, undefined, !!P.erfUpOnly);
   }
@@ -272,11 +285,11 @@
   // きのみ・食材・スキルをエナジーに換算した合計(+おてつだいボーナスでほかの子が増える分)。条件タブのフィールド・好物・フィールドボーナス・
   // EX・キャンプ・睡眠中のタップ、レシピLv(一律の値)を渡す。食材は、にとよんの既定どおり8割を料理に使う(レシピボーナス25%)とみなす。
   // 料理チャンス・げんき回復などのスキルは、にとよんでは 0 エナジー(isSkillStrengthZero)。
-  const FIELD_INDEX = { normal: 0, f_sian: 1, f_tope: 2, f_uno: 3, f_lapis: 4, f_gold: 5, f_amber: 6, wakakusa: 7, cyan: 8 };
+  const FIELD_INDEX = { normal: 0, f_sian: 1, f_tope: 2, f_uno: 3, f_lapis: 4, f_gold: 5, f_amber: 6, wakakusa: 7, cyan: 8, lapis_ex: 8 };
   PKO.nitoStrengthParam = function (cond, recipeLv) {
     cond = PKO.normalizeCond(cond);
     const typeEn = ja => Object.keys(N.ja.types).find(k => N.ja.types[k] === ja);
-    const ex = cond.mode === "wakakusa" || cond.mode === "cyan";
+    const ex = PKO.isExMode ? PKO.isExMode(cond.mode) : (cond.mode === "wakakusa" || cond.mode === "cyan" || cond.mode === "lapis_ex");
     let fav = (ex ? [cond.main, cond.sub1, cond.sub2] : (cond.favs || [])).map(typeEn).filter(Boolean);
     let fieldIndex = FIELD_INDEX[cond.mode] ?? 0;
     if (fieldIndex === 0 && !fav.length) fieldIndex = -1;          // 好物を選んでいないときは「好物なし」

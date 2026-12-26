@@ -376,7 +376,8 @@
     const prod = k => list.filter(e => e.kind === k).reduce((a, e) => a * (e.value > 0 ? e.value : 1), 1);
     const sum = k => list.filter(e => e.kind === k).reduce((a, e) => a + e.value, 0);
     const mode = cond.mode || "normal";
-    const exMode = (mode === "wakakusa" || mode === "cyan") ? mode : "normal";
+    // ラピスラズリ湖畔EX(仮)はゲーム未実装のため、シアンの砂浜EX(cyan)の補正を流用する
+    const exMode = mode === "wakakusa" ? "wakakusa" : (mode === "cyan" || mode === "lapis_ex") ? "cyan" : "normal";
     // 元ツールは EX の選択欄の初期値が TYPE_NAMES[0..2]
     const ex = { mode: exMode, main: cond.main || TYPES[0], sub1: cond.sub1 || TYPES[1], sub2: cond.sub2 || TYPES[2], buff: cond.exBuff || "berry" };
     const manual = cond.stockInput === "manual";

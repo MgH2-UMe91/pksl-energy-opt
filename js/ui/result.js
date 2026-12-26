@@ -305,7 +305,7 @@
       </summary>
       <div class="whistle-body">
         <p class="note whistle-sub withinfo">おてつだいホイッスル（3時間分）の期待値が最大<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="${infoId}">i</button></p>
-        <div class="infotip hidden" id="${infoId}" role="note"><ul class="whistle-info-list"><li>チェック入り候補(${fmt(w.candCount || w.members.length)}匹)から算出</li><li>げんき最大(×0.45)</li><li>メインスキルの発動なし</li><li>いいキャンプチケット・イベントの効果なし</li><li>${w.favMult > 2 ? `EXのきのみエナジー(好物×${w.favMult})は反映。おてつだい時間などのEXの効果はなし` : "EXのおてつだい時間などの効果はなし"}</li><li>1匹ごとに3時間分の期待個数を四捨五入して計算</li></ul></div>
+        <div class="infotip hidden" id="${infoId}" role="note"><ul class="whistle-info-list"><li>チェック入り候補(${fmt(w.candCount || w.members.length)}匹)から算出</li><li>げんき最大(×0.45)</li><li>メインスキルの発動なし</li><li>いいキャンプチケット・イベントの効果なし</li><li>${w.favMult > 2 ? `EXのきのみエナジー(好物×${w.favMult})は反映。おてつだい時間などのEXの効果はなし` : "EXのおてつだい時間などの効果はなし"}</li>${Object.entries(w.zone0 || {}).filter(([, v]) => v > 0).map(([t, v]) => `<li>きのみゾーン:${esc(t)} +${Number(v).toFixed(1)}%を反映</li>`).join("")}<li>1匹ごとに3時間分の期待個数を四捨五入して計算</li></ul></div>
         <div class="whistle-cnt-bar" role="group" aria-label="笛を吹く回数の設定">
           <span class="whistle-cnt-lbl">吹く回数</span>
           <div class="whistle-cnt-ctrl">
@@ -705,6 +705,7 @@
       </div>
       <div class="stack-bar" aria-label="エナジー内訳">${segs.map(s => `<div class="${s.cls}" style="width:${(s.val / bTot * 100).toFixed(1)}%"></div>`).join("")}</div>
       <div class="stack-legend">${segs.map(s => `<div class="leg-item"><span class="leg-dot ${s.cls}"></span><span>${s.label}</span><b>${fmt(s.val)}</b></div>`).join("")}</div>
+      ${r.zoneEnd ? `<p class="note" style="margin:6px 0 0;">きのみゾーン最終見込み: ${Object.entries(r.zoneEnd).filter(([, v]) => v > 0).map(([t, v]) => `${esc(t)} +${Number(v).toFixed(1)}%`).join("・")}</p>` : ""}
       ${r.baselineSched ? `<p class="note" style="margin:8px 0 0;">5体固定の最良編成: ${r.baselineSched.map(i => nameOf(r, i)).join("、")}</p>` : ""}
     </div>`;
 

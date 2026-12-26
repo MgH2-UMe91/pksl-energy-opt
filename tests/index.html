@@ -2187,6 +2187,105 @@ function testWhistleFixes2() {
   }
 }
 
+async function testBerryZoneAndLapisEx(box, patterns) {
+  section("17. きのみゾーン(サイコブレイク)とラピスラズリ湖畔EX(仮)");
+  const N = NITO;
+  // 1. ミュウツーのサイコブレイクのパラメータ(上限24%、コピー除外)
+  const mewSaved = PKO.sanitizeEntry({ p: "ミュウツー", lv: 60, sl: 6, pat: "aab", nu: "other", nd: "other", subs: [] });
+  const lapisCond = { mode: "lapis_ex", main: "エスパー", sub1: "くさ", sub2: "かくとう", exBuff: "berry", field: 60, pot: 87, camp: true, genre: "カレー", effort: "quick" };
+  const setLapis = PKO.buildSettings(lapisCond, { mode: "uniform", uniform: 70, levels: {} }, {}, { TYPE_NAMES, ING_NAMES });
+  check("ラピスラズリ湖畔EX(仮):PKO.isExMode が true、内部 ex.mode は cyan 相当、favs に3タイプが入る",
+    PKO.isExMode("lapis_ex") && setLapis.ex.mode === "cyan" && deepEq(setLapis.favs, ["エスパー", "くさ", "かくとう"]) && PKO.MODES.some(m => m[0] === "lapis_ex"));
+  const np = PKO.nitoStrengthParam(lapisCond, { mode: "uniform", uniform: 70 });
+  check("ラピスラズリ湖畔EX(仮):nitoStrengthParam の fieldIndex はシアンEX(8)相当", np && np.fieldIndex === 8);
+
+  const mewC = prepCandidate(mewSaved, setLapis);
+  check("サイコブレイク(Lv6+EXメイン+1→上限6):kind=zone・エナジー=ceil(7274×1.6)・zone=+2.0%・zoneType=エスパー・コピー除外(skTab=null)",
+    mewC && mewC.kind === "zone" && mewC.val === Math.ceil(N.getSkillValue("Berry Zone (Psystrike)", 6) * 1.6) && mewC.zone === 2 && mewC.zoneType === "エスパー" && mewC.skTab === null,
+    mewC && JSON.stringify({ kind: mewC.kind, val: mewC.val, zone: mewC.zone, zoneType: mewC.zoneType, skTab: mewC.skTab }));
+
+  // 2. simulate:ゾーン加算・上限24%・交代後の維持・set.zone0 初期値・エスパー以外のタイプには乗らない
+  PKO.useNitoSim();
+  const xatuSaved = PKO.sanitizeEntry({ p: "ネイティオ", lv: 60, sl: 2, pat: "aaa", nu: "other", nd: "other", subs: [] });
+  const pikaSaved = PKO.sanitizeEntry({ p: "ピカチュウ", lv: 60, sl: 2, pat: "aaa", nu: "other", nd: "other", subs: [] });
+  const set0 = PKO.buildSettings({ mode: "f_lapis", field: 0, pot: 69, genre: "カレー" }, { mode: "uniform", uniform: 50, levels: {} }, {}, { TYPE_NAMES, ING_NAMES });
+  const C = [mewSaved, xatuSaved, pikaSaved].map(s => prepCandidate(s, set0));
+  const simOnlyXatu0 = simulate(Array.from({ length: 21 }, () => [1]), C, set0, false);
+  const simOnlyXatu24 = simulate(Array.from({ length: 21 }, () => [1]), C, Object.assign({}, set0, { zone0: { "エスパー": 24 } }), false);
+  const ratioXatu = simOnlyXatu24.berryE / simOnlyXatu0.berryE;
+  check("set.zone0(エスパー24%):エスパーのきのみエナジーがちょうど1.24倍になる", Math.abs(ratioXatu - 1.24) < 1e-9, `ratio=${ratioXatu}`);
+  const simOnlyPika0 = simulate(Array.from({ length: 21 }, () => [2]), C, set0, false);
+  const simOnlyPika24 = simulate(Array.from({ length: 21 }, () => [2]), C, Object.assign({}, set0, { zone0: { "エスパー": 24 } }), false);
+  check("set.zone0(エスパー24%):でんきタイプ(ピカチュウ)のきのみエナジーには乗らない", Math.abs(simOnlyPika24.berryE - simOnlyPika0.berryE) < 1e-9);
+  const schedSwap = Array.from({ length: 21 }, (_, b) => b < 3 ? [0] : [1]);
+  const simSwap = simulate(schedSwap, C, set0, false);
+  check("交代後もゾーン持続:月曜だけミュウツー、火〜日はネイティオでも最終ゾーン>0で上限24%以下",
+    simSwap.zone && simSwap.zone["エスパー"] > 0 && simSwap.zone["エスパー"] <= 24, JSON.stringify(simSwap.zone));
+  const simCap = simulate(Array.from({ length: 21 }, () => [0]), C, Object.assign({}, set0, { zone0: { "エスパー": 24 } }), false);
+  check("ゾーン上限:24%から始めても24%を超えない", simCap.zone && Math.abs(simCap.zone["エスパー"] - 24) < 1e-9, JSON.stringify(simCap.zone));
+
+  // 3. Worker でのラピスEX(仮)警告・サイコブレイク未対応警告が出ないこと・立て直し zone 引き継ぎ
+  if (document.getElementById("skipOracle").checked) { log("skip", "Worker 実行は飛ばしました"); return; }
+  const imp = PKO.importText([], JSON.stringify(box), pokemonDB);
+  const cands = [Object.assign({ id: "mew1" }, mewSaved), Object.assign({ id: "xatu1" }, xatuSaved)].concat(imp.box.slice(0, 5));
+  const rEx = await runWorker({ candidates: cands, cond: lapisCond, recipeLv: { mode: "uniform", uniform: 70, levels: {} }, stock: {} });
+  check("Worker(ラピスEX仮+ミュウツー):未対応スキル警告なし・ラピスEX仮計算の注意あり・zoneEnd が返る",
+    Number.isFinite(rEx.total) && rEx.total > 0 &&
+    !rEx.warnings.some(w => w.includes("スキル効果を反映していない") && w.includes("サイコブレイク")) &&
+    rEx.warnings.some(w => w.includes("ラピスラズリ湖畔EXはゲーム未実装")) &&
+    rEx.zoneEnd && rEx.zoneEnd["エスパー"] > 0 && rEx.zoneEnd["エスパー"] <= 24,
+    JSON.stringify({ total: rEx.total, zoneEnd: rEx.zoneEnd, warnings: rEx.warnings }));
+  const rRb0 = await runWorker({ candidates: cands, cond: lapisCond, recipeLv: { mode: "uniform", uniform: 70, levels: {} }, stock: {},
+    rebuild: { meal: 12, cooked: false, cc: 0, pot: 0, zone: 0, e0: 100, useBoxGenki: false, stock: {}, planSched: null } });
+  const rRb24 = await runWorker({ candidates: cands, cond: lapisCond, recipeLv: { mode: "uniform", uniform: 70, levels: {} }, stock: {},
+    rebuild: { meal: 12, cooked: false, cc: 0, pot: 0, zone: 30, e0: 100, useBoxGenki: false, stock: {}, planSched: null } });
+  check("Worker(立て直し zone 引き継ぎ):zone=30 は24%に丸められ、zone=0 より総エナジーが高い",
+    rRb24.rebuild && rRb24.rebuild.zone === 24 && rRb24.zoneEnd && Math.abs(rRb24.zoneEnd["エスパー"] - 24) < 1e-9 && rRb24.total > rRb0.total,
+    JSON.stringify({ rRb0: rRb0.total, rRb24: rRb24.total, rebuild: rRb24.rebuild, zoneEnd: rRb24.zoneEnd }));
+}
+
+// 笛・料理チャンスの交代の目安のきのみゾーン(T-053。2026-12-26 本人決定)
+async function testBerryZoneGuides() {
+  section("20. 笛・交代の目安のきのみゾーン(T-053)");
+  PKO.useNitoSim();
+  const mk = (p, sl) => PKO.sanitizeEntry({ p, lv: 60, sl, pat: "aaa", nu: "other", nd: "other", subs: [] });
+  const xatu = mk("ネイティオ", 2), pika = mk("ピカチュウ", 2), mew = mk("ミュウツー", 6);
+  const set0 = PKO.buildSettings({ mode: "f_lapis", field: 0, pot: 69, genre: "カレー" }, { mode: "uniform", uniform: 50, levels: {} }, {}, { TYPE_NAMES, ING_NAMES });
+  const setZ = Object.assign({}, set0, { zone0: { "エスパー": 24 } });
+  const x0 = PKO.whistleRecommend([xatu], set0), xz = PKO.whistleRecommend([xatu], setZ);
+  check("笛:ゾーン24%でエスパーのきのみが1.24倍(食材・個数は同じ、2回掛からない)",
+    Math.abs(xz.berryE / x0.berryE - 1.24) < 1e-9 && xz.berryCount === x0.berryCount && xz.ingE === x0.ingE, `${x0.berryE} → ${xz.berryE}`);
+  const p0 = PKO.whistleRecommend([pika], set0), pz = PKO.whistleRecommend([pika], setZ);
+  check("笛:エスパー以外には掛からない", p0.total === pz.total);
+  check("笛:ゾーンの指定がなければ zone0 は null・24%を超える値は24%で計算", x0.zone0 === null &&
+    Math.abs(PKO.whistleRecommend([xatu], Object.assign({}, set0, { zone0: { "エスパー": 99 } })).berryE - xz.berryE) < 1e-6);
+  const prevState = PKO.state;
+  try {
+    PKO.state = { box: [xatu], cond: PKO.defaultCond(), recipeLv: { mode: "uniform", uniform: 50, levels: {} }, stock: {}, rebuild: { stock: {} } };
+    check("笛のカード:ゾーンがあるときだけ説明に出る", PKO.whistleCard({ whistle: xz }, {}).includes("きのみゾーン:エスパー +24.0%") && !PKO.whistleCard({ whistle: x0 }, {}).includes("きのみゾーン"));
+  } finally { PKO.state = prevState; }
+  // 交代の目安が読む口(trace):計算中のその時点のゾーンを受け取り、読んだきのみの合計が計算の berryE と合う
+  const C = [mew, xatu].map(s => prepCandidate(s, set0));
+  let berry = 0, zPrev = -1, up = true;
+  const mul = (c, z) => 1 + ((z && z[c.pokemon.type]) || 0) / 100;
+  const tr = {
+    help(k, i, h, ih, z) { const c = C[i]; berry += (ih * (1 - c.fr) + (h - ih)) * c.bp * c.perBerry * mul(c, z); },
+    skill() {}, extra(k, i, x, nb, z) { const c = C[i]; berry += x * (1 - c.fr) * c.bp * c.perBerry * mul(c, z); },
+    step(k, st, acc, h, z) { const v = z["エスパー"] || 0; if (v < zPrev) up = false; zPrev = v; }
+  };
+  const sim = PKO.nitoSimulate(Array.from({ length: 21 }, () => [0, 1]), C, Object.assign({}, set0, { trace: tr }), false);
+  check("trace:その時点のゾーンで読んだきのみの合計が、計算のきのみエナジーと同じ", Math.abs(berry / sim.berryE - 1) < 1e-9 && up && zPrev === sim.zone["エスパー"] && zPrev > 0, `${berry} / ${sim.berryE} / ${zPrev}`);
+  if (document.getElementById("skipOracle").checked) return;
+  // Worker:立て直しのゾーンが笛に届く。週はじめでは、ミュウツーがいても笛は0%
+  const cands = [["m", mew], ["x", xatu], ["p", pika], ["c", mk("デデンネ", 6)], ["f", mk("フシギダネ", 2)], ["h", mk("ヒトカゲ", 2)]].map(([id, s]) => Object.assign({}, s, { id }));
+  const msg = { candidates: cands, cond: { mode: "f_lapis", field: 0, pot: 69, genre: "カレー", effort: "quick" }, recipeLv: { mode: "uniform", uniform: 50, levels: {} }, stock: {} };
+  const rb = zone => runWorker(Object.assign({}, msg, { rebuild: { meal: 12, cooked: false, cc: 0, pot: 0, zone, e0: 100, useBoxGenki: false, stock: {}, planSched: null } }));
+  const w = await runWorker(msg), r0 = await rb(0), r24 = await rb(24);
+  check("Worker:週はじめの笛はゾーンなし、立て直しの笛は入力した24%",
+    !w.whistle.zone0 && w.whistle.berryE === r0.whistle.berryE && r24.whistle.zone0["エスパー"] === 24 && r24.whistle.berryE > r0.whistle.berryE);
+  check("Worker:ゾーンがあっても交代の目安が出る", !!(w.ccSwap && r24.ccSwap && w.ccSwap.pairs.length && r24.ccSwap.pairs.length), JSON.stringify([w.ccSwap, r24.ccSwap]).slice(0, 300));
+}
+
 async function main() {
   out.innerHTML = ""; pass = 0; fail = 0;
   document.getElementById("summary").textContent = "実行中…";
@@ -2236,6 +2335,8 @@ async function main() {
     await testRebuild(box, patterns);
     await testCcSwapWorker(box, patterns);
     await testWhistleWorker(box, patterns);
+    await testBerryZoneAndLapisEx(box, patterns);
+    await testBerryZoneGuides();
     }
   } catch (err) { fail++; log("ng", "テストの途中で止まりました:" + err.message, err.stack); }
   const s = document.getElementById("summary");

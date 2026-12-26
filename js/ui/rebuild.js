@@ -11,7 +11,7 @@
   let running = false;   // 立て直しの計算中(入力の欄を描き直さない)
   let stockOpen = null;   // 今の在庫の折りたたみ状態(null=結果があれば閉じる・なければ開く)
 
-  function defaults() { return { auto: true, d: 0, k: 0, cooked: false, cc: 0, pot: 0, e0: 100, useBoxGenki: true, stock: {}, result: null, savedAt: 0, whistleAdd: null }; }
+  function defaults() { return { auto: true, d: 0, k: 0, cooked: false, cc: 0, pot: 0, zone: 0, e0: 100, useBoxGenki: true, stock: {}, result: null, savedAt: 0, whistleAdd: null }; }
   function R() { return S().rebuild; }
   function save() { return PKO.save("rebuild", R()); }
 
@@ -80,8 +80,9 @@
       <div class="grid2">
         <label class="field"><span>料理チャンスの積み立て(%)</span><input type="number" min="0" max="70" step="1" inputmode="numeric" data-rb="cc" value="${esc(x.cc)}"></label>
         <label class="field"><span>なべの増加(個)</span><input type="number" min="0" step="1" inputmode="numeric" data-rb="pot" value="${esc(x.pot)}"></label>
+        <label class="field" style="grid-column: 1 / -1;"><span>きのみゾーン:エスパー(%)</span><input type="number" min="0" max="24" step="0.2" inputmode="decimal" data-rb="zone" value="${esc(x.zone ?? 0)}"></label>
       </div>
-      <p class="note">ゲームのなべや料理の画面で見られる今の値(料理チャンスは最大70%)。最初に作るごはんに足します。</p>
+      <p class="note">ゲームのなべや料理の画面で見られる今の値(料理チャンスは最大70%)は最初に作るごはんに足します。きのみゾーン(サイコブレイク、上限24%)は立て直し開始時の値として引き継ぎます。</p>
       <div class="rb-genki-box">
         <label class="switch-row"><span>BOXの現在げんきを引き継ぐ</span><input type="checkbox" class="sw-input" data-rb="useBoxGenki"${x.useBoxGenki !== false ? " checked" : ""}><span class="sw-track" aria-hidden="true"></span></label>
         <div class="rb-genki-slider">
@@ -143,6 +144,7 @@
       </div>
       <div class="stack-bar" aria-label="エナジー内訳">${segs.map(s => `<div class="${s.cls}" style="width:${(s.val / bTot * 100).toFixed(1)}%"></div>`).join("")}</div>
       <div class="stack-legend">${segs.map(s => `<div class="leg-item"><span class="leg-dot ${s.cls}"></span><span>${s.label}</span><b>${fmt(s.val)}</b></div>`).join("")}</div>
+      ${r.zoneEnd ? `<p class="note" style="margin:6px 0 0;">きのみゾーン最終見込み: ${Object.entries(r.zoneEnd).filter(([, v]) => v > 0).map(([t, v]) => `${esc(t)} +${Number(v).toFixed(1)}%`).join("・")}${rb.zone > 0 ? `（開始時 +${Number(rb.zone).toFixed(1)}%）` : ""}</p>` : ""}
       <p class="note" style="margin:8px 0 0;">${plan ? `週はじめの予定合計: ${fmt(plan.total)} · ` : ""}計算日時 ${new Date(r.at).toLocaleString("ja-JP")}</p>
     </div>`;
     host.innerHTML = cmp + '<div id="rbView"></div>';
@@ -171,7 +173,7 @@
     const t0 = Date.now();
     const finish = () => { running = false; $("rbRun").disabled = false; $("rbCancel").classList.add("hidden"); $("rbBar").classList.add("hidden"); };
     PKO.runOptimizer({ candidates: cands, cond: S().cond, recipeLv: S().recipeLv, stock: S().stock,
-      rebuild: { meal: st.m, cooked: !!x.cooked, cc: Number(x.cc) || 0, pot: Number(x.pot) || 0, e0: Number.isFinite(Number(x.e0)) ? Number(x.e0) : 100, useBoxGenki: x.useBoxGenki !== false, stock, planSched } }, {
+      rebuild: { meal: st.m, cooked: !!x.cooked, cc: Number(x.cc) || 0, pot: Number(x.pot) || 0, zone: Number(x.zone) || 0, e0: Number.isFinite(Number(x.e0)) ? Number(x.e0) : 100, useBoxGenki: x.useBoxGenki !== false, stock, planSched } }, {
       onProgress: (p, m) => { $("rbBar").firstElementChild.style.width = Math.round(p * 100) + "%"; setMsg(`${m}(${Math.round(p * 100)}%)`); },
       onDone: result => {
         finish();
@@ -297,16 +299,17 @@
       else if (k === "d" || k === "k") x[k] = Number(t.value);
       else if (k === "cc") x.cc = Math.min(70, Math.max(0, Math.floor(Number(t.value) || 0)));
       else if (k === "pot") x.pot = Math.max(0, Math.floor(Number(t.value) || 0));
+      else if (k === "zone") x.zone = Math.min(PKO.ZONE_MAX || 24, Math.max(0, Math.round((Number(t.value) || 0) * 10) / 10));
       save();
       // 打つ欄の確定では入力欄を描き直さない(描き直すと、押している最中の「立て直す」が消える)。丸めた値だけ欄に戻す
-      if (k === "cc" || k === "pot") t.value = x[k];
+      if (k === "cc" || k === "pot" || k === "zone") t.value = x[k];
       else renderForm();
     });
     host.addEventListener("click", ev => {
       const id = ev.target.id;
       if (id === "rbRun") {
         const a = document.activeElement;
-        if (a && a.matches && a.matches('[data-rb="cc"], [data-rb="pot"]')) a.blur();   // 打ったばかりの値を確定してから計算する
+        if (a && a.matches && a.matches('[data-rb="cc"], [data-rb="pot"], [data-rb="zone"]')) a.blur();   // 打ったばかりの値を確定してから計算する
         run();
       }
       else if (id === "rbJumpResult") { const el = $("rebuildResultHost"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }
