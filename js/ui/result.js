@@ -184,7 +184,7 @@
     const data = Array.isArray(r.trainSwap) && r.trainSwap.every(t => t.mday != null) ? r.trainSwap : null;
     if (!has && !(data && data.length)) return "";
     const head = `<h2 class="withinfo">育成チームでの同期</h2>`;
-    if (!data) return `<div class="panel train-card">${head}<p class="note">「時刻」で育成チームの同期があります。この結果には、その見込みがありません。「最適化する」を押し直してください。</p></div>`;
+    if (!data) return `<div class="panel train-card">${head}<p class="note">「スケジュール」で育成チームの同期があります。この結果には、その見込みがありません。「最適化する」を押し直してください。</p></div>`;
     const v = x => Number.isFinite(Number(x)) && x !== null ? Math.round(Number(x)) : "—";
     const rows = data.map(t => {
       const md = t.mday % 7, dn = PKO.DAY_NAMES[md];
@@ -336,9 +336,9 @@
       : "";
     body.innerHTML = `
       ${warnHtml}
-      <p style="margin:0 0 8px;"><b>${n}回分（計${fmt(tot)}個）</b>の食材を、立て直しタブの「今の在庫」に足します。</p>
+      <p style="margin:0 0 8px;"><b>${n}回分（計${fmt(tot)}個）</b>の食材を、今週タブの立て直し入力の「今の在庫」に足します。</p>
       <div class="whistle-dlg-ings">${ings.map(it => `<span class="extra-chip" title="${esc(it.name)}">${PKO.ingEmoji(it.name)} ${esc(it.name)} <b>+${fmt(it.count)}</b></span>`).join("")}</div>
-      <p class="note" style="margin:8px 0 12px;">※条件の備蓄パターンや「2食目以降の追加食材」は変わりません。立て直しの計算も自動では始まりません。</p>
+      <p class="note" style="margin:8px 0 12px;">※繰越の備蓄パターンや「2食目以降の追加食材」は変わりません。立て直しの計算も自動では始まりません。</p>
       <div class="btnrow">
         <button type="button" class="btn primary whistle-act-btn" id="wsConfirmAdd" aria-label="${n}回分の食材を立て直しの在庫に足すことを確定">在庫に足す</button>
         <button type="button" class="btn whistle-act-btn" id="wsCancelAdd" aria-label="在庫に足すのをやめる">やめる</button>
@@ -646,10 +646,36 @@
     <p class="note">「使用 必須」は21食のレシピに必要な数、「使用 すきま」はなべの余り枠に入れる数です(元ツールと同じ数え方)。${hasCi ? "「おてブ」は2食目(月曜昼)以降に追加される回収食材です。" : ""}</p>`;
   }
 
+  // 立て直しが今の週(月曜4:00〜)に保存したものか(T-054)。保存の時刻は savedAt、なければ結果の計算時刻(result.at)。どちらもなければ今週とみなさない
+  PKO.isRebuildThisWeek = function (rb, now) {
+    if (!rb || !rb.result || !rb.result.rebuild) return false;
+    const t = Number(rb.savedAt) > 0 ? Number(rb.savedAt) : Number(rb.result.at) > 0 ? Number(rb.result.at) : 0;
+    if (!t) return false;
+    return PKO.weekKey(PKO.weekStartOf(t)) === PKO.weekKey(PKO.weekStartOf(now || new Date()));
+  };
+  PKO.isRebuildActive = function (now) {
+    const rb = S().rebuild, plan = S().result;
+    if (!rb || !rb.result || !rb.result.rebuild) return false;
+    if (!PKO.isRebuildThisWeek(rb, now)) return false;   // 先週の立て直しは出さない(データは消さない)
+    if (rb.active === false) return false;
+    if (rb.active === true) return true;
+    return !plan || !plan.result || (rb.savedAt || 0) >= (plan.savedAt || 0);
+  };
+
   function render() {
-    const host = $("resultHost"), saved = S().result;
-    if (!saved || !saved.result) { host.innerHTML = `<div class="panel"><p class="note">まだ結果がありません。BOXにポケモンを登録して「最適化する」を押してください。</p></div>`; return; }
-    renderView(host, saved.result, planView, render);
+    const host = $("resultHost"), saved = S().result, rb = S().rebuild;
+    const useRb = PKO.isRebuildActive();
+    const activeRes = useRb ? rb.result : (saved && saved.result);
+    if (!activeRes) {
+      host.innerHTML = `<div class="panel">
+        <p class="note" style="margin:0 0 10px;">まだ結果がありません。BOXにポケモンを登録して右上の「計算」から最適化を実行してください。</p>
+        <div class="btnrow" style="margin:0;"><button type="button" class="btn small" data-open-rebuild>🔄 途中から立て直す</button></div>
+      </div>`;
+      const b = host.querySelector("[data-open-rebuild]");
+      if (b) b.addEventListener("click", () => { if (PKO.openRebuildDrawer) PKO.openRebuildDrawer(true); });
+      return;
+    }
+    renderView(host, activeRes, planView, render);
   }
   // 結果を host に描く。vs は手で選んだブロック({ manual })、again は描き直す関数。r.rebuild があれば立て直しの結果(T-014):始まりより前は計算していないと出す
   function renderView(host, r, vs, again) {
@@ -678,7 +704,7 @@
     const staleReasons = [];
     if (condStale) staleReasons.push("条件");
     if (recipeStale) staleReasons.push("レシピLv");
-    if (stockStale) staleReasons.push("備蓄");
+    if (stockStale) staleReasons.push("繰越");
     if (candStale) staleReasons.push("BOX候補");
     const stale = staleReasons.length ? `<div class="panel stale-banner"><p class="note" style="color:var(--warn);margin:0;">⚠ ${staleReasons.join("・")}が前回の計算から変更されています。「最適化する」を押し直すと反映されます。</p></div>` : "";
     const old = r.engine !== PKO.ENGINE_VERSION ? `<p class="note" style="color:var(--warn)">この結果は計算の版 ${esc(r.engine)} で出したものです。</p>` : "";
@@ -692,22 +718,58 @@
     ];
     const ef = r.condSnapshot && PKO.effortModeOf ? PKO.effortModeOf(r.condSnapshot.effort) : null;
     const efPill = ef ? ` <span class="effort-pill is-${esc(ef.id)}">${esc(ef.name)}</span>` : "";
-    const heroSummary = `<div class="panel hero-summary">
-      <div class="hero-top">
-        <div>
-          <div class="note hero-label-row" style="margin:0;"><span>${view ? `残りの予想エナジー(${PKO.DAY_NAMES[Math.floor(view.startMeal / 3)]}曜の${PKO.MEAL_NAMES[view.startMeal % 3]}ごはんから)` : "週間予想エナジー"}</span>${efPill}</div>
-          <div class="hero-num">${fmt(r.total)}</div>
+    const planRes = S().result && S().result.result;
+    const hasSavedRb = PKO.isRebuildThisWeek(S().rebuild);   // 先週の立て直しは「見る」を出さない(T-054)
+    let heroSummary = "";
+    if (view) {
+      const pt = view.planTotal;
+      const diff = pt != null ? r.total - pt : null;
+      const diffPct = pt != null && pt > 0 ? ((r.total / pt - 1) * 100).toFixed(1) : "0.0";
+      const diffBadge = diff != null
+        ? `<span class="pill ${diff >= 0 ? "pill-gain" : ""}" style="${diff < 0 ? "background:var(--out);color:var(--out-ink);" : ""}">${diff >= 0 ? "+" : ""}${fmt(diff)} (${diff >= 0 ? "+" : ""}${diffPct}%)</span>`
+        : "";
+      heroSummary = `<div class="panel hero-summary rb-active-hero">
+        <div class="hero-top">
+          <div>
+            <div class="note hero-label-row" style="margin:0;"><span class="pill pill-accent">立て直し反映中</span><span>残りの予想(${PKO.DAY_NAMES[Math.floor(view.startMeal / 3)]}曜${PKO.MEAL_NAMES[view.startMeal % 3]}〜日曜)</span>${efPill}</div>
+            <div class="hero-num">${fmt(r.total)}</div>
+          </div>
+          <div class="hero-gain">
+            ${diffBadge}
+            <div class="note" style="text-align:right;">${pt != null ? `予定のまま ${fmt(pt)}` : "予定との比較なし"}</div>
+          </div>
         </div>
-        <div class="hero-gain">
-          <span class="pill pill-gain">5体固定比 ${r.gain >= 0 ? "+" : ""}${r.gain.toFixed(1)}%</span>
-          <div class="note" style="text-align:right;">固定最良 ${fmt(r.baseTotal)}</div>
+        <div class="stack-bar" aria-label="エナジー内訳">${segs.map(s => `<div class="${s.cls}" style="width:${(s.val / bTot * 100).toFixed(1)}%"></div>`).join("")}</div>
+        <div class="stack-legend">${segs.map(s => `<div class="leg-item"><span class="leg-dot ${s.cls}"></span><span>${s.label}</span><b>${fmt(s.val)}</b></div>`).join("")}</div>
+        ${r.zoneEnd ? `<p class="note" style="margin:6px 0 0;">きのみゾーン最終見込み: ${Object.entries(r.zoneEnd).filter(([, v]) => v > 0).map(([t, v]) => `${esc(t)} +${Number(v).toFixed(1)}%`).join("・")}${view.zone > 0 ? `（開始時 +${Number(view.zone).toFixed(1)}%）` : ""}</p>` : ""}
+        ${planRes ? `<p class="note" style="margin:6px 0 0;">週はじめの予定合計: ${fmt(planRes.total)}（実績タブの予測はこの値で固定）</p>` : ""}
+        <div class="hero-act-row">
+          <button type="button" class="btn small primary" data-open-rebuild>🔄 もう一度立て直す</button>
+          ${planRes ? '<button type="button" class="btn small" data-use-plan>週初の予定に戻す</button>' : ""}
         </div>
-      </div>
-      <div class="stack-bar" aria-label="エナジー内訳">${segs.map(s => `<div class="${s.cls}" style="width:${(s.val / bTot * 100).toFixed(1)}%"></div>`).join("")}</div>
-      <div class="stack-legend">${segs.map(s => `<div class="leg-item"><span class="leg-dot ${s.cls}"></span><span>${s.label}</span><b>${fmt(s.val)}</b></div>`).join("")}</div>
-      ${r.zoneEnd ? `<p class="note" style="margin:6px 0 0;">きのみゾーン最終見込み: ${Object.entries(r.zoneEnd).filter(([, v]) => v > 0).map(([t, v]) => `${esc(t)} +${Number(v).toFixed(1)}%`).join("・")}</p>` : ""}
-      ${r.baselineSched ? `<p class="note" style="margin:8px 0 0;">5体固定の最良編成: ${r.baselineSched.map(i => nameOf(r, i)).join("、")}</p>` : ""}
-    </div>`;
+      </div>`;
+    } else {
+      heroSummary = `<div class="panel hero-summary">
+        <div class="hero-top">
+          <div>
+            <div class="note hero-label-row" style="margin:0;"><span>週間予想エナジー</span>${efPill}</div>
+            <div class="hero-num">${fmt(r.total)}</div>
+          </div>
+          <div class="hero-gain">
+            <span class="pill pill-gain">5体固定比 ${r.gain >= 0 ? "+" : ""}${r.gain.toFixed(1)}%</span>
+            <div class="note" style="text-align:right;">固定最良 ${fmt(r.baseTotal)}</div>
+          </div>
+        </div>
+        <div class="stack-bar" aria-label="エナジー内訳">${segs.map(s => `<div class="${s.cls}" style="width:${(s.val / bTot * 100).toFixed(1)}%"></div>`).join("")}</div>
+        <div class="stack-legend">${segs.map(s => `<div class="leg-item"><span class="leg-dot ${s.cls}"></span><span>${s.label}</span><b>${fmt(s.val)}</b></div>`).join("")}</div>
+        ${r.zoneEnd ? `<p class="note" style="margin:6px 0 0;">きのみゾーン最終見込み: ${Object.entries(r.zoneEnd).filter(([, v]) => v > 0).map(([t, v]) => `${esc(t)} +${Number(v).toFixed(1)}%`).join("・")}</p>` : ""}
+        ${r.baselineSched ? `<p class="note" style="margin:8px 0 0;">5体固定の最良編成: ${r.baselineSched.map(i => nameOf(r, i)).join("、")}</p>` : ""}
+        <div class="hero-act-row">
+          <button type="button" class="btn small" data-open-rebuild>🔄 途中から立て直す</button>
+          ${hasSavedRb ? '<button type="button" class="btn small" data-use-rebuild>立て直し結果を見る</button>' : ""}
+        </div>
+      </div>`;
+    }
 
     const dayBar = `<div class="day-strip">${PKO.DAY_NAMES.map((dn, d) => {
       const dis = d < d0, active = d === vs.day;
@@ -728,8 +790,7 @@
 
     let bodyHtml = "";
     if (vs.sub === "now") {
-      // 立て直し結果(view あり)では上の「予定と見比べる」カードに合計と内訳バーを統合しているため heroSummary を重複表示しない
-      bodyHtml = `${view ? "" : heroSummary}${nowCard(r, loc)}${trainSwapCard(r)}${whistleCard(r, vs)}${warnHtml}`;
+      bodyHtml = `${vs.hideHero ? "" : heroSummary}${nowCard(r, loc)}${trainSwapCard(r)}${whistleCard(r, vs)}${warnHtml}`;
     } else {
       bodyHtml = `${dayBar}<div class="sched-list">${dayBlocks}</div>${ganttHtml(r)}${weeklyRecipesCard(r)}`;
     }
@@ -740,6 +801,19 @@
     host.querySelectorAll("[data-step-blk]").forEach(b => b.addEventListener("click", () => { vs.manual = Number(b.dataset.stepBlk); again(); }));
     host.querySelectorAll("[data-rsub]").forEach(b => b.addEventListener("click", () => { vs.sub = b.dataset.rsub; again(); }));
     host.querySelectorAll("[data-pick-day]").forEach(b => b.addEventListener("click", () => { vs.day = Number(b.dataset.pickDay); again(); }));
+    host.querySelectorAll("[data-open-rebuild]").forEach(b => b.addEventListener("click", () => {
+      if (PKO.openRebuildDrawer) { PKO.openRebuildDrawer(true); window.scrollTo({ top: 0, behavior: "smooth" }); }
+    }));
+    host.querySelectorAll("[data-use-plan]").forEach(b => b.addEventListener("click", () => {
+      if (S().rebuild) { S().rebuild.active = false; PKO.save("rebuild", S().rebuild); }
+      vs.manual = null;
+      again();
+    }));
+    host.querySelectorAll("[data-use-rebuild]").forEach(b => b.addEventListener("click", () => {
+      if (PKO.isRebuildThisWeek(S().rebuild)) { S().rebuild.active = true; PKO.save("rebuild", S().rebuild); }
+      vs.manual = null;
+      again();
+    }));
     host.querySelectorAll("[data-open-work]").forEach(el => {
       el.addEventListener("click", ev => {
         ev.stopPropagation();
@@ -804,6 +878,8 @@
       onDone: result => {
         S().result = { result, savedAt: Date.now() };
         const ok = PKO.save("result", S().result);
+        if (S().rebuild) { S().rebuild.active = false; PKO.save("rebuild", S().rebuild); }
+        if (PKO.openRebuildDrawer) PKO.openRebuildDrawer(false);
         msg.textContent = `計算しました(${((Date.now() - t0) / 1000).toFixed(0)}秒)` + (ok ? "" : "。※この端末には保存できませんでした");
         msg.className = "msg ok";
         finish();
@@ -823,6 +899,7 @@
     PKO.on("box", () => { updateInfo(); if ($("tab_result").classList.contains("hidden")) render(); });   // 候補を変えたら、結果の「古い結果です」の注意も合わせる
     PKO.on("cond", () => { updateInfo(); if ($("tab_result").classList.contains("hidden")) render(); });   // 時刻を変えたら表示も合わせる
     PKO.on("maskSpecies", render);
+    PKO.on("rebuild", () => { planView.manual = null; render(); });
     // 立て直しの在庫に笛の食材を足した・戻した・入れ替えたとき:どのカードの笛の欄も、履歴(S().rebuild.whistleAdd)に合わせて描き直す
     PKO.on("whistleStock", () => document.querySelectorAll("[data-whistle-dyn]").forEach(d => { if (d._wr) d._wr(); }));
     updateInfo(); render();

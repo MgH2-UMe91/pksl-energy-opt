@@ -6,14 +6,27 @@
   "use strict";
   const PKO = window.PKO, S = () => PKO.state, $ = id => document.getElementById(id), esc = s => PKS.esc(s);
   const fmt = v => Math.round(v).toLocaleString("ja-JP");
-  const view = { manual: null, sub: "now", day: null };   // 結果の「時間帯を手で選ぶ」
+  const view = { manual: null, sub: "now", day: null, hideHero: true };   // 結果の「時間帯を手で選ぶ」
   const emitWs = () => { if (PKO.emit) PKO.emit("whistleStock"); };
   let running = false;   // 立て直しの計算中(入力の欄を描き直さない)
   let stockOpen = null;   // 今の在庫の折りたたみ状態(null=結果があれば閉じる・なければ開く)
 
-  function defaults() { return { auto: true, d: 0, k: 0, cooked: false, cc: 0, pot: 0, zone: 0, e0: 100, useBoxGenki: true, stock: {}, result: null, savedAt: 0, whistleAdd: null }; }
+  function defaults() { return { auto: true, d: 0, k: 0, cooked: false, cc: 0, pot: 0, zone: 0, e0: 100, useBoxGenki: true, stock: {}, result: null, savedAt: 0, active: false, whistleAdd: null }; }
   function R() { return S().rebuild; }
   function save() { return PKO.save("rebuild", R()); }
+  const isMergedUi = () => !!$("rebuildDrawer");
+
+  PKO.openRebuildDrawer = function (open) {
+    const dr = $("rebuildDrawer");
+    if (!dr) return;
+    const show = open === undefined ? dr.classList.contains("hidden") : !!open;
+    dr.classList.toggle("hidden", !show);
+    if (show) renderForm();
+  };
+  PKO.isRebuildDrawerOpen = function () {
+    const dr = $("rebuildDrawer");
+    return !!(dr && !dr.classList.contains("hidden"));
+  };
 
   // 始まり:{ d, k, m(まだ作っていない最初のごはん), done(今週のごはんが残っていない) }
   function startOf() {
@@ -46,10 +59,10 @@
     $("rebuildHost").innerHTML = `
     <div class="panel rb-card">
       <div class="rb-head">
-        <h2 class="withinfo">立て直し<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="rbInfo">i</button></h2>
-        ${hasRes ? '<button type="button" class="btn small rb-jump" id="rbJumpResult">結果を見る ↓</button>' : ""}
+        <h2 class="withinfo">途中から立て直す<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="rbInfo">i</button></h2>
+        ${isMergedUi() ? '<button type="button" class="btn small" id="rbCloseDrawer" aria-label="立て直し入力を閉じる">閉じる</button>' : (hasRes ? '<button type="button" class="btn small rb-jump" id="rbJumpResult">結果を見る ↓</button>' : "")}
       </div>
-      <div class="infotip hidden" id="rbInfo" role="note">今の食材の在庫から、その日から日曜までの編成と料理を計算し直します。結果のタブ(週はじめの予定)は残ります。元気はBOXの現在げんき(未設定の子は下の基準げんき)、条件は条件タブと同じです。</div>
+      <div class="infotip hidden" id="rbInfo" role="note">今の食材の在庫から、その日から日曜までの編成と料理を計算し直します。今週タブの表が立て直し結果に切り替わりますが、実績タブの予測(週はじめの予定)は変わりません。元気はBOXの現在げんき(未設定の子は下の基準げんき)、条件は条件タブと同じです。</div>
       <label class="switch-row"><span>始まりを今の時刻から決める</span><input type="checkbox" class="sw-input" data-rb="auto"${x.auto ? " checked" : ""}><span class="sw-track" aria-hidden="true"></span></label>
       <div class="grid2 rb-when-grid">
         <label class="field"><span>曜日</span><select data-rb="d"${x.auto ? " disabled" : ""}>${PKO.DAY_NAMES.map((n, i) => opt(i, n + "曜", st.d)).join("")}</select></label>
@@ -64,7 +77,7 @@
         <span class="pill pill-accent" id="rbStockTotal">合計 ${fmt(ss.tot)}個・${ss.kinds}種</span>
       </div>
       <div class="btnrow rb-stock-acts">
-        <button type="button" class="btn small" id="rbCopyStock">条件の備蓄を写す</button>
+        <button type="button" class="btn small" id="rbCopyStock">繰越の備蓄を写す</button>
         <label class="btn small rb-cam-btn"><svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg><span>食材画面を読む</span><input type="file" id="rbBagFile" accept="image/*" multiple class="visually-hidden" aria-label="食材の画面のスクショから今の在庫を読む"></label>
         <button type="button" class="btn small" id="rbClearStock">全部0にする</button>
       </div>
@@ -116,7 +129,8 @@
 
   function renderResult() {
     const host = $("rebuildResultHost"), x = R();
-    if (!x.result) { host.innerHTML = ""; return; }
+    if (!host) return;
+    if (isMergedUi() || !x.result) { host.innerHTML = ""; return; }
     const r = x.result, rb = r.rebuild, plan = S().result && S().result.result;
     const pt = rb.planTotal;
     const diff = pt != null ? r.total - pt : null;
@@ -178,12 +192,15 @@
       onDone: result => {
         finish();
         result.whistleStockCount = whistleIn;
-        x.result = result; x.savedAt = Date.now();
+        x.result = result; x.savedAt = Date.now(); x.active = true;
         save();
         stockOpen = false;
         view.manual = null; renderForm(); renderResult();
+        if (isMergedUi()) PKO.openRebuildDrawer(false);
         PKO.emit("rebuild");
-        setMsg(`計算しました(${((Date.now() - t0) / 1000).toFixed(0)}秒)`, "ok");
+        const doneMsg = `立て直しました(${((Date.now() - t0) / 1000).toFixed(0)}秒)`;
+        setMsg(doneMsg, "ok");
+        if (isMergedUi() && PKO.notify) PKO.notify(doneMsg);
       },
       onError: (m, stack) => { finish(); setMsg("計算できませんでした:" + m, "ng"); if (stack) console.warn(stack); }
     });
@@ -312,6 +329,7 @@
         if (a && a.matches && a.matches('[data-rb="cc"], [data-rb="pot"], [data-rb="zone"]')) a.blur();   // 打ったばかりの値を確定してから計算する
         run();
       }
+      else if (id === "rbCloseDrawer") { PKO.openRebuildDrawer(false); }
       else if (id === "rbJumpResult") { const el = $("rebuildResultHost"); if (el) el.scrollIntoView({ behavior: "smooth", block: "start" }); }
       else if (id === "rbCancel") { if (PKO.cancelOptimizer()) { running = false; setMsg("中止しました"); } $("rbRun").disabled = false; $("rbCancel").classList.add("hidden"); $("rbBar").classList.add("hidden"); }
       else if (id === "rbCopyStock") { const s = {}; for (const n of ING_NAMES) { const v = Math.max(0, Math.floor(Number(S().stock[n]) || 0)); if (v) s[n] = v; } PKO.setRebuildStock(s); }
@@ -322,7 +340,7 @@
     // 時刻で始まりを決めるときは、時間帯が変わったら入力の欄も合わせる(結果のタブと同じ1分ごとの見回り)
     let last = startOf().m;
     setInterval(() => { if (!R().auto) return; const m = startOf().m; if (m !== last) { last = m; if (!$("rbRun") || !$("rbRun").disabled) renderForm(); } }, 60 * 1000);
-    PKO.on("cond", () => { if ($("tab_rebuild").classList.contains("hidden")) renderResult(); });
+    PKO.on("cond", () => { const tr = $("tab_rebuild") || $("tab_result"); if (tr && tr.classList.contains("hidden")) renderResult(); });
     PKO.on("result", () => { if (!$("rbRun") || !$("rbRun").disabled) renderForm(); });   // 週はじめの予定が変わったら、料理チャンスの目安の欄を出すかを決め直す
     PKO.on("maskSpecies", renderResult);
   };

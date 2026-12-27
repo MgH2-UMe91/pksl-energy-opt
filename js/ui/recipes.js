@@ -118,7 +118,7 @@
       render();
     });
     PKO.on("recipeRerender", render);
-    PKO.on("cond", () => { if (!document.getElementById("tab_recipes").classList.contains("hidden")) return; render(); });
+    PKO.on("cond", () => { const p = document.getElementById("condRecipePane"); if (p && !p.classList.contains("hidden")) return; render(); });
     render();
   };
 })();

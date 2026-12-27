@@ -201,7 +201,6 @@
   let editRecId = null;
   let weekSel = null;
   let wlogOpen = false;   // 笛の記録の一覧の開閉(取り消しで描き直しても残す)
-  let predSource = "auto";   // "auto"(立て直しがあれば最新・なければ週はじめ) | "rebuild" | "plan"
   let actTableMode = "cum";  // "cum"(累計・案α) | "dailySum"(日別+計・案β)
   let actSelDay = null;      // 実績タブの選択中の曜日(0〜6。null は実績のある最後の曜日か月曜)
   let lastShareCtx = null;
@@ -953,18 +952,14 @@
     const curWeek = PKO.weekKey(PKO.weekStartOf(new Date()));
     if (!weekSel || (!weeks.includes(weekSel) && weekSel !== curWeek)) weekSel = weeks.find(k => k <= curWeek) || curWeek;   // 最初に開く週は今週まで(未来の日付の記録で、先の週が開かないように)
     const planRes = S().result && S().result.result;
-    const rbRes = S().rebuild && S().rebuild.result;
-    const hasRb = !!(rbRes && rbRes.rebuild);
-    const activeSrc = hasRb ? (predSource === "plan" ? "plan" : "rebuild") : "plan";
-    const result = activeSrc === "rebuild" ? PKO.combinedPrediction(planRes, rbRes, wake) : planRes;
+    // 実績タブの予測は「週はじめの最初に計算した予定」で固定する(立て直し結果は混ぜない)
+    const result = planRes || null;
     const w = PKO.actualWeek(recs, wake, weekSel, result, wLogs);
     const placements = PKO.recordPlacements(recs, wake);
     const diff = (a, b) => a == null || b == null ? "" : `<span class="${a >= b ? "pos" : "neg"}">${a >= b ? "+" : ""}${fmt(a - b)}</span>`;
-    const rbStartDay = activeSrc === "rebuild" && hasRb ? Math.floor(rbRes.rebuild.startMeal / 3) : null;
-    const rbNote = hasRb ? `${PKO.DAY_NAMES[Math.floor(rbRes.rebuild.startMeal / 3)]}曜${PKO.MEAL_NAMES[rbRes.rebuild.startMeal % 3]}ごはんから立て直し` : "";
-    const srcRes = (activeSrc === "rebuild" && rbRes) ? rbRes : planRes;
-    const topPokes = srcRes && Array.isArray(srcRes.pokes) ? srcRes.pokes.filter(p => p.hours > 0).sort((a, b) => b.hours - a.hours).slice(0, 5) : [];
-    lastShareCtx = { week: weekSel, w, result, rbStartDay, topPokes, srcLabel: activeSrc === "rebuild" ? `立て直し反映(${rbNote})` : "週はじめの予定" };
+    const rbStartDay = null;
+    const topPokes = planRes && Array.isArray(planRes.pokes) ? planRes.pokes.filter(p => p.hours > 0).sort((a, b) => b.hours - a.hours).slice(0, 5) : [];
+    lastShareCtx = { week: weekSel, w, result, rbStartDay, topPokes, srcLabel: "週はじめの予定" };
     const wInfo = w.whistle && w.whistle.count > 0 ? w.whistle : null;
     const fmtMem = m => esc(PKO.formatPokeName ? PKO.formatPokeName(m) : (m.label || m.name || ""));
     const whistleBadgeHtml = wInfo
@@ -1011,11 +1006,7 @@
         <h2>予測と実績</h2>
         <select id="weekSel" class="act-week-sel" aria-label="週を選ぶ">${[...new Set([curWeek, ...weeks])].map(k => opt(k, k + "〜" + (k === curWeek ? " (今週)" : ""), weekSel)).join("")}</select>
       </div>
-      ${hasRb ? `<div class="act-pred-sw" role="tablist" aria-label="予測の基準">
-        <button type="button" class="act-sw-btn${activeSrc === "rebuild" ? " active" : ""}" data-predsrc="rebuild">立て直し後（最新）</button>
-        <button type="button" class="act-sw-btn${activeSrc === "plan" ? " active" : ""}" data-predsrc="plan">週はじめの予定</button>
-      </div><p class="note" style="margin:6px 0 8px;">${activeSrc === "rebuild" ? `立て直し(${esc(rbNote)})から先を新しい予測で塗り替えています。` : "週はじめに計算した予定と比べています。"}</p>` : ""}
-      ${result ? "" : '<p class="note">最適化の結果がないため、予測は出せません。</p>'}
+      ${result ? '<p class="note" style="margin:0 0 8px;">週はじめの予定（目安）と比べています。</p>' : '<p class="note">最適化の結果がないため、予測は出せません。</p>'}
       ${whistleBadgeHtml}
       ${(() => {
         const lastActD = w.days.filter(x => x.cum != null).slice(-1)[0];
@@ -1154,8 +1145,6 @@
     });
     host.addEventListener("click", async ev => {
       const t = ev.target.closest("button") || ev.target;
-      const pbtn = t.closest("[data-predsrc]");
-      if (pbtn) { predSource = pbtn.dataset.predsrc; actualHtml(true); return; }
       const tbtn = t.closest("[data-tblmode]");
       if (tbtn) { actTableMode = tbtn.dataset.tblmode; actualHtml(true); return; }
       const dHit = ev.target.closest("[data-actday]");

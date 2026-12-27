@@ -91,12 +91,16 @@
   PKO.on = (name, fn) => { (listeners[name] = listeners[name] || []).push(fn); };
   PKO.emit = name => { for (const fn of listeners[name] || []) { try { fn(); } catch (e) { console.warn(e); } } };
 
-  // タブ(recipes は条件タブ内のサブタブへ統合)
+  // タブ(recipes は条件タブのサブタブ、rebuild は今週タブに統合)
   PKO.showTab = function (name) {
     if (name === "recipes") {
       name = "cond";
       if (PKO.showCondSub) PKO.showCondSub("recipe");
+    } else if (name === "rebuild") {
+      name = "result";
+      if (PKO.openRebuildDrawer) PKO.openRebuildDrawer(true);
     }
+    if (!["box", "cond", "result", "actual"].includes(name)) name = "result";
     document.querySelectorAll("#tabs button, #mobTabs button").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
     document.querySelectorAll("section.tab").forEach(s => s.classList.toggle("hidden", s.id !== "tab_" + name));
     document.body.dataset.tab = name;
@@ -200,7 +204,8 @@
     const hasRes = !!(S.result && S.result.result);
     const stale = PKO.isResultStale ? PKO.isResultStale() : false;
     const mid = hasRes && !stale;
-    const onRebuild = document.body.dataset.tab === "rebuild";
+    const drawerOpen = PKO.isRebuildDrawerOpen ? PKO.isRebuildDrawerOpen() : false;
+    const onRebuild = document.body.dataset.tab === "result" && drawerOpen;
     if (title) title.textContent = mid ? "今週の結果あり" : (stale ? "条件が変更されています" : "計算メニュー");
     const modelOf = id => (PKO.EFFORT_MODES || []).find(m => m.id === id) || (PKO.EFFORT_MODES || [])[1] || { id: "fast", name: "はやおきネイティオ", time: "" };
     const curEff = (PKO.effortModeOf && PKO.effortModeOf(S.cond && S.cond.effort)) ? S.cond.effort : "fast";
@@ -210,11 +215,15 @@
       primary: mid,
       ico: "🔄",
       titleOf: m => onRebuild ? `「${m.name}」で今の入力のまま立て直す` : `「${m.name}」で立て直す`,
-      sub: onRebuild ? "現在の在庫・積み立てで日曜までを再計算" : (mid ? "月曜の予定を残したまま途中から再計算" : "途中から日曜までを再計算（立て直しタブへ）"),
+      sub: onRebuild ? "現在の在庫・積み立てで日曜までを再計算" : (mid ? "実績の予定(週初)を残したまま今週の表を更新" : "途中から日曜までを再計算（立て直し入力を開く）"),
       run: () => {
         dlg.close();
         if (onRebuild) { const b = PKO.$("rbRun"); if (b && !b.disabled) b.click(); }
-        else { PKO.showTab("rebuild"); window.scrollTo({ top: 0, behavior: "smooth" }); }
+        else {
+          PKO.showTab("result");
+          if (PKO.openRebuildDrawer) PKO.openRebuildDrawer(true);
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
       }
     };
     const optItem = {
@@ -348,7 +357,7 @@
       return;
     }
 
-    PKO.initBox(); PKO.initBoxV2(); PKO.initOcr(); PKO.initConditions(); PKO.initRecipes(); PKO.initResult(); PKO.initRebuild(); PKO.initScan(); if (PKO.initOtebu) PKO.initOtebu();
+    PKO.initBox(); PKO.initBoxV2(); PKO.initOcr(); PKO.initConditions(); PKO.initRecipes(); PKO.initRebuild(); PKO.initResult(); PKO.initScan(); if (PKO.initOtebu) PKO.initOtebu(); if (PKO.initNumpad) PKO.initNumpad();
     PKO.on("cond", () => { updateHeaderSummary(); updateRunTopButton(); });
     PKO.on("box", () => { updateHeaderSummary(); updateRunTopButton(); });
     PKO.on("recipeLv", updateRunTopButton);

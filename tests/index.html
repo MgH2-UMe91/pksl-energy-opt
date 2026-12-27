@@ -53,6 +53,7 @@
 <script src="../ocr/screens.js"></script>
 <script src="../js/actual.js"></script>
 <script src="../js/ui/scan.js"></script>
+<script src="../js/ui/numpad.js"></script>
 <script src="ocr-eval.js"></script>
 <script src="screens-eval.js"></script>
 <script src="stage3.js"></script>
@@ -2324,6 +2325,238 @@ async function testBerryZoneGuides() {
   check("Worker:ゾーンがあっても交代の目安が出る", !!(w.ccSwap && r24.ccSwap && w.ccSwap.pairs.length && r24.ccSwap.pairs.length), JSON.stringify([w.ccSwap, r24.ccSwap]).slice(0, 300));
 }
 
+async function testUiRefreshIssues() {
+  section("19. イシュー#2〜#5(実績予測固定・今週/立て直し統合・条件サブタブ・簡易テンキー)");
+  const html = await getText("../index.html");
+  const doc = new DOMParser().parseFromString(html, "text/html");
+
+  // #3: メイン4タブの並び(BOX / 条件 / 今週 / 実績)と tab_rebuild 廃止
+  const pcTabs = [...doc.querySelectorAll("#tabs button")].map(b => [b.dataset.tab, b.textContent.trim()]);
+  const mobTabs = [...doc.querySelectorAll("#mobTabs button")].map(b => [b.dataset.tab, b.textContent.trim()]);
+  const wantTabs = [["box", "BOX"], ["cond", "条件"], ["result", "今週"], ["actual", "実績"]];
+  check("#3 メインナビ(PC)が4タブ(BOX/条件/今週/実績)の順", deepEq(pcTabs, wantTabs), JSON.stringify(pcTabs));
+  check("#3 メインナビ(モバイル)が4タブ(BOX/条件/今週/実績)の順", deepEq(mobTabs, wantTabs), JSON.stringify(mobTabs));
+  check("#3 独立した tab_rebuild は廃止され、今週タブ内に rebuildDrawer が統合されている", !doc.getElementById("tab_rebuild") && !!doc.querySelector("#tab_result #rebuildDrawer #rebuildHost"));
+
+  // #4: 条件サブタブの並び・名称・初期アクティブ
+  const cSubs = [...doc.querySelectorAll("#condSubTabs .csub-btn")].map(b => [b.dataset.csub, b.textContent.trim(), b.classList.contains("active")]);
+  const wantSubs = [["recipe", "レシピLv", false], ["time", "スケジュール", false], ["stock", "繰越", false], ["basic", "基本設定", true]];
+  check("#4 条件サブタブが右手操作向けの並び(レシピLv/スケジュール/繰越/基本設定)で初期は基本設定", deepEq(cSubs, wantSubs), JSON.stringify(cSubs));
+
+  // #3: PKO.isRebuildActive の判定
+  const prevState = PKO.state;
+  try {
+    // 週は月曜4:00から(PKO.weekStartOf)。今は 2026-12-27(日) 12:00 とする
+    const at = (d, h, mi) => new Date(2026, 11, d, h, mi || 0).getTime();
+    const now = new Date(at(27, 12));
+    PKO.state = { result: { result: { total: 100 }, savedAt: at(21, 10) }, rebuild: { result: { total: 50, rebuild: { startMeal: 3 } }, savedAt: at(22, 9), active: false } };
+    check("#3 isRebuildActive: active=false なら週初の予定", PKO.isRebuildActive(now) === false);
+    PKO.state.rebuild.active = true;
+    check("#3 isRebuildActive: active=true なら立て直し表示", PKO.isRebuildActive(now) === true);
+    delete PKO.state.rebuild.active;
+    PKO.state.rebuild.savedAt = at(21, 9);
+    check("#3 isRebuildActive: 旧データ互換(savedAt が週初より古いなら false)", PKO.isRebuildActive(now) === false);
+    PKO.state.rebuild.savedAt = at(23, 9);
+    check("#3 isRebuildActive: 旧データ互換(savedAt が週初より新しいなら true)", PKO.isRebuildActive(now) === true);
+    // T-054:先週の立て直しは出さない(データは消さない)
+    PKO.state.rebuild = { result: { total: 50, rebuild: { startMeal: 3 } }, savedAt: at(20, 22), active: true };
+    PKO.state.result.savedAt = at(13, 10);
+    check("T-054 先週(日曜の夜)の立て直しは active=true でも出さない・データは残る", PKO.isRebuildActive(now) === false && PKO.isRebuildThisWeek(PKO.state.rebuild, now) === false && !!PKO.state.rebuild.result && PKO.state.rebuild.active === true);
+    PKO.state.rebuild.savedAt = at(27, 23);
+    check("T-054 日曜23時の立て直しは、月曜3:59まで今週(出す)", PKO.isRebuildActive(new Date(at(28, 3, 59))) === true);
+    check("T-054 月曜4:00になったら先週の立て直し(出さない)", PKO.isRebuildActive(new Date(at(28, 4, 0))) === false && PKO.isRebuildThisWeek(PKO.state.rebuild, new Date(at(28, 4, 0))) === false);
+    PKO.state.rebuild.savedAt = at(28, 4, 0);
+    check("T-054 月曜4:00ちょうどに保存した立て直しは新しい週(出す)", PKO.isRebuildActive(new Date(at(28, 9))) === true && PKO.isRebuildActive(new Date(at(28, 3, 59))) === false);
+    // savedAt がない古いデータ:結果の計算時刻(result.at)で決める。どちらもなければ出さない
+    PKO.state.rebuild = { result: { total: 50, at: at(24, 8), rebuild: { startMeal: 3 } }, active: true };
+    check("T-054 savedAt がないときは result.at で決める(今週なら出す)", PKO.isRebuildActive(now) === true);
+    PKO.state.rebuild.result.at = at(19, 8);
+    check("T-054 savedAt がなく result.at が先週なら出さない", PKO.isRebuildActive(now) === false);
+    delete PKO.state.rebuild.result.at;
+    check("T-054 savedAt も result.at もなければ出さない", PKO.isRebuildActive(now) === false);
+    // 再読み込み:保存して読み直しても同じ判定
+    {
+      const k = PKO.KEYS.rebuild, keep = localStorage.getItem(k);
+      try {
+        PKO.save("rebuild", { result: { total: 50, rebuild: { startMeal: 3 } }, savedAt: at(26, 20), active: true });
+        PKO.state.rebuild = PKO.load("rebuild", null);
+        const a = PKO.isRebuildActive(now), b = PKO.isRebuildActive(new Date(at(28, 5)));
+        check("T-054 再読み込みしても:今週なら出す、次の月曜4:00以降は出さない(保存は残る)", a === true && b === false && !!PKO.load("rebuild", null).result);
+      } finally { keep == null ? localStorage.removeItem(k) : localStorage.setItem(k, keep); }
+    }
+  } finally {
+    PKO.state = prevState;
+  }
+
+  // #2: 実績タブの予測は週はじめの予定で固定(立て直し結果があっても変わらない・切替スイッチなし)
+  {
+    const actKeys = ["actual", "whistleLog"].map(k => PKO.KEYS[k]);
+    const saved = actKeys.map(k => localStorage.getItem(k));
+    const prevS = PKO.state, prevOn = PKO.on, prevEmit = PKO.emit;
+    const box = document.createElement("div");
+    box.style.cssText = "position:absolute;left:-9999px;top:0;width:390px";
+    box.innerHTML = '<div id="actualHost"></div>';
+    document.body.appendChild(box);
+    try {
+      actKeys.forEach(k => localStorage.removeItem(k));
+      const ls = {};
+      PKO.on = (n, f) => { (ls[n] = ls[n] || []).push(f); };
+      PKO.emit = n => { for (const f of ls[n] || []) f(); };
+      const mkMeals = e => Array.from({ length: 21 }, () => ({ energy: e }));
+      const planRes = { total: 700000, dayTot: [100000, 100000, 100000, 100000, 100000, 100000, 100000], dayE: [70000, 70000, 70000, 70000, 70000, 70000, 70000], meals: mkMeals(10000), pokes: [] };
+      const rbRes = { total: 999999, dayTot: [0, 0, 500000, 500000, 500000, 500000, 500000], dayE: [0, 0, 470000, 470000, 470000, 470000, 470000], meals: mkMeals(10000), rebuild: { startBlock: 6, startMeal: 6 }, pokes: [] };
+      PKO.state = { box: [], cond: PKO.defaultCond(), recipeLv: {}, stock: {}, result: { result: planRes, savedAt: 100 }, rebuild: { result: null, savedAt: 0, active: false }, maskSpecies: false, db: [] };
+      PKO.initActual();
+      const predCells = () => [...box.querySelectorAll(".act-table tbody tr td:nth-child(2)")].map(td => td.textContent.trim());
+      const before = predCells();
+      PKO.state.rebuild = { result: rbRes, savedAt: 200, active: true };
+      PKO.emit("rebuild");
+      const after = predCells();
+      check("#2 立て直し後も実績タブの予測値は週はじめの予定のまま変わらない", deepEq(before, after) && before[2] === "300k" && before[6] === "700k", JSON.stringify({ before, after }));
+      check("#2 実績タブに「立て直し後 / 週はじめの予定」の切替ボタンがない", !box.querySelector("[data-predsrc]"));
+    } finally {
+      box.remove();
+      PKO.state = prevS; PKO.on = prevOn; PKO.emit = prevEmit;
+      actKeys.forEach((k, i) => saved[i] == null ? localStorage.removeItem(k) : localStorage.setItem(k, saved[i]));
+    }
+  }
+
+  // #5: 簡易テンキーの動作(対象判定・初回上書き・増減クランプ・小数・カンマ・ラベル・確定)
+  {
+    const box = document.createElement("div");
+    box.style.cssText = "position:absolute;left:-9999px;top:0;width:390px";
+    box.innerHTML = `
+      <label class="field"><span>なべの容量</span><input type="number" id="npT1" min="15" max="99" step="1" value="50"></label>
+      <label class="field"><span>ゾーン</span><input type="number" id="npT2" min="0" max="24" step="0.2" value="1.2"></label>
+      <input type="text" id="npT3" data-comma="1" value="12,345">
+      <input type="time" id="npT4" value="07:00">
+      <input type="number" id="npT5" data-no-numpad value="10">
+      <input type="number" id="npT6" data-jp="れんごくコーンキーマカレー" value="30">`;
+    document.body.appendChild(box);
+    try {
+      const np = PKO.numpad;
+      const t1 = box.querySelector("#npT1"), t2 = box.querySelector("#npT2"), t3 = box.querySelector("#npT3"), t4 = box.querySelector("#npT4"), t5 = box.querySelector("#npT5"), t6 = box.querySelector("#npT6");
+      check("#5 対象判定:number と data-comma は対象、time と data-no-numpad は対象外", np.isTarget(t1) && np.isTarget(t3) && !np.isTarget(t4) && !np.isTarget(t5));
+      check("#5 ラベル取得:親label と data-jp から取得できる", np.labelOf(t1) === "なべの容量" && np.labelOf(t6) === "れんごくコーンキーマカレー");
+
+      let ch1 = 0; t1.addEventListener("change", () => ch1++);
+      np.open(t1, { scroll: false });
+      check("#5 テンキーが開く", np.isOpen());
+      np.pressKey("6"); np.pressKey("9");
+      check("#5 初回1打で既存の50を上書きして69になる", t1.value === "69");
+      np.applyDelta(50);
+      check("#5 増減ボタンはmax(99)でクランプされる", t1.value === "99");
+      np.close(false);
+      check("#5 閉じると確定(change)が1回発火し非表示になる", !np.isOpen() && ch1 === 1);
+
+      np.open(t2, { scroll: false });
+      np.applyDelta(0.2);
+      check("#5 小数モードで浮動小数点の誤差なく1.4になる", t2.value === "1.4");
+      np.close(true);
+
+      np.open(t3, { scroll: false });
+      np.pressKey("1"); np.pressKey("2"); np.pressKey("3"); np.pressKey("4"); np.pressKey("5"); np.pressKey("6");
+      check("#5 data-comma=1 の欄は自動で3桁カンマ整形される", t3.value === "123,456");
+      np.close(true);
+
+      // T-054:小数点を打っても値が消えない(欄には途中の小数点を除いた値、表示は "1." のまま)
+      {
+        PKO.initNumpad();   // input の受け口(物理キーボードの同期)も付ける
+        const td = document.createElement("input"); td.type = "number"; td.step = "0.1"; td.min = "0"; td.max = "24"; td.setAttribute("inputmode", "decimal"); td.value = "3"; box.appendChild(td);
+        const disp = () => document.getElementById("npVal").textContent;
+        let inN = 0, chN = 0; td.addEventListener("input", () => inN++); td.addEventListener("change", () => chN++);
+        np.open(td, { scroll: false });
+        np.pressKey("1"); np.pressKey(".");
+        check("T-054 小数:1 . で欄は 1・表示は 1.", td.value === "1" && disp() === "1.", td.value + " / " + disp());
+        np.pressKey("2");
+        check("T-054 小数:続けて 2 で 1.2", td.value === "1.2" && disp() === "1.2");
+        document.querySelector('#pkoNumpad [data-np-act="bs"]').click();
+        check("T-054 小数:⌫ で小数点まで戻ると、欄は 1・表示は 1.", td.value === "1" && disp() === "1.", td.value + " / " + disp());
+        document.querySelector('#pkoNumpad [data-np-act="bs"]').click();
+        check("T-054 小数:もう一度 ⌫ で 1", td.value === "1" && disp() === "1");
+        document.querySelector('#pkoNumpad [data-np-act="bs"]').click();
+        check("T-054 小数:もう一度 ⌫ で空", td.value === "");
+        np.pressKey("."); np.pressKey("5");
+        check("T-054 小数:. から打つと 0.5", td.value === "0.5" && disp() === "0.5");
+        document.querySelector('#pkoNumpad [data-np-act="clear"]').click();
+        check("T-054 小数:クリアで空", td.value === "");
+        np.pressKey("7"); np.pressKey(".");
+        np.close(false);
+        check("T-054 小数:7. のまま決定すると 7 で確定(change 1回)", td.value === "7" && chN === 1, td.value + " change " + chN);
+        np.open(td, { scroll: false }); np.pressKey("8");
+        check("T-054 小数:開き直すと最初の1打で上書き(8)", td.value === "8");
+        np.close(true);
+        // 物理キーボード(テンキーの外からの input)は今までどおり欄の値に合わせる
+        np.open(td, { scroll: false });
+        td.value = "2.5"; td.dispatchEvent(new Event("input", { bubbles: true }));
+        check("T-054 物理キーボードの入力は表示を欄の値に合わせる(2.5)", disp() === "2.5");
+        np.close(true);
+        // 整数の欄は小数点を打てない
+        const ti = document.createElement("input"); ti.type = "number"; ti.step = "1"; ti.value = "4"; box.appendChild(ti);
+        np.open(ti, { scroll: false }); np.pressKey("1"); np.pressKey("."); np.pressKey("2");
+        check("T-054 整数の欄は . を受け付けず 12", ti.value === "12");
+        np.close(true);
+      }
+      PKO.initNumpad();   // アプリと同じく、タッチ・フォーカスの見張りを付ける(このテストの最後で、ほかのテストは終わっている)
+      // T-054:タッチ。押した時点で inputmode="none"、指を離したときにタップなら開く。スクロール・長押し・pointercancel では開かない。閉じたら元の inputmode に戻す
+      const t7 = document.createElement("input"); t7.type = "number"; t7.setAttribute("inputmode", "numeric"); t7.value = "5"; box.appendChild(t7);
+      const t8 = document.createElement("input"); t8.type = "number"; t8.step = "0.1"; t8.setAttribute("inputmode", "decimal"); t8.value = "1.5"; box.appendChild(t8);
+      const pe = (type, el, x, y, id) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, cancelable: true, pointerType: "touch", pointerId: id || 7, clientX: x, clientY: y }));
+      pe("pointerdown", t7, 10, 10);
+      check("T-054 タッチで押した時点で inputmode=none(まだ開かない)", t7.getAttribute("inputmode") === "none" && !np.isOpen());
+      pe("pointerup", t7, 12, 11);
+      check("T-054 動きが小さいまま離すと開く", np.isOpen() && np.current() === t7);
+      np.pressKey("8");
+      pe("pointerdown", t7, 10, 10); pe("pointerup", t7, 10, 10);
+      check("T-054 開いている欄をもう一度タップしても、打った値と確定待ちは残る", t7.value === "8" && np.isOpen());
+      let ch7 = 0; t7.addEventListener("change", () => ch7++);
+      np.close(false);
+      check("T-054 閉じると change 1回・inputmode は元の numeric に戻る", ch7 === 1 && t7.getAttribute("inputmode") === "numeric" && !np.isOpen());
+      pe("pointerdown", t7, 10, 10, 8); pe("pointermove", t7, 10, 40, 8); pe("pointerup", t7, 10, 40, 8);
+      check("T-054 スクロール(30px 動く)では開かず、inputmode は戻る", !np.isOpen() && t7.getAttribute("inputmode") === "numeric");
+      pe("pointerdown", t7, 10, 10, 9); pe("pointercancel", t7, 10, 10, 9);
+      check("T-054 pointercancel では開かず、inputmode は戻る", !np.isOpen() && t7.getAttribute("inputmode") === "numeric");
+      pe("pointerdown", t5, 10, 10, 10); pe("pointerup", t5, 10, 10, 10);
+      check("T-054 data-no-numpad の欄はタッチでも触らない", !np.isOpen() && !t5.hasAttribute("inputmode"));
+      const t9 = document.createElement("input"); t9.type = "number"; t9.value = "3"; box.appendChild(t9);
+      pe("pointerdown", t9, 10, 10, 11); pe("pointerup", t9, 10, 10, 11);
+      check("T-054 inputmode が無かった欄は、開いているあいだ none", np.isOpen() && t9.getAttribute("inputmode") === "none");
+      pe("pointerdown", t8, 10, 10, 12); pe("pointerup", t8, 10, 10, 12);
+      check("T-054 別の欄をタップで移ると、前の欄は属性なしに戻り、次の欄は none", !t9.hasAttribute("inputmode") && t8.getAttribute("inputmode") === "none" && np.current() === t8);
+      check("T-054 none にしているあいだも小数の判定は元の値(decimal・step 0.1)で決まる", np.isDecimal(t8) === true);
+      np.close(true);
+      check("T-054 閉じると decimal に戻る", t8.getAttribute("inputmode") === "decimal");
+      const t10 = document.createElement("input"); t10.type = "text"; t10.dataset.comma = "1"; t10.setAttribute("inputmode", "numeric"); t10.value = "1,000"; box.appendChild(t10);
+      pe("pointerdown", t10, 10, 10, 13); pe("pointerup", t10, 10, 10, 13);
+      check("T-054 カンマの欄も none のあいだカンマの判定のまま(小数にならない)", np.isComma(t10) && !np.isDecimal(t10) && t10.getAttribute("inputmode") === "none");
+      np.pressKey("2");
+      check("T-054 カンマの欄は整形される", t10.value === "2");
+      np.close(true);
+      check("T-054 カンマの欄も numeric に戻る", t10.getAttribute("inputmode") === "numeric");
+      // 長押し(600ms 以上)では開かない
+      pe("pointerdown", t7, 10, 10, 15);
+      await new Promise(r => setTimeout(r, 650));
+      pe("pointerup", t7, 10, 10, 15);
+      check("T-054 長押し(650ms)では開かず、inputmode は戻る", !np.isOpen() && t7.getAttribute("inputmode") === "numeric");
+      // 次へ:前の欄は元に戻り、次の欄は none のまま開く
+      pe("pointerdown", t7, 10, 10, 14); pe("pointerup", t7, 10, 10, 14);
+      document.querySelector('#pkoNumpad [data-np-act="next"]').click();
+      const nx = np.current();
+      check("T-054 次へ:前の欄の inputmode は戻り、次の欄は none でフォーカスが移る", t7.getAttribute("inputmode") === "numeric" && !!nx && nx !== t7 && nx.getAttribute("inputmode") === "none" && document.activeElement === nx, nx ? (nx.id || nx.outerHTML.slice(0, 80)) : "なし");
+      np.close(true);
+      check("T-054 次へで移った欄も、閉じると元に戻りフォーカスも外れる", !!nx && nx.getAttribute("inputmode") !== "none" && document.activeElement !== nx);
+      // PC(マウス・キーボードのフォーカス):inputmode は触らない
+      const t11 = document.createElement("input"); t11.type = "number"; t11.setAttribute("inputmode", "numeric"); box.appendChild(t11);
+      np.open(t11, { scroll: false });   // PC はフォーカスで開く(ヘッドレスでは focusin が来ないので、同じ open を呼ぶ)
+      check("T-054 PC(フォーカス)で開いても inputmode は変えない", np.isOpen() && np.current() === t11 && t11.getAttribute("inputmode") === "numeric");
+      np.close(true);
+    } finally {
+      PKO.numpad.close(true);
+      box.remove();
+    }
+  }
+}
+
 async function main() {
   out.innerHTML = ""; pass = 0; fail = 0;
   document.getElementById("summary").textContent = "実行中…";
@@ -2375,6 +2608,7 @@ async function main() {
     await testWhistleWorker(box, patterns);
     await testBerryZoneAndLapisEx(box, patterns);
     await testBerryZoneGuides();
+    await testUiRefreshIssues();
     }
   } catch (err) { fail++; log("ng", "テストの途中で止まりました:" + err.message, err.stack); }
   const s = document.getElementById("summary");

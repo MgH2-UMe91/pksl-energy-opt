@@ -172,9 +172,9 @@
     </div>
 
     <div class="panel" id="timePanel" data-csec="time">
-      <h2>時刻</h2>
+      <h2>スケジュール</h2>
       <label class="switch-row"><span>曜日ごとに設定する</span><input type="checkbox" class="sw-input" data-time-mode${c.wake.mode === "perDay" ? " checked" : ""}><span class="sw-track" aria-hidden="true"></span></label>
-      <div class="time-tabs" role="tablist" aria-label="時刻を設定する曜日">
+      <div class="time-tabs" role="tablist" aria-label="スケジュールを設定する曜日">
         <button type="button" class="time-tab is-same${c.wake.mode !== "perDay" ? " active" : ""}" role="tab" aria-selected="${c.wake.mode !== "perDay"}" data-time-tab="same">毎日同じ</button>
         ${PKO.DAY_NAMES.map((d, i) => `<button type="button" class="time-tab${c.wake.mode === "perDay" && activeDay === i ? " active" : ""}" role="tab" aria-selected="${c.wake.mode === "perDay" && activeDay === i}" data-time-tab="${i}"${c.wake.mode !== "perDay" ? " disabled" : ""}>${d}</button>`).join("")}
       </div>
@@ -186,7 +186,7 @@
       <div class="infotip hidden" id="searchInfo" role="note">
         <p><b>候補の上限</b>:<b>100匹ほどに絞ると精度が上がります</b>(上限200匹)。BOXで候補にした個体から、この数まで計算します。</p>
         <p><b>計算の速さ</b>:右上の「計算」から選べます。</p>
-        <p><b>育成チームへの入れ替え</b>:「時刻・同期」の睡眠の同期で、回復するチームを「育成チーム」にします。</p>
+        <p><b>育成チームへの入れ替え</b>:「スケジュール」の睡眠の同期で、回復するチームを「育成チーム」にします。</p>
       </div>
       ${numField("candLimit", "候補の上限(匹)", 'min="5" max="200" step="1"')}
     </div>`;
