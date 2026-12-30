@@ -133,7 +133,7 @@
     const say = (t, ok) => { if (el) { el.textContent = t; el.className = "msg " + (ok ? "ok" : "ng"); } };
     if (!x.d.p || !S().db.some(q => q.name === x.d.p)) { say("ポケモンを選んでください"); return null; }
     if (!Number(x.d.lv)) { say("レベルを入れてください"); return null; }
-    const e = PKO.entryFromDraft(x.d);
+    const e = PKO.entryFromDraft(x.d, S().db);
     if (!e) { say("入力を確かめてください"); return null; }
     return { entry: e, say };
   }

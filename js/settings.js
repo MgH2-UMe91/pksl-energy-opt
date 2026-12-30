@@ -18,7 +18,7 @@
       mode: "normal", favs: [], main: "", sub1: "", sub2: "", exBuff: "berry",
       field: 0, pot: 15, e0: 100, genre: "",
       stockInput: "auto", stock: 0, stockMode: "all",
-      carryBoost: 0, carryPot: 0, carryCC: 0, carryIngs: {},
+      carryBoost: 0, carryPot: 0, carryCC: 0, carryZone: 0, carryIngs: {},
       camp: false, sleepTap: false,
       events: { on: false, list: [] },
       effort: "fast", scope: "both", candLimit: 200,
@@ -376,8 +376,8 @@
     const prod = k => list.filter(e => e.kind === k).reduce((a, e) => a * (e.value > 0 ? e.value : 1), 1);
     const sum = k => list.filter(e => e.kind === k).reduce((a, e) => a + e.value, 0);
     const mode = cond.mode || "normal";
-    // ラピスラズリ湖畔EX(仮)はゲーム未実装のため、シアンの砂浜EX(cyan)の補正を流用する
-    const exMode = mode === "wakakusa" ? "wakakusa" : (mode === "cyan" || mode === "lapis_ex") ? "cyan" : "normal";
+    // EX(仮)(PKO.EX_KARI)はゲーム未実装のため、シアンの砂浜EX(cyan)の補正を流用する
+    const exMode = mode === "wakakusa" ? "wakakusa" : (mode === "cyan" || PKO.EX_KARI[mode]) ? "cyan" : "normal";
     // 元ツールは EX の選択欄の初期値が TYPE_NAMES[0..2]
     const ex = { mode: exMode, main: cond.main || TYPES[0], sub1: cond.sub1 || TYPES[1], sub2: cond.sub2 || TYPES[2], buff: cond.exBuff || "berry" };
     const manual = cond.stockInput === "manual";
@@ -395,6 +395,8 @@
     const ci = cond.carryIngs && Object.keys(cond.carryIngs).length ? cond.carryIngs : null;
     let carryIngsVec = ci ? INGS.map(n => Math.max(0, Math.floor(num(ci[n], 0)))) : null;
     if (carryIngsVec && !carryIngsVec.some(v => v > 0)) carryIngsVec = null;
+    // 月曜の朝に、日曜にためたサイコブレイクで付くきのみゾーン(%)。0なら null(計算に影響させない)
+    const carryZone = Math.min(PKO.ZONE_MAX || 24, Math.max(0, num(cond.carryZone, 0)));
     return {
       field: Math.max(0, num(cond.field, 0)) / 100,
       pot: Math.max(0, Math.floor(num(cond.pot, 15))),
@@ -411,6 +413,7 @@
       carryPot: Math.max(0, Math.floor(num(cond.carryPot, 0))),
       carryCC: Math.min(100, Math.max(0, num(cond.carryCC, 0))) / 100,
       carryIngsVec,
+      zone0: carryZone > 0 ? { "エスパー": carryZone } : null,
       stockMode: cond.stockMode || "all",
       recipeLvMap,
       teamSize: 5,

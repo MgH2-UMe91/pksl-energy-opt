@@ -54,7 +54,7 @@
     const id = (typeof raw.id === "string" && /^[a-z0-9]{4,24}$/i.test(raw.id)) ? raw.id : PKS.newSavedId();
     let sl = Math.round(Number(raw.sl));
     if (!Number.isFinite(sl)) sl = 6;
-    sl = Math.min(7, Math.max(1, sl));
+    sl = Math.min(8, Math.max(1, sl));
     const sk = typeof raw.sk === "string" ? raw.sk.trim().slice(0, 40) : "";
     const mi = Array.isArray(raw.mi) ? [0, 1, 2].map(i => String(raw.mi[i] ?? "").trim().slice(0, 20)) : [];
     const out = { id, label, p, lv, pat, nu, nd, subs, sl };

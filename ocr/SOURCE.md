@@ -6,7 +6,7 @@ IVimporter(自作の別アプリ `sleep-box-import`、版61・コミット 278e0
 |---|---|---|
 | `reader.js` | `js/reader.js` | あり(下記) |
 | `match.js` | `js/match.js` | なし |
-| `data/*.js` | `data/` の pokemon・dict・skills・ingcolor・berryfeat・evolution・pokeicons | なし |
+| `data/*.js` | `data/` の pokemon・dict・skills・ingcolor・berryfeat・evolution・pokeicons | ユキハミ・モスノウ・リオル(ホリデー)を pokemon・skills・pokeicons・evolution に手で足した(2026-12-30、nitoyon の 91a8afe0 から) |
 | `vendor/` | `vendor/`(Tesseract.js 5.1.1 と学習データ。Apache License 2.0) | なし |
 | `THIRD-PARTY-LICENSES.txt` | 同名 | なし(中の `data/…` は `ocr/data/…` のこと) |
 | `ocr-entry.js` | (新規) | 読み取り結果 → BOXの1匹の下書き |

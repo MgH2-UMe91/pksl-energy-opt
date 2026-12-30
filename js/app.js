@@ -162,7 +162,7 @@
   }
 
   // 読み取りの部品を、通信なしでも使えるように保存する
-  const OCR_CACHE = PKO.OCR_CACHE || "pkopt-ocr-2026-12-09a";   // defs.js・sw.js の OCR_VERSION と同じ名前
+  const OCR_CACHE = PKO.OCR_CACHE || "pkopt-ocr-2026-12-30a";   // defs.js・sw.js の OCR_VERSION と同じ名前
   PKO.ocrCacheStatus = async function () {
     if (!("caches" in window)) return "この端末では保存できません";
     try {

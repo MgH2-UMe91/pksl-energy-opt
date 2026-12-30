@@ -56,7 +56,8 @@
           <label class="field"><span>ポケモン</span><select name="p">${db.map(p => opt(p.name, p.name, e.p)).join("")}</select></label>
           <label class="field"><span>ニックネーム</span><input type="text" name="label" value="${esc(isNew ? "" : e.label)}" maxlength="40" placeholder="空なら種族名+Lv"></label>
           <label class="field"><span>レベル</span><input type="number" name="lv" min="1" max="100" value="${e.lv}" inputmode="numeric"></label>
-          <label class="field"><span>スキルLv</span><input type="number" name="sl" min="1" max="7" value="${e.sl}" inputmode="numeric"></label>
+          <label class="field"><span>スキルLv</span><input type="number" name="sl" min="1" max="${PKO.maxSkillLv(db.find(x => x.name === e.p))}" value="${e.sl}" inputmode="numeric"></label>
+          <label class="field"><span>一緒に眠った時間(時間)</span><input type="number" name="sleepH" min="0" step="1" value="${e.sleepH ?? ""}" inputmode="numeric" placeholder="未入力"></label>
           <label class="field"><span>性別</span><select name="sex">${opt("", "不明/なし", e.sex || "")}${opt("m", "♂ オス", e.sex || "")}${opt("f", "♀ メス", e.sex || "")}</select></label>
           <label class="field"><span>現在げんき(0〜150)</span><input type="number" name="genki" min="0" max="150" value="${Number.isFinite(Number(e.genki)) ? e.genki : 100}" inputmode="numeric"></label>
         </div>
@@ -87,6 +88,7 @@
     const f = $("editForm");
     const syncSpecies = () => {
       const p = db.find(x => x.name === f.p.value) || {};
+      f.sl.max = PKO.maxSkillLv(p);   // スキルLvの上限は種族のメインスキルごと
       // ヘッダーのタイプアイコン
       const ti = $("editTypeIco"), tm = PKO.TYPE_MAP && PKO.TYPE_MAP[p.type];
       if (ti) {
@@ -153,7 +155,8 @@
       const ingSame = f.p.value === e.p && (mi ? JSON.stringify(e.mi || []) === JSON.stringify(mi) : patVal === e.pat);
       const keepMint = !!(e.mint && f.nature.value && f.nature.value === e.nature);   // 性格を変えたらミントの印は外す
       const raw = Object.assign({}, e, {
-        p: f.p.value, label: f.label.value.trim(), lv: f.lv.value, sl: f.sl.value, sp: e.sp ?? null,
+        p: f.p.value, label: f.label.value.trim(), lv: f.lv.value, sl: Math.min(PKO.maxSkillLv(p), Number(f.sl.value) || 6), sp: e.sp ?? null,
+        sleepH: f.sleepH.value === "" ? undefined : f.sleepH.value,
         sex: f.sex ? f.sex.value : (e.sex || ""),
         genki: f.genki && f.genki.value !== "" ? Number(f.genki.value) : e.genki,
         mi: mi || undefined, sk: skVal,

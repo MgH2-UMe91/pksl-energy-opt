@@ -6,7 +6,8 @@
   "requestedVersion": "v6.8",
   "note": "optimizer.js?v=6.8 を指定して取得したが、サーバーは ?v= を無視して最新版を返す(?v=6.10 と同一内容)。取得時点のページ表記は『ver. 2026-11-30 エナジー最適化ツール v6.10』。v6.8 そのものは取得できない。",
   "localChanges": [
-    { "date": "2026-12-13", "file": "energy_data.json", "what": "recipes の ワカクサカレーパン・とびはねるカレーうどん から estimated と estimatedNote を消した(ほかの値・整形は元のまま)。sha256 は元のファイルと違う", "why": "基本エナジー(10,945・25,539)が攻略Wiki・献立表・v6.5 のデータと一致したため(T-021)。概算値の注意が出ないようにする" }
+    { "date": "2026-12-13", "file": "energy_data.json", "what": "recipes の ワカクサカレーパン・とびはねるカレーうどん から estimated と estimatedNote を消した(ほかの値・整形は元のまま)。sha256 は元のファイルと違う", "why": "基本エナジー(10,945・25,539)が攻略Wiki・献立表・v6.5 のデータと一致したため(T-021)。概算値の注意が出ないようにする" },
+    { "date": "2026-12-30", "file": "calc.js", "what": "sanitizeSaved のスキルLvの上限を 7 → 8(1行)。sha256 は元のファイルと違う", "why": "最大8のメインスキル(ゆめのかけらゲットS・はどうだん)があるため(T-060)。種族ごとの上限は js/nito-prep.js が当てる" }
   ],
   "localChangesRule": "engine/ は、整形し直さず必要な行だけ変え、ここに1件ずつ書く。計算の式を変えるときは engine/ ではなく js/ の側で直す",
   "files": {

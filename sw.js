@@ -8,8 +8,8 @@
  *  ・それ以外(tests/ など)は保存しない
  * 版を上げるときは VERSION を変える(古い保存は消える。読み取りの部品は OCR_VERSION を変えたときだけ消す) */
 "use strict";
-const VERSION = "pkopt-shell-2026-12-27b";
-const OCR_VERSION = "pkopt-ocr-2026-12-09a";
+const VERSION = "pkopt-shell-2026-12-30a";
+const OCR_VERSION = "pkopt-ocr-2026-12-30a";
 // テストが JSON として読むので、配列の中にコメントを書かない
 const SHELL = [
   "./", "index.html", "manifest.webmanifest", "css/style.css",

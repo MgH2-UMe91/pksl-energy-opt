@@ -45,12 +45,15 @@
     return new N.SubSkillList(sp);
   };
 
+  // 一緒に眠った時間 → おやすみリボンの段階(にとよんの hoursToRibbon と同じ:200・500・1000・2000時間)。未入力は0
+  PKO.ribbonOfHours = h => !(Number(h) >= 200) ? 0 : h >= 2000 ? 4 : h >= 1000 ? 3 : h >= 500 ? 2 : 1;
   // アプリの個体 → にとよんの PokemonIv。pokemon は js/nito-db.js で作ったデータ
   PKO.nitoIv = function (pokemon, saved) {
     const mi = (saved.mi || []).map(x => (x && PKO.nitoIngEn(x)) || "unknown");
     return new N.PokemonIv({
       pokemonName: pokemon.nito, level: Number(saved.lv), skillLevel: Math.max(1, Math.round(Number(saved.sl)) || 1),
       ingredient: String(saved.pat || "aaa").toUpperCase(), subSkills: PKO.nitoSubSkills(saved), nature: PKO.nitoNature(saved),
+      ribbon: PKO.ribbonOfHours(saved.sleepH),
       mythIng1: mi[0] || "unknown", mythIng2: mi[1] || "unknown", mythIng3: mi[2] || "unknown"
     });
   };
@@ -186,8 +189,8 @@
     if (saved.sk) skill = skillEnOf((PKO.versatileOf && PKO.versatileOf(saved.sk)) || saved.sk) || skill;
     // 未選択のミュウは、にとよんと同じ「ゆびをふる」(PokemonIv の versatileSkill の既定値 "Metronome")
     if (skill === "Versatile") skill = "Metronome";
-    const maxLv = Math.min(7, N.getMaxSkillLevel(skill));
-    const Lraw = Math.min(7, Math.max(1, Math.round(Number(saved.sl)) || 6));
+    const maxLv = N.getMaxSkillLevel(skill);   // 6〜8(はどうだんなど、ゆめのかけらゲットとミュウは8)
+    const Lraw = Math.min(maxLv, Math.max(1, Math.round(Number(saved.sl)) || 6));
     const L = Math.max(1, Math.min(maxLv, Lraw + m.lvPlus));
     const ctx = {
       latiosName: dbNameBySkill("Berry Burst (Draco Meteor)"), latiasName: dbNameBySkill("Energizing Cheer S (Heal Pulse)"),
@@ -198,7 +201,7 @@
     const kind0 = skillParamsNito(skill, L, pokemon, iv, set, m, ctx).kind;
     if (kind0 && kind0 !== "copy") {   // サイコブレイクはコピーできないので、下で skTab を消す
       skTab = [null];
-      for (let l = 1; l <= 7; l++) skTab.push(skillParamsNito(skill, l, pokemon, iv, set, m, ctx));
+      for (let l = 1; l <= 8; l++) skTab.push(skillParamsNito(skill, l, pokemon, iv, set, m, ctx));
       P0 = skTab[L];
       if (kind0 === "zone") skTab = null;
     } else { P0 = EMPTY(); P0.kind = kind0; }
@@ -285,11 +288,11 @@
   // きのみ・食材・スキルをエナジーに換算した合計(+おてつだいボーナスでほかの子が増える分)。条件タブのフィールド・好物・フィールドボーナス・
   // EX・キャンプ・睡眠中のタップ、レシピLv(一律の値)を渡す。食材は、にとよんの既定どおり8割を料理に使う(レシピボーナス25%)とみなす。
   // 料理チャンス・げんき回復などのスキルは、にとよんでは 0 エナジー(isSkillStrengthZero)。
-  const FIELD_INDEX = { normal: 0, f_sian: 1, f_tope: 2, f_uno: 3, f_lapis: 4, f_gold: 5, f_amber: 6, wakakusa: 7, cyan: 8, lapis_ex: 8 };
+  const FIELD_INDEX = { normal: 0, f_sian: 1, f_tope: 2, f_uno: 3, f_lapis: 4, f_gold: 5, f_amber: 6, wakakusa: 7, cyan: 8, tope_ex: 8, uno_ex: 8, lapis_ex: 8 };
   PKO.nitoStrengthParam = function (cond, recipeLv) {
     cond = PKO.normalizeCond(cond);
     const typeEn = ja => Object.keys(N.ja.types).find(k => N.ja.types[k] === ja);
-    const ex = PKO.isExMode ? PKO.isExMode(cond.mode) : (cond.mode === "wakakusa" || cond.mode === "cyan" || cond.mode === "lapis_ex");
+    const ex = PKO.isExMode(cond.mode);
     let fav = (ex ? [cond.main, cond.sub1, cond.sub2] : (cond.favs || [])).map(typeEn).filter(Boolean);
     let fieldIndex = FIELD_INDEX[cond.mode] ?? 0;
     if (fieldIndex === 0 && !fav.length) fieldIndex = -1;          // 好物を選んでいないときは「好物なし」

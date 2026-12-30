@@ -5,7 +5,7 @@
   const opt = (v, l, sel) => `<option value="${esc(v)}"${String(v) === String(sel) ? " selected" : ""}>${esc(l)}</option>`;
 
   // 数の欄の範囲 [最小, 最大, 整数にする]
-  const NUM_RANGE = { pot: [15, Infinity, true], field: [0, Infinity, false], e0: [0, 150, false], carryBoost: [0, Infinity, false], carryPot: [0, Infinity, true], carryCC: [0, 100, false], stock: [0, PKO.STOCK_MAX, true] };
+  const NUM_RANGE = { pot: [15, Infinity, true], field: [0, Infinity, false], e0: [0, 150, false], carryBoost: [0, Infinity, false], carryPot: [0, Infinity, true], carryCC: [0, 100, false], carryZone: [0, 24, false], stock: [0, PKO.STOCK_MAX, true] };
   let activeDay = 0;   // 「曜日ごと」のときに表示中の曜日(月=0〜日=6)
   let copyMsg = "";    // 「この日を全曜日にコピー」を押したあとの一言
   let activeSub = "basic";   // 条件タブ内のサブタブ(basic / stock / time / recipe)
@@ -100,12 +100,12 @@
     if (!c.sub1) c.sub1 = TYPE_NAMES[1];
     if (!c.sub2) c.sub2 = TYPE_NAMES[2];
     const types = TYPE_NAMES.map(t => [t, t]);
-    const isEx = PKO.isExMode ? PKO.isExMode(c.mode) : (c.mode === "wakakusa" || c.mode === "cyan" || c.mode === "lapis_ex");
+    const isEx = PKO.isExMode(c.mode);
     const ev = c.events;
     $("condHost").innerHTML = `
     <div class="panel" data-csec="basic">
-      <h2 class="withinfo">フィールド${c.mode === "lapis_ex" ? `<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="fieldInfo">i</button>` : ""}</h2>
-      ${c.mode === "lapis_ex" ? '<div class="infotip hidden" id="fieldInfo" role="note">ラピスラズリ湖畔EXはゲーム未実装のため、シアンの砂浜EXと同じ補正(メイン時間−20%・スキルLv+1・所持+5／好物以外+35%)で仮計算します。</div>' : ""}
+      <h2 class="withinfo">フィールド${PKO.EX_KARI[c.mode] ? `<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="fieldInfo">i</button>` : ""}</h2>
+      ${PKO.EX_KARI[c.mode] ? `<div class="infotip hidden" id="fieldInfo" role="note">${esc(PKO.exKariNote(c.mode))}。</div>` : ""}
       ${selField("mode", "フィールド", PKO.MODES)}
       <div class="${c.mode === "normal" ? "" : "hidden"}"><span class="note">好物のきのみ(3種)</span><div class="favs">${TYPE_NAMES.map(t => `<label class="check"><input type="checkbox" data-fav value="${esc(t)}"${c.favs.includes(t) ? " checked" : ""}>${esc(t)}</label>`).join("")}</div></div>
       <div class="${isEx ? "" : "hidden"}">
@@ -143,13 +143,15 @@
 
     <div class="panel" data-csec="stock">
       <div class="rlvhead">
-        <h2>持ち越し</h2>
+        <h2 class="withinfo">持ち越し<button type="button" class="infobtn" aria-label="説明" aria-expanded="false" aria-controls="carryInfo">i</button></h2>
         <button type="button" class="btn small otebu-open-btn" id="btnOpenOtebu">⚡ おてブカウンター</button>
       </div>
+      <div class="infotip hidden" id="carryInfo" role="note"><b>きのみゾーン</b>:日曜にためたサイコブレイクを月曜の朝に発動して付く%です(上限24%)。月曜の朝から週の終わりまで、エスパーのきのみに掛けます。発動で入るエナジーは「持ち越しエナジー」に入れます。</div>
       <div class="grid2">
         ${numField("carryBoost", "持ち越しエナジー", 'min="0" step="1"')}
         ${numField("carryPot", "持ち越し:なべ拡張(個)", 'min="0" step="1"')}
         ${numField("carryCC", "持ち越し:大成功率アップ(%)", 'min="0" max="100" step="1"')}
+        ${numField("carryZone", "持ち越し:きのみゾーン(%)", 'min="0" max="24" step="0.2"')}
       </div>
       ${carryIngsBannerHtml(c)}
     </div>
@@ -393,7 +395,7 @@
     if (t.dataset.k) {
       const k = t.dataset.k;
       c[k] = t.type === "number" ? (t.value === "" ? "" : Number(t.value)) : t.value;
-      if (k === "mode" && c.mode === "lapis_ex") { c.main = "エスパー"; c.sub1 = "くさ"; c.sub2 = "かくとう"; }
+      if (k === "mode" && PKO.EX_KARI[c.mode]) [c.main, c.sub1, c.sub2] = PKO.EX_KARI[c.mode].favs;
       if (k === "candLimit") { c[k] = Math.min(PKO.PAPA_MAX, Math.max(5, Math.round(Number(t.value) || 200))); t.value = c[k]; }   // 範囲外の数は、収めた値を欄にも見せる
       if (k === "ccBase" && t.value !== "") { c[k] = Math.min(PKO.CC_BASE_MAX, Math.max(0, Number(t.value) || 0)); t.value = c[k]; }   // 10%までに収め、欄にも見せる
       // 数の欄は、範囲の外の数を入れたら収めた値を欄にも書き戻す(空欄は「既定の値」のまま)。なべの容量はゲームの最小の15

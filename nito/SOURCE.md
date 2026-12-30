@@ -7,6 +7,7 @@
 - 版: nitoyon/pokesleep-tool のコミット **3d21f8e5**(「IV: Rename recipe usage label」)。写しの HEAD は 88a706dc(広告なし版の追加分だけのコミットで、下のファイルは変えていない)
 - 取り込んだ日: 2026-12-02
 - 2026-12-09:にとよんの **82ce24f3**(ヒスイガーディ・ヒスイウインディ、おてつだいカバーS、きのみバーストのきのみエリア補正)まで取り込み直した。写し(pokesleep-adfree のブランチ adfree)はまだ 88a706dc で上流を取り込んでいないので、82ce24f3 の src を `git archive` で別の場所に出して作った(`tools/nito/build.sh` と同じ入口・同じ esbuild)
+- 2026-12-30:にとよんの **91a8afe0**(ユキハミ・モスノウ・リオル(ホリデー)の追加、ばけのかわの日数の直し、ホリデー2026・ニューイヤー2027 の event.json)まで取り込み直した。`pokesleep-adfree` は 91a8afe0 をマージ済み(6a683026)で、まとめた src のファイルは 91a8afe0 と同じ(`git status` で変わっている src は1つも入っていない)
 - 使ったファイル(esbuild でまとめたもの。中身は変えていない):
   - src/data/pokemon.json・pokemons.ts・fields.ts・field.json・events.ts・event.json
   - src/i18n/ja/pokemons.json・data.json・skills.json(日本語名)

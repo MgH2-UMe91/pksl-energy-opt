@@ -31,6 +31,11 @@
     return null;
   };
 
+  // その種族のメインスキルの最大レベル(6〜8)。rec は buildNitoDb の1件。ミュウ(オールマイティー)は8(選んだスキルの上限は、計算のときに当てる)
+  PKO.maxSkillLv = function (rec) {
+    return rec && rec.nitoSkill ? root.NITO.getMaxSkillLevel(rec.nitoSkill) : 8;
+  };
+
   // papaDb: engine/pokemon_data.json、energy: engine/energy_data.json
   PKO.buildNitoDb = function (papaDb, energy) {
     const N = root.NITO;

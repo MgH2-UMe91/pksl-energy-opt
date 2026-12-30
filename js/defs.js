@@ -31,9 +31,18 @@
     ["f_amber", "アンバー渓谷"],
     ["wakakusa", "ワカクサ本島EX"],
     ["cyan", "シアンの砂浜EX"],
+    ["tope_ex", "トープ洞窟EX(仮)"],
+    ["uno_ex", "ウノハナ雪原EX(仮)"],
     ["lapis_ex", "ラピスラズリ湖畔EX(仮)"]
   ];
-  PKO.isExMode = m => m === "wakakusa" || m === "cyan" || m === "lapis_ex";
+  // ゲーム未実装のEX(仮):シアンの砂浜EXの補正を流用する。favs は選んだときに入れるメイン・サブ1・サブ2(あとから変えられる)
+  PKO.EX_KARI = {
+    tope_ex:  { name: "トープ洞窟EX", favs: ["じめん", "いわ", "ほのお"] },
+    uno_ex:   { name: "ウノハナ雪原EX", favs: ["こおり", "あく", "ノーマル"] },
+    lapis_ex: { name: "ラピスラズリ湖畔EX", favs: ["エスパー", "くさ", "かくとう"] }
+  };
+  PKO.exKariNote = m => PKO.EX_KARI[m] ? `${PKO.EX_KARI[m].name}はゲーム未実装のため、シアンの砂浜EXと同じ補正(メイン時間−20%・スキルLv+1・所持+5／好物以外+35%)で仮計算しています` : "";
+  PKO.isExMode = m => m === "wakakusa" || m === "cyan" || !!PKO.EX_KARI[m];
   PKO.GENRES = [["カレー", "カレー・シチュー"], ["サラダ", "サラダ"], ["デザート", "デザート・ドリンク"]];
 
   // せいかく → [上昇, 下降](optimizer.js の NATURE_EFFECT。s=おてスピ e=げんき f=食材 k=スキル x=EXP)
@@ -83,6 +92,21 @@
         { kind: "skillRate", target: "type:こおり", value: 1.25, ing: "" },
         { kind: "skillLv",   target: "type:こおり", value: 3,    ing: "" }
       ]
+    },
+    {
+      id: "newyear2027w1",
+      label: "ニューイヤー2027 1週目（スキル強化）",
+      effects: [
+        { kind: "skillRate", target: "all", value: 1.25, ing: "" },
+        { kind: "skillLv",   target: "all", value: 1,    ing: "" }
+      ]
+    },
+    {
+      id: "newyear2027w2",
+      label: "ニューイヤー2027 2週目（料理強化）",
+      effects: [
+        { kind: "dishMult", target: "all", value: 1.25, ing: "" }
+      ]
     }
   ];
 
@@ -92,7 +116,7 @@
   PKO.MEAL_ICONS = ["🌅", "☀️", "🌙"];
   PKO.MEAL_T = [1, 7, 13];                 // 起床後の料理の時刻(時間)。optimizer.js の MEAL_T
   PKO.BLOCK_START = [0, 7.75, 15.5];       // 起床後の時間帯の始まり。optimizer.js の SIM_BLOCKS
-  PKO.OCR_CACHE = "pkopt-ocr-2026-12-09a"; // sw.js の OCR_VERSION と一致させる
+  PKO.OCR_CACHE = "pkopt-ocr-2026-12-30a"; // sw.js の OCR_VERSION と一致させる
 
   // 計算の速さ(4択)。計算メニューと結果の表示で共有する。50匹の目安(PC)
   PKO.EFFORT_MODES = [

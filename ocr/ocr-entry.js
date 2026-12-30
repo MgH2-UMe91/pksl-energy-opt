@@ -12,7 +12,7 @@
     "ピカチュウ(ハロウィン)": "ハロウィンピカチュウ", "ピカチュウ(ホリデー)": "ホリデーピカチュウ",
     "イーブイ(ハロウィン)": "ハロウィンイーブイ", "イーブイ(ホリデー)": "ホリデーイーブイ",
     "キュウコン(アローラ)": "キュウコン（アローラのすがた）",
-    "ガーディ(ヒスイ)": "ガーディ (ヒスイ)", "ウインディ(ヒスイ)": "ウインディ (ヒスイ)",
+    "ガーディ(ヒスイ)": "ガーディ (ヒスイ)", "ウインディ(ヒスイ)": "ウインディ (ヒスイ)", "リオル(ホリデー)": "リオル (ホリデー)",
     "パンプジン(こだましゅ)": "パンプジン（こだましゅ）", "パンプジン(ちゅうだましゅ)": "パンプジン（ちゅうだましゅ）",
     "パンプジン(おおだましゅ)": "パンプジン（おおだましゅ）", "パンプジン(ギガだましゅ)": "パンプジン（ギガだましゅ）",
     "ストリンダー(ハイ)": "ストリンダー（ハイなすがた）", "ストリンダー(ロー)": "ストリンダー（ローなすがた）"
@@ -134,8 +134,9 @@
     if (read.level == null) low.add("lv");
     d.sl = read.skillLevel ?? "";
     if (read.skillLevel == null) low.add("sl");
-    // 元ツールのスキルレベルは1〜7。8は7として扱われる
-    if (read.skillLevel === 8) notes.push("スキルレベル8は、計算では7として扱われます");
+    // 上限は種族のメインスキルごと(6〜8)。超える値は上限として扱う
+    const slMax = PKO.maxSkillLv(db.find(x => x.name === d.p));
+    if (d.p && read.skillLevel > slMax) notes.push(`スキルレベル${read.skillLevel}は、この種族の上限の${slMax}として扱われます`);
 
     // サブスキル(正式名 → 略称)
     d.subsRaw = read.sub.map((t, i) => {
@@ -190,9 +191,10 @@
   };
 
   // 下書き → BOXの1匹
-  PKO.entryFromDraft = function (d) {
+  PKO.entryFromDraft = function (d, db) {
+    const slMax = PKO.maxSkillLv((db || []).find(x => x.name === d.p));
     return PKO.sanitizeEntry({
-      p: d.p, label: d.nickname || "", lv: d.lv, sl: Math.min(7, Number(d.sl) || 1), pat: d.pat, nu: d.nu, nd: d.nd,
+      p: d.p, label: d.nickname || "", lv: d.lv, sl: Math.min(slMax, Number(d.sl) || 1), pat: d.pat, nu: d.nu, nd: d.nd,
       subs: d.subs, subsRaw: d.subsRaw, nature: d.nature, sp: d.sp === "" ? null : d.sp, src: "ocr", pin: null, updatedAt: Date.now()
     });
   };

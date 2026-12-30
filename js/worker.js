@@ -88,7 +88,7 @@ function prepare(msg) {
   // 今の在庫は手入力の備蓄として、そのごはんから使う。前の週からの持ち越しは使わず、積み立てた料理チャンスとなべの増加を最初のごはんに足す。元気は rebuild.e0(既定100)。useBoxGenki なら BOX の現在げんきを使い、未設定の子は e0
   const rbIn = msg.rebuild && typeof msg.rebuild === "object" ? msg.rebuild : null;
   const rbE0 = rbIn && Number.isFinite(Number(rbIn.e0)) ? Math.min(150, Math.max(0, Number(rbIn.e0))) : 100;
-  const condCalc = rbIn ? Object.assign({}, cond, { stockInput: "manual", carryBoost: 0, carryPot: 0, carryCC: 0, carryIngs: {}, e0: rbE0 }) : cond;
+  const condCalc = rbIn ? Object.assign({}, cond, { stockInput: "manual", carryBoost: 0, carryPot: 0, carryCC: 0, carryZone: 0, carryIngs: {}, e0: rbE0 }) : cond;
   const set = PKO.buildSettings(condCalc, msg.recipeLv, rbIn ? rbIn.stock : msg.stock, { TYPE_NAMES, ING_NAMES });
   campTicket = !!cond.camp;
   sleepTap = !!cond.sleepTap;
@@ -120,11 +120,11 @@ function prepare(msg) {
   const trainIn = trainOn && Array.isArray(msg.trainSwapTeam) ? msg.trainSwapTeam.slice(0, set.teamSize) : [];
   const trainIdSet = new Set(trainIn.map(x => x && x.id).filter(x => x != null));
   const candIn = (msg.candidates || []).filter(x => !(x && x.id != null && trainIdSet.has(x.id)));
-  const saved = candIn.map(x => PKS.sanitizeSaved(x));
+  const saved = candIn.map(x => PKO.calcSaved(x));
   const ids = candIn.map(x => x.id);
   if (!saved.some(Boolean)) throw new Error("候補のポケモンがいません");
   const warnings = [];
-  if (cond.mode === "lapis_ex") warnings.push("ラピスラズリ湖畔EXはゲーム未実装のため、シアンの砂浜EXと同じ補正(メイン時間−20%・スキルLv+1・所持+5／好物以外+35%)で仮計算しています");
+  if (PKO.exKariNote(cond.mode)) warnings.push(PKO.exKariNote(cond.mode));
   const C = [], Cid = [], Cgenki = [];
   const Ckey = [];   // 並び順を決めるための中身の印(番号と更新時刻は入れない。T-016)
   saved.forEach((s, i) => {
@@ -145,7 +145,7 @@ function prepare(msg) {
     set.initGenki = Cgenki.map(g => g !== null ? g : rbE0);
   }
   const trainC = [], trainId = [];
-  trainIn.forEach(x => { const s = PKS.sanitizeSaved(x), c = s && prepCandidate(s, set); if (c) { trainC.push(c); trainId.push(x.id); } });
+  trainIn.forEach(x => { const s = PKO.calcSaved(x), c = s && prepCandidate(s, set); if (c) { trainC.push(c); trainId.push(x.id); } });
   set.trainTeam = trainC.length ? trainC : null;
   set.trainTeamIds = trainId;
   if (!C.length) throw new Error("候補のポケモンがデータにありません");

@@ -8,14 +8,35 @@
   const SRC = ["ocr", "manual", "csv", "json"];
   const CSV_HEADER = ["ニックネーム", "ポケモン", "レベル", "スキルレベル", "食材1", "食材2", "食材3", "メインスキル", "せいかく", "まっしろミント", "Lv10", "Lv25", "Lv50", "Lv70", "Lv80", "一緒に眠った時間", "色違い", "お気に入り", "SP"];
 
+  // sanitizeSaved(元ツール)が落とす項目のうち、計算に要るもの:性格名・ミント・サブスキルの正式名・一緒に眠った時間
+  function copyCalcFields(s, raw) {
+    s.nature = (typeof raw.nature === "string" && PKO.NATURE_EFFECT[raw.nature]) ? raw.nature : null;
+    s.subsRaw = (Array.isArray(raw.subsRaw) && raw.subsRaw.length === 5) ? raw.subsRaw.map(x => String(x ?? "").trim().slice(0, 30)) : null;
+    // まっしろミント使用済み(性格名は元のまま残し、計算は補正なし。nu/nd は other)
+    if (raw.mint === true) s.mint = true;
+    // 一緒に眠った時間(時間)。未入力なら項目を持たない(計算はおやすみリボンなし)
+    const h = sleepHoursOf(raw.sleepH);
+    if (h !== null) s.sleepH = h;
+    return s;
+  }
+  function sleepHoursOf(v) {
+    if (v === null || v === undefined || v === "") return null;
+    const n = Number(v);
+    return Number.isFinite(n) && n >= 0 ? Math.min(999999, Math.floor(n)) : null;
+  }
+  // 計算に渡す形(worker と笛の計算):元ツールの項目 + 計算に要る項目。sanitizeSaved だけを通すと、性格やサブスキルの補正が消える
+  PKO.calcSaved = function (raw) {
+    const s = PKS.sanitizeSaved(raw);
+    return s ? copyCalcFields(s, raw) : null;
+  };
+
   // 1匹分を検証する。元の項目は PKS.sanitizeSaved に任せ、追加項目だけここで見る
   PKO.sanitizeEntry = function (raw) {
     const s = PKS.sanitizeSaved(raw);
     if (!s) return null;
     const sp = Number(raw.sp);
     s.sp = (raw.sp !== null && raw.sp !== "" && raw.sp !== undefined && Number.isFinite(sp) && sp >= 0) ? Math.round(sp) : null;
-    s.nature = (typeof raw.nature === "string" && PKO.NATURE_EFFECT[raw.nature]) ? raw.nature : null;
-    s.subsRaw = (Array.isArray(raw.subsRaw) && raw.subsRaw.length === 5) ? raw.subsRaw.map(x => String(x ?? "").trim().slice(0, 30)) : null;
+    copyCalcFields(s, raw);
     s.pin = (raw.pin === "in" || raw.pin === "out") ? raw.pin : null;
     // 現在げんき(0〜150。未設定なら null=計算時は既定100扱い)と性別("m"=♂ / "f"=♀ / ""=不明)
     const gk = Number(raw.genki);
@@ -23,8 +44,6 @@
     if (raw.sex === "m" || raw.sex === "f") s.sex = raw.sex;
     // BOX の表示 v2 で付けられる色違い・お気に入りの色(計算には使わない)
     if (raw.shiny === true) s.shiny = true;
-    // まっしろミント使用済み(性格名は元のまま残し、計算は補正なし。nu/nd は other)
-    if (raw.mint === true) s.mint = true;
     if (Array.isArray(raw.fav)) { const f = raw.fav.filter(c => typeof c === "string" && /^[a-z]{2,12}$/.test(c)).slice(0, 10); if (f.length) s.fav = f; }
     // 取り込みで、データにない食材だったため1つ目の食材にした枠(3枠。元の食材名。直したら消す)
     if (Array.isArray(raw.ingMiss) && raw.ingMiss.some(Boolean)) s.ingMiss = [0, 1, 2].map(i => String(raw.ingMiss[i] ?? "").trim().slice(0, 20));
@@ -249,9 +268,13 @@
         return PKO.subToShort(n);
       });
       const spText = g("SP").replace(/[,，\s]/g, "");
-      const raw = { p: poke.name, lv: g("レベル"), sl: g("スキルレベル") || 6, pat, nu, nd, subs, label: g("ニックネーム"),
+      // スキルLvは、その種族のメインスキルの上限まで
+      const sl = Math.min(PKO.maxSkillLv(poke), Number(g("スキルレベル")) || 6);
+      const sleepText = g("一緒に眠った時間").replace(/[,，\s]/g, "").normalize("NFKC").match(/^\d+(\.\d+)?/);
+      const raw = { p: poke.name, lv: g("レベル"), sl, pat, nu, nd, subs, label: g("ニックネーム"),
         sp: spText === "" ? null : Number(spText), nature: natureVal, subsRaw, src: "csv", updatedAt: now - ri };
       if (mi) raw.mi = mi;
+      if (sleepText) raw.sleepH = Number(sleepText[0]);
       if (mint) raw.mint = true;
       if (miss.some(Boolean)) raw.ingMiss = miss;
       // ミュウ:メインスキル列に、選んだスキル(12種)があれば入れる。「オールマイティー」や空欄は未選択のまま
@@ -366,6 +389,7 @@
       pin: existing.pin,
       genki: incoming.genki != null ? incoming.genki : existing.genki,
       sex: incoming.sex || existing.sex,
+      sleepH: incoming.sleepH != null ? incoming.sleepH : existing.sleepH,   // 取り込み側が空欄なら、今の値を残す
       shiny: incoming.shiny === true ? true : existing.shiny,
       fav: Array.isArray(incoming.fav) && incoming.fav.length ? incoming.fav.slice() : (Array.isArray(existing.fav) ? existing.fav.slice() : undefined),
       // 更新する項目
@@ -402,6 +426,9 @@
     if (subChanges.length) diffs.push({ field: "subs", label: "サブスキル", before: "", after: subChanges.join(" / ") });
     if (existing.sp !== entry.sp && entry.sp != null) {
       diffs.push({ field: "sp", label: "SP", before: existing.sp != null ? String(existing.sp) : "未設定", after: String(entry.sp) });
+    }
+    if (existing.sleepH !== entry.sleepH && entry.sleepH != null) {
+      diffs.push({ field: "sleepH", label: "一緒に眠った時間", before: existing.sleepH != null ? `${existing.sleepH}時間` : "未入力", after: `${entry.sleepH}時間` });
     }
     if (isMythIng && miChanged) {
       const fmtMi = m => (m && m.some(Boolean)) ? [0, 1, 2].map(k => m[k] || "空").join(" / ") : "未設定";
@@ -444,6 +471,17 @@
     const adds = [], merges = [], multi = [];   // multi = 同じ取り込みに同じ種族・同じニックネームが2件以上あり、マージせず新しく入れる個体
     let dup = 0;
     const plannedAdds = [];
+    const sleepUsed = new Set();   // 眠った時間だけを更新する相手に、同じ個体を2回使わない
+    // この取り込みで、ニックネームで更新先が決まっている個体は、眠った時間だけの更新の相手にしない(別の個体の時間で上書きしないため)
+    if (merge) for (const e of resolved) {
+      if (!PKO.hasExplicitNickname(e) || batchCount.get(e.p + "\0" + e.label) !== 1) continue;
+      const m = box.filter(x => x.p === e.p && x.label === e.label);
+      if (m.length === 1) sleepUsed.add(m[0]);
+    }
+    // sameContent が比べない所(ニックネーム・性格名・サブスキルの正式名)が食い違う子は、別の個体とみなす
+    const clash = (x, e) => (PKO.hasExplicitNickname(x) && PKO.hasExplicitNickname(e) && x.label !== e.label)
+      || !!(x.nature && e.nature && x.nature !== e.nature)
+      || [0, 1, 2, 3, 4].some(i => { const a = x.subsRaw && x.subsRaw[i], b = e.subsRaw && e.subsRaw[i]; return !!(a && b && a !== b); });
     for (const e of resolved) {
       if (merge && PKO.hasExplicitNickname(e) && batchCount.get(e.p + "\0" + e.label) === 1) {
         const matches = box.filter(x => x.p === e.p && x.label === e.label);
@@ -453,6 +491,17 @@
           merges.push({ existing: matches[0], incoming: e, merged: m.entry, diffs: m.diffs });
           continue;
         }
+      }
+      // 同じ内容(眠った時間は比べない)の個体がBOXにあり、眠った時間だけが違うときは、捨てずに更新の候補にする。相手が1匹に決まらないときは、同じニックネームのものだけ
+      if (merge && e.sleepH != null) {
+        const same = box.filter(x => !sleepUsed.has(x) && PKS.sameContent(x, e) && !clash(x, e));
+        const named = same.filter(x => x.label === e.label);
+        const target = named.length === 1 ? named[0] : same.length === 1 ? same[0] : null;
+        if (target && target.sleepH !== e.sleepH) {
+          const m = PKO.mergeEntry(target, e, db);
+          if (m.diffs.length) { sleepUsed.add(target); merges.push({ existing: target, incoming: e, merged: m.entry, diffs: m.diffs }); continue; }
+        }
+        if (target) sleepUsed.add(target);
       }
       if (box.some(x => PKS.sameContent(x, e)) || plannedAdds.some(x => PKS.sameContent(x, e))) { dup++; continue; }
       plannedAdds.push(e);
@@ -576,7 +625,7 @@
       // 性格が「わからない」(未選択で補正なし)の個体は空欄で書き出す。取り込み直しても「わからない」のまま(要確認の印も残る)
       // ミントを使った子は、元の性格名と、ミント列の印(1)で書き出す。取り込み直しても同じになる
       const nat = e.mint ? (e.nature || "") : (!e.nature && e.nu === "other" && e.nd === "other") ? "" : (e.nature && (() => { const r = PKO.natureToNuNd(e.nature); return r.nu === e.nu && r.nd === e.nd; })()) ? e.nature : PKO.nuNdToNature(e.nu, e.nd);
-      lines.push([e.label, e.p, e.lv, e.sl, ...ings, PKO.isVersatilePoke(poke) ? PKO.versatileOf(e.sk) : (poke.skillType || ""), nat, e.mint ? "1" : "", ...subs, "", "", "", e.sp ?? ""].map(q).join(","));
+      lines.push([e.label, e.p, e.lv, e.sl, ...ings, PKO.isVersatilePoke(poke) ? PKO.versatileOf(e.sk) : (poke.skillType || ""), nat, e.mint ? "1" : "", ...subs, e.sleepH ?? "", "", "", e.sp ?? ""].map(q).join(","));
     }
     return lines.join("\r\n") + "\r\n";
   };

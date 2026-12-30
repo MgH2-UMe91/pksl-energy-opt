@@ -5,7 +5,7 @@
  *   - おてつだい時間: base0 × (1 - min(0.35, ownSpeed + 0.05 × おてぼ人数)) × 0.45
  *   - キャンプチケット・イベント・EXのおてつだい時間などの効果はOFF（島のボーナス set.field と好きなきのみの倍率だけ維持。
  *     好きなきのみは2倍。EXで「きのみエナジー」のボーナスを選んでいるときだけ2.4倍。EXの好きなきのみはメイン+サブ2種）
- *   - きのみゾーン: 立て直しで入力した今の%(set.zone0)だけを、そのタイプのきのみに掛ける。週はじめの計算では、吹く時点の%が分からないので掛けない
+ *   - きのみゾーン: 入力した%(set.zone0。立て直しは今の値、週はじめは持ち越しの値)だけを、そのタイプのきのみに掛ける。週の途中で増える分は、吹く時点の%が分からないので掛けない
  *     （2026-12-26 本人決定。笛にゾーンが乗るかは実機で未確認）
  *   - 四捨五入: 1匹ごとに3時間分の「きのみ個数」および「種類ごとの食材個数」の期待値を Math.round で丸めてからエナジー算出
  *   - 食材のエナジー: ING_BASE[k] * (1 + set.field)（料理倍率・レシピボーナスは乗せない）
@@ -60,7 +60,7 @@
     try {
       for (let i = 0; i < candidates.length; i++) {
         const raw = candidates[i];
-        const s = typeof PKS !== "undefined" && PKS.sanitizeSaved ? PKS.sanitizeSaved(raw) : raw;
+        const s = PKO.calcSaved ? PKO.calcSaved(raw) : raw;
         if (!s) continue;
         const c = prep(s, wSet);
         if (!c) continue;
